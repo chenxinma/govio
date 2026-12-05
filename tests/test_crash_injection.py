@@ -28,9 +28,18 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _child_env() -> dict:
+    """子进程运行环境：src 入 PYTHONPATH，标准 IO 固定 UTF-8
+
+    不固定编码时 Windows 子进程的 stdout 跟随系统 ANSI 代码页（CI runner 为
+    cp1252），loader 的中文进度 print 会在写进程里抛 UnicodeEncodeError 打断
+    验收（Linux 侧默认 UTF-8 不受影响）。父进程侧读取管道同样固定 UTF-8
+    （subprocess 的 encoding="utf-8"）：text=True 不指定 encoding 时按 locale
+    解码，cp1252 下解 UTF-8 中文（如 "重" 含 0x8d）会再抛 UnicodeDecodeError。
+    """
     env = os.environ.copy()
     src = str(REPO_ROOT / "src")
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
@@ -42,6 +51,7 @@ def _spawn(code: str, args: list[str], cwd: Path) -> subprocess.Popen:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
     )
 
 
@@ -115,7 +125,13 @@ def test_manifest_valid_json_after_kill(tmp_path, monkeypatch):
     """写入循环中被强杀：manifest 仍是合法 JSON，且可继续写入"""
     monkeypatch.chdir(tmp_path)
     proc = _spawn(_MANIFEST_SPAMMER, [], tmp_path)
-    time.sleep(1.0)  # 让其写入若干条后击杀（可处于任意时点）
+    # 等子进程真正开始写再击杀：冷启动（导入 pandas 等）可能超过固定等待，
+    # 杀在首条写入前会让 manifest 尚不存在，崩溃点根本没被测到。
+    deadline = time.monotonic() + 30
+    while not MANIFEST_FILE.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert MANIFEST_FILE.exists(), "子进程 30s 内未写入 manifest"
+    time.sleep(0.2)  # 再写若干条后击杀（可处于任意时点）
     _kill(proc)
 
     # 原子写保证：要么旧要么新，绝无半截 JSON

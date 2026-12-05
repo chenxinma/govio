@@ -34,9 +34,18 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _child_env() -> dict:
+    """子进程运行环境：src 入 PYTHONPATH，标准 IO 固定 UTF-8
+
+    不固定编码时 Windows 子进程的 stdout 跟随系统 ANSI 代码页（CI runner 为
+    cp1252），loader 的中文进度 print 会在写进程里抛 UnicodeEncodeError 打断
+    验收（Linux 侧默认 UTF-8 不受影响）。父进程侧读取管道同样固定 UTF-8
+    （subprocess 的 encoding="utf-8"）：text=True 不指定 encoding 时按 locale
+    解码，cp1252 下解 UTF-8 中文（如 "重" 含 0x8d）会再抛 UnicodeDecodeError。
+    """
     env = os.environ.copy()
     src = str(REPO_ROOT / "src")
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
@@ -48,6 +57,7 @@ def _run_child(code: str, args: list[str], cwd: Path, timeout: int = 120):
         env=_child_env(),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=timeout,
         check=False,
     )
@@ -154,6 +164,7 @@ def test_cross_process_lock_serialization(tmp_path):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
         )
         for _ in range(4)
     ]
@@ -199,6 +210,7 @@ def test_manifest_count_conservation_multiprocess(tmp_path, monkeypatch):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
         )
         for w in range(workers)
     ]
@@ -242,6 +254,7 @@ def test_pointer_switch_atomic_visibility(tmp_path):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
     )
     reads = 0
     while proc.poll() is None:
@@ -300,6 +313,7 @@ def test_parallel_readonly_processes(tmp_path):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
         )
         for _ in range(4)
     ]
