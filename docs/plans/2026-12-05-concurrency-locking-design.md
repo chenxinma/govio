@@ -1,6 +1,6 @@
 # CLI 并发锁架构设计（Ladybug / DuckDB 并发访问）
 
-> 状态：设计定稿，待实施
+> 状态：已实施并随 v0.8.2 发布（T1–T4、T6、T7 落地于 PR #27 / PR #28；T5 可选增强未实施，详见下方任务表）
 > 关联 spec：`docs/specs/graph.md`、`docs/specs/metadata.md`、`docs/specs/observe-data.md`（实施时同步补充"并发契约"章节）
 
 ## 背景
@@ -198,15 +198,17 @@ govio 不写 `.duckdb`，写者只可能是用户流水线。govio 无法消除�
 
 ## 实施任务分解（与任务清单对应）
 
-| 任务 | 内容 | 依赖 |
-|---|---|---|
-| T1 | L0：`GraphFactory.read_only` + 读写分离调用点改造 + `GovioLockError`/退出码 5/6 + 引擎锁异常转译 | — |
-| T2 | L0'：数据源 SQL 只读防护（只读事务 + 语句白名单） | — |
-| T3 | L1：advisory lock（filelock）+ `Manifest` 原子写 | T1 |
-| T4 | L1'：`meta graph` copy-on-write + `CURRENT` 代际指针 + 旧代 GC | T1 |
-| T5 | L2：`govio serve` 守护进程 + CLI 委托（可选增强） | T4 |
-| T6 | 并发验收测试矩阵 + 崩溃注入 + 基准，入 CI | T3, T4 |
-| T7 | spec 同步：`graph.md`/`metadata.md`/`observe-data.md` 增补"并发契约"章节 | T1–T4 |
+| 任务 | 内容 | 依赖 | 状态 |
+|---|---|---|---|
+| T1 | L0：`GraphFactory.read_only` + 读写分离调用点改造 + `GovioLockError`/退出码 5/6 + 引擎锁异常转译 | — | ✅ PR #27（v0.8.2） |
+| T2 | L0'：数据源 SQL 只读防护（只读事务 + 语句白名单） | — | ✅ PR #27（v0.8.2） |
+| T3 | L1：advisory lock（filelock）+ `Manifest` 原子写 | T1 | ✅ PR #27；PR #28 增补 Windows 句柄竞争退避重试（`fsutil`） |
+| T4 | L1'：`meta graph` copy-on-write + `CURRENT` 代际指针 + 旧代 GC | T1 | ✅ PR #27（v0.8.2） |
+| T5 | L2：`govio serve` 守护进程 + CLI 委托（可选增强） | T4 | ⏸ 未实施（可选，暂无多进程持续读写场景） |
+| T6 | 并发验收测试矩阵 + 崩溃注入 + 基准，入 CI | T3, T4 | ✅ PR #28（v0.8.2）：14 例子进程验收 + 4 例崩溃注入 + 性能烟测，入 CI 双平台矩阵 |
+| T7 | spec 同步：`graph.md`/`metadata.md`/`observe-data.md` 增补"并发契约"章节 | T1–T4 | ✅ PR #27（graph/metadata/observe-data/cli/README 全部增补） |
+
+> 实施记录：T1–T4、T7 落地于 PR #27（`ccbb050`）；T6 落地于 PR #28（`efdfa3d`，含 T6 子进程 stdio UTF-8 固定、崩溃注入竞态加固与 Ladybug 原生 OpenSSL CI 补齐），随 **v0.8.2** 发布（tag `v0.8.2` @ `7cb1ea9`，发版实测见 `docs/release.md`）；验收测试基线 634 passed / 18 skipped，CI ubuntu/windows 双平台全绿。T5 为可选增强，暂缓。
 
 ## 文档同步计划
 
