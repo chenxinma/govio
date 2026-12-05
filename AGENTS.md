@@ -267,6 +267,7 @@ src/govio/
 ├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, NetworkXGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
+├── fsutil.py                # 崩溃安全原子替换/读取（Windows 句柄竞争退避重试）
 ├── locks.py                 # 跨平台进程级 advisory 锁（msvcrt/fcntl），持有者身份记录
 ├── cli/                     # CLI entry points
 │   ├── __init__.py          # main() entry

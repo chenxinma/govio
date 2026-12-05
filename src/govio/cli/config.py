@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 
 from govio.crypto import encrypt_value, parse_password_from_url
+from govio.fsutil import atomic_replace
 from govio.locks import advisory_lock
 
 
@@ -49,7 +50,7 @@ class ConfigManager:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     yaml.dump(config, f, allow_unicode=True, default_flow_style=False)
-                os.replace(tmp_name, self.config_path)
+                atomic_replace(tmp_name, self.config_path)
             except BaseException:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp_name)

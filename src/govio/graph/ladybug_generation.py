@@ -25,6 +25,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from govio.fsutil import atomic_replace, read_text_with_retry
+
 CURRENT_SUFFIX = ".CURRENT"
 GEN_INFIX = ".gen"
 _KEEP_GENERATIONS = 2
@@ -48,7 +50,11 @@ def resolve_db_path(db_path: str | Path) -> Path:
     """
     pointer = current_pointer_path(db_path)
     if pointer.exists():
-        name = pointer.read_text(encoding="utf-8").strip()
+        try:
+            name = read_text_with_retry(pointer).strip()
+        except PermissionError:
+            # 重试耗尽（替换竞争极长尾）：退回原路径不阻断读取
+            return Path(db_path)
         if name:
             gen = Path(name)
             return gen if gen.is_absolute() else pointer.parent / gen
@@ -101,7 +107,7 @@ def switch_generation(db_path: str | Path, gen: str | Path) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(gen_name + "\n")
-        os.replace(tmp_name, pointer)
+        atomic_replace(tmp_name, pointer)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)

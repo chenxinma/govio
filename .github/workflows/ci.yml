@@ -49,8 +49,14 @@ jobs:
         run: uv run --no-sync ruff format --check .
 
   test:
-    name: pytest
-    runs-on: ubuntu-latest
+    name: pytest (${{ matrix.os }})
+    # 双平台验收（并发契约）：Windows（msvcrt.locking / 代际指针替换语义）与
+    # Linux（fcntl.flock）行为一致性靠矩阵保证，新增并发/崩溃测试在两平台都跑。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
 

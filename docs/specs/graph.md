@@ -174,7 +174,9 @@ delete_generations(db_path) -> None         # 清空全部代际与指针（meta
 ```
 
 布局：`ontology.lbdb`（直连旧部署）、`ontology.lbdb.gen<N>`（代际库）、
-`ontology.lbdb.CURRENT`（文本指针）。规避 Windows 下 `os.replace` 无法替换
+`ontology.lbdb.CURRENT`（文本指针）。指针切换与读取均带退避重试
+（`govio.fsutil.atomic_replace` / `read_text_with_retry`，Windows 下替换瞬间
+读者句柄竞争会抛 PermissionError）；规避 Windows 下 `os.replace` 无法替换
 被打开大文件的限制；旧代删除失败（被读者打开）留待下次 GC。
 
 ---

@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from govio.fsutil import atomic_replace, read_text_with_retry
 from govio.locks import advisory_lock
 
 if TYPE_CHECKING:
@@ -53,8 +54,7 @@ class Manifest:
     def load(cls) -> Manifest:
         if not MANIFEST_FILE.exists():
             return cls()
-        with open(MANIFEST_FILE, encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(read_text_with_retry(MANIFEST_FILE))
         return cls(
             version=data.get("version", "1.0"),
             dataframes=data.get("dataframes", {}),
@@ -74,7 +74,7 @@ class Manifest:
                     ensure_ascii=False,
                     indent=2,
                 )
-            os.replace(tmp_name, MANIFEST_FILE)
+            atomic_replace(tmp_name, MANIFEST_FILE)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
@@ -133,7 +133,7 @@ class ObserveStore:
         os.close(fd)
         try:
             df.to_parquet(tmp_name, index=False)
-            os.replace(tmp_name, file_path)
+            atomic_replace(tmp_name, file_path)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_name)
