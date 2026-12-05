@@ -7,11 +7,17 @@ class GraphFactory:
     """图对象工厂，根据配置创建不同的图对象"""
 
     @staticmethod
-    def create(config: dict[str, Any]) -> NetworkXGraph | FalkorDBGraph | LadybugGraph:
+    def create(
+        config: dict[str, Any], *, read_only: bool = True
+    ) -> NetworkXGraph | FalkorDBGraph | LadybugGraph:
         """根据配置创建图对象
+
+        并发契约：默认只读打开（Ladybug 多进程读合法）。唯一写路径
+        `meta graph` 的 loader 不经本工厂，显式需要写时才传 read_only=False。
 
         Args:
             config: 配置字典
+            read_only: 是否只读打开（仅 Ladybug 有语义；默认 True）
 
         Returns:
             NetworkXGraph / FalkorDBGraph / LadybugGraph 实例
@@ -63,6 +69,7 @@ class GraphFactory:
                     "buffer_pool_size", 256 * 1024 * 1024
                 ),
                 max_db_size=ladybug_config.get("max_db_size", 1 * 1024 * 1024 * 1024),
+                read_only=read_only,
             )
 
         raise ValueError(f"不支持的 backend: {backend}")

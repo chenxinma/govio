@@ -2,14 +2,27 @@
 
 按配置的 graph backend（falkordb / networkx / ladybug）把 CSV 装载进图库，
 并在成功后生成 assets 与导入校验报告。CSV→GML 由 `govio.graph.networkx_loader` 负责。
+
+Ladybug 写入采用 copy-on-write + CURRENT 代际指针（ladybug_generation），
+读者任意时刻见完整旧版或完整新版。
 """
 
+import contextlib
 from pathlib import Path
 
 from govio.core.assets_generator import AssetsGenerator
 from govio.core.graph_factory import GraphFactory
+from govio.errors import GovioLockError, GovioLockFatal
 from govio.graph.falkordb_loader import import_csv_to_falkordb, upsert_csv_to_falkordb
+from govio.graph.ladybug_generation import (
+    current_pointer_path,
+    delete_generations,
+    gc_generations,
+    materialize_new_gen,
+    switch_generation,
+)
 from govio.graph.ladybug_loader import import_csv_to_ladybug, upsert_csv_to_ladybug
+from govio.locks import DEFAULT_LOCK_TIMEOUT, advisory_lock
 from govio.metadata.import_report import (
     REPORT_FILE,
     build_import_report,
@@ -20,7 +33,23 @@ from govio.metadata.import_report import (
 from ..config import ConfigManager
 
 
-def _update_graph(output: Path, graph_mode: str, assets_dir: Path) -> bool:
+def _ladybug_write_lock(db_path: str, lock_wait: float | None, lock_fail_fast: bool):
+    """Ladybug 图写入的 advisory 锁（写者串行化，退出码 5 契约）"""
+    return advisory_lock(
+        f"{db_path}.lock",
+        timeout=DEFAULT_LOCK_TIMEOUT if lock_wait is None else lock_wait,
+        fail_fast=lock_fail_fast,
+    )
+
+
+def _update_graph(
+    output: Path,
+    graph_mode: str,
+    assets_dir: Path,
+    *,
+    lock_wait: float | None = None,
+    lock_fail_fast: bool = False,
+) -> bool:
     """更新图数据库。返回是否成功。"""
     from govio.graph.networkx_loader import build_graph
 
@@ -64,20 +93,31 @@ def _update_graph(output: Path, graph_mode: str, assets_dir: Path) -> bool:
             print("❌ Ladybug 配置缺少 db_path，跳过图数据更新")
             return False
         try:
+            with _ladybug_write_lock(db_path_val, lock_wait, lock_fail_fast):
+                # copy-on-write：新代上写入，成功后原子切换 CURRENT 指针
+                gen = materialize_new_gen(db_path_val, copy_current=incremental)
+                try:
+                    if incremental:
+                        upsert_csv_to_ladybug(
+                            output, str(gen), buffer_pool_size=bp, max_db_size=maxdb
+                        )
+                    else:
+                        import_csv_to_ladybug(
+                            output, str(gen), buffer_pool_size=bp, max_db_size=maxdb
+                        )
+                    switch_generation(db_path_val, gen)
+                except BaseException:
+                    # 未切换的新代清理，旧版保持完整可读
+                    with contextlib.suppress(OSError):
+                        Path(gen).unlink(missing_ok=True)
+                    raise
+                gc_generations(db_path_val)
             if incremental:
-                upsert_csv_to_ladybug(
-                    output, db_path_val, buffer_pool_size=bp, max_db_size=maxdb
-                )
                 print("✓ Ladybug 数据已更新")
             else:
-                # rebuild 先删旧文件，避免版本不兼容导致无法打开
-                db_file = Path(db_path_val)
-                if db_file.exists():
-                    db_file.unlink()
-                import_csv_to_ladybug(
-                    output, db_path_val, buffer_pool_size=bp, max_db_size=maxdb
-                )
                 print("✓ Ladybug 数据已重建")
+        except (GovioLockError, GovioLockFatal):
+            raise
         except Exception as e:
             print(f"❌ 导入 Ladybug 失败: {e}")
             return False
@@ -86,7 +126,9 @@ def _update_graph(output: Path, graph_mode: str, assets_dir: Path) -> bool:
     return True
 
 
-def _clear_graph(assets_dir: Path) -> bool:
+def _clear_graph(
+    assets_dir: Path, *, lock_wait: float | None = None, lock_fail_fast: bool = False
+) -> bool:
     """清空图数据库。返回是否成功。"""
     graph_config = ConfigManager().load()
     graph = graph_config.get("graph") or {}
@@ -121,8 +163,10 @@ def _clear_graph(assets_dir: Path) -> bool:
             print("❌ Ladybug 配置缺少 db_path")
             return False
         db_file = Path(db_path_val)
-        if db_file.exists():
-            db_file.unlink()
+        had_data = db_file.exists() or current_pointer_path(db_path_val).exists()
+        with _ladybug_write_lock(db_path_val, lock_wait, lock_fail_fast):
+            delete_generations(db_path_val)
+        if had_data:
             print(f"✓ Ladybug 数据库已删除: {db_path_val}")
         else:
             print("提示: Ladybug 数据库文件不存在，无需删除")
@@ -165,6 +209,8 @@ def _generate_assets(assets_dir: Path) -> None:
         generator = AssetsGenerator(graph_obj, resolved)
         generator.generate_all()
         print(f"✓ Assets 已生成到: {resolved}")
+    except (GovioLockError, GovioLockFatal):
+        raise
     except Exception as e:
         print(f"❌ 生成 assets 失败: {e}")
 

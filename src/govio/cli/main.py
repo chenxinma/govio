@@ -3,6 +3,12 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 
 from govio.cli.config import ConfigManager
+from govio.errors import (
+    EXIT_LOCK_FATAL,
+    EXIT_LOCK_RETRYABLE,
+    GovioLockError,
+    GovioLockFatal,
+)
 
 
 def _get_version() -> str:
@@ -12,7 +18,7 @@ def _get_version() -> str:
         return "unknown"
 
 
-def main():
+def _dispatch() -> None:
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="数据治理知识图谱项目，提供元数据查询、表字段比较、SQL 生成、数据标准推荐等数据治理支持功能。",
@@ -190,3 +196,21 @@ def main():
     else:
         parser.print_help()
         sys.exit(1)
+
+
+def main() -> None:
+    """CLI 入口：统一处理并发锁错误（退出码契约）
+
+    - GovioLockError（锁被占用，可重试）→ 退出码 5
+    - GovioLockFatal（需人工介入）→ 退出码 6
+    """
+    try:
+        _dispatch()
+    except GovioLockError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        print("提示: 资源暂时被占用，稍后重试（退出码 5）", file=sys.stderr)
+        sys.exit(EXIT_LOCK_RETRYABLE)
+    except GovioLockFatal as e:
+        print(f"❌ {e}", file=sys.stderr)
+        print("提示: 需人工处理（退出码 6）", file=sys.stderr)
+        sys.exit(EXIT_LOCK_FATAL)

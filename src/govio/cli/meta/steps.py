@@ -97,8 +97,11 @@ def step_meta_export(
         except ValueError as e:
             print(f"❌ {e}", file=sys.stderr)
             return None
-        df_tables = loader.PhysicalTable
-        df_columns = loader.Col
+        try:
+            df_tables = loader.PhysicalTable
+            df_columns = loader.Col
+        finally:
+            loader.close()
         df_tables, df_columns = filter_frames(
             df_tables, df_columns, ds_def.matches_table
         )

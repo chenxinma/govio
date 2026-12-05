@@ -26,6 +26,8 @@ from pathlib import Path
 import ladybug as lb
 import pandas as pd
 
+from ..errors import translate_lock_error
+
 # 数值型属性列（TDS 导入的 Col/Standard 属性），入图保持 INT64，
 # 否则 ORDER BY / 数值比较按字符串语义（"10" < "2"）
 _NUMERIC_COLS = {"size", "precision", "scale", "order_no"}
@@ -79,12 +81,20 @@ def _connect(
     buffer_pool_size: int = _DEFAULT_BUFFER_POOL,
     max_db_size: int = _DEFAULT_MAX_DB,
 ) -> lb.Connection:
-    db = lb.Database(
-        db_path,
-        buffer_pool_size=buffer_pool_size,
-        max_db_size=max_db_size,
-    )
-    return lb.Connection(db)
+    try:
+        db = lb.Database(
+            db_path,
+            buffer_pool_size=buffer_pool_size,
+            max_db_size=max_db_size,
+        )
+        return lb.Connection(db)
+    except Exception as e:
+        lock_err = translate_lock_error(
+            e, resource=str(db_path), resource_kind="ladybug"
+        )
+        if lock_err is not None:
+            raise lock_err from e
+        raise
 
 
 # ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ from typing import NoReturn
 import pandas as pd
 
 from govio import FalkorDBGraph, LadybugGraph, NetworkXGraph
+from govio.errors import GovioLockError, GovioLockFatal
 
 from .config import ConfigManager
 
@@ -163,6 +164,8 @@ def cmd_ladybug(cypher: str, db_path: str):
 
     try:
         g = LadybugGraph(db_path, read_only=True)
+    except (GovioLockError, GovioLockFatal):
+        raise
     except Exception as e:
         _fail(f"连接图库失败: {e!s}")
 

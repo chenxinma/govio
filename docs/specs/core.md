@@ -7,8 +7,12 @@
 Static factory for creating graph backend instances from config.
 
 ```python
-GraphFactory.create(config: dict[str, Any]) -> NetworkXGraph | FalkorDBGraph | LadybugGraph
+GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> NetworkXGraph | FalkorDBGraph | LadybugGraph
 ```
+
+`read_only` 仅 Ladybug 有语义（并发契约：读路径默认 READ_ONLY，多进程读合法；
+唯一写路径 `meta graph` 的 loader 不经本工厂）。只读打开不存在的库报
+`FileNotFoundError`（只读模式不创建新库）。
 
 ### Config Requirements
 

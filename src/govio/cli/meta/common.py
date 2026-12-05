@@ -24,10 +24,13 @@ from .constants import SOURCE_URL_DEFAULTS, SOURCE_URL_SCHEMES
 
 def _describe_duckdb_schemas(db_path: str) -> str:
     """只读列出 DuckDB 文件中可导入的 schema，用于空结果时的错误提示。"""
+    loader = DuckDBLoader(db_path, [])
     try:
-        pairs = DuckDBLoader(db_path, []).list_schemas()
+        pairs = loader.list_schemas()
     except Exception as e:
         return f"（读取 schema 列表失败: {e}）"
+    finally:
+        loader.close()
     if not pairs:
         return "（该文件没有可导入的 schema）"
     return "、".join(f"{name}({count} 张表)" for name, count in pairs)

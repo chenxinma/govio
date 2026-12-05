@@ -43,7 +43,7 @@ ConfigManager(config_path: Path | None = None)  # Default: ~/.govio/config.yaml
 ```python
 exists() -> bool
 load() -> dict[str, Any]              # Raises FileNotFoundError; auto-encrypts plaintext passwords
-save(config: dict[str, Any]) -> None  # YAML with unicode support
+save(config: dict[str, Any]) -> None  # YAML with unicode support（advisory lock + tempfile/os.replace 原子写，防并行写丢更新）
 validate(config: dict[str, Any]) -> bool  # Raises ValueError on issues
 ```
 
@@ -180,6 +180,17 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 | 未预期异常（兜底） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（不裸奔 traceback；ValueError 除外，见上行） |
 
 约定：成功 0 / 失败非 0（统一 1）。报错文案双路输出——原文（无前缀）落 stdout 供脚本/回归契约直接读取，`❌ ` 前缀行走 stderr；stdout 不出现 `❌` 前缀。
+
+### 退出码契约（全局：并发锁）
+
+`main()` 统一拦截并发锁错误（`govio.errors`），所有子命令适用：
+
+| 场景 | 退出码 | 输出 |
+|---|---|---|
+| `GovioLockError`：图库/配置锁被占用（如 `meta graph` 写入期间的并发读写） | 5（可重试） | `❌ ...`（含持有者 pid/host 与重试指引）→ stderr |
+| `GovioLockFatal`：DuckDB 被外部写进程占用等需人工场景 | 6 | `❌ ...`（含处理指引）→ stderr |
+
+退出码 5/6 为编排系统（CI/Airflow）的可编程错误分类；其余失败仍为 1。
 
 ---
 
@@ -331,8 +342,8 @@ govio-cli meta schema datasource
 ### Graph Management
 
 ```python
-_update_graph(output, graph_mode, assets_dir) -> bool   # "update" (incremental) or "rebuild"
-_clear_graph(assets_dir) -> bool                        # Clear graph database
+_update_graph(output, graph_mode, assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool
+_clear_graph(assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
 _generate_assets(assets_dir) -> None                    # schema.md, names, metrics_index.md
 ```
 
@@ -344,6 +355,17 @@ Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supp
 - NetworkX: incremental/rebuild GML/delete
 
 `meta graph` 在图数据更新失败时打印 `❌ graph 更新失败（未生成校验报告）` 并退出码 1（不再误报 ✅）。
+
+并发锁参数（`meta graph` / `meta import-schema` 均支持）：
+
+| 参数 | 说明 |
+|---|---|
+| `--wait SECONDS` | 图库写锁等待秒数（默认 30，指数退避 + jitter；超时退出码 5） |
+| `--fail-fast` | 锁被占用时立即失败而不等待（CI 推荐） |
+
+Ladybug 写入采用 copy-on-write：新代文件（`<db>.gen<N>`）上写入，成功后原子
+切换 `<db>.CURRENT` 指针（详见 [graph.md](graph.md#ladybug-generationcopy-on-write-代际指针)），
+读者任意时刻见完整旧版或完整新版；写锁文件为 `<db>.lock`。
 
 CSV 兼容性（0.8.1 缺陷修复）：
 

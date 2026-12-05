@@ -136,7 +136,11 @@ def cmd_graph(args: argparse.Namespace) -> None:
     assets_dir = Path(args.assets_dir) if args.assets_dir else DEFAULT_ASSETS_DIR
 
     if graph_mode == "clear":
-        _clear_graph(assets_dir)
+        _clear_graph(
+            assets_dir,
+            lock_wait=getattr(args, "wait", None),
+            lock_fail_fast=getattr(args, "fail_fast", False),
+        )
         print("\n✅ graph 清空完成！")
         return
 
@@ -144,7 +148,13 @@ def cmd_graph(args: argparse.Namespace) -> None:
         print(f"❌ 输出目录不存在: {output}", file=sys.stderr)
         sys.exit(1)
 
-    if not _update_graph(output, graph_mode, assets_dir):
+    if not _update_graph(
+        output,
+        graph_mode,
+        assets_dir,
+        lock_wait=getattr(args, "wait", None),
+        lock_fail_fast=getattr(args, "fail_fast", False),
+    ):
         print("❌ graph 更新失败（未生成校验报告）", file=sys.stderr)
         sys.exit(1)
     _generate_assets(assets_dir)
@@ -244,7 +254,13 @@ def cmd_import_schema(args: argparse.Namespace) -> None:
     if result is None:
         sys.exit(1)
 
-    if not _update_graph(output, args.mode, assets_dir):
+    if not _update_graph(
+        output,
+        args.mode,
+        assets_dir,
+        lock_wait=getattr(args, "wait", None),
+        lock_fail_fast=getattr(args, "fail_fast", False),
+    ):
         print("❌ import-schema 图数据更新失败（未生成校验报告）", file=sys.stderr)
         sys.exit(1)
     _generate_assets(assets_dir)

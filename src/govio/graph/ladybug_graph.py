@@ -14,6 +14,9 @@ from typing import Any
 
 import ladybug as lb
 
+from ..errors import translate_lock_error
+from .ladybug_generation import resolve_db_path
+
 # 默认内存上限。max_db_size 是预留虚拟地址空间（非物理内存），
 # 8TB 默认值在多数环境 mmap 失败，故显式设为 1GiB；元数据图谱足够。
 _DEFAULT_BUFFER_POOL = 256 * 1024 * 1024
@@ -38,13 +41,28 @@ class LadybugGraph:
         max_db_size: int = _DEFAULT_MAX_DB,
         read_only: bool = False,
     ) -> None:
-        db = lb.Database(
-            db_path,
-            buffer_pool_size=buffer_pool_size,
-            max_db_size=max_db_size,
-            read_only=read_only,
-        )
-        self._conn = lb.Connection(db)
+        # 代际指针解析：meta graph copy-on-write 切换后指向当前代文件
+        resolved = resolve_db_path(db_path)
+        try:
+            db = lb.Database(
+                resolved,
+                buffer_pool_size=buffer_pool_size,
+                max_db_size=max_db_size,
+                read_only=read_only,
+            )
+            self._conn = lb.Connection(db)
+        except Exception as e:
+            lock_err = translate_lock_error(
+                e, resource=str(db_path), resource_kind="ladybug"
+            )
+            if lock_err is not None:
+                raise lock_err from e
+            if read_only and "empty database" in str(e).lower():
+                raise FileNotFoundError(
+                    f"图库文件不存在: {resolved}（只读模式不创建新库）；"
+                    "请先运行 'govio-cli meta graph' 生成图库"
+                ) from e
+            raise
         self._db_path = str(db_path)
 
         self._schema: str = ""

@@ -112,7 +112,15 @@ get(name) -> pd.DataFrame | None                     # Load from parquet
 list() -> list[DataFrameInfo]                         # List all stored
 release(name) -> bool                                 # Delete parquet + manifest entry
 exists(name) -> bool
+_mutate(mutator) -> Any                               # 持锁 载-改-存 manifest（内部）
 ```
+
+并发契约（崩溃安全写）：
+
+- manifest 更新经 `manifest.lock` advisory 锁做**载-改-存**（防并行丢更新），
+  落盘为 `tempfile + os.replace` 原子替换（读者永不见半态）；
+- parquet 同样原子替换（`.df-*.parquet.tmp` → 目标文件）；
+- `Manifest.save()` 本身也原子；锁文件留存最后持有者（pid/host/时间）供诊断。
 
 ---
 
@@ -159,6 +167,12 @@ execute_sql(datasource: str, sql: str) -> pd.DataFrame  # DuckDB 或 pandas.read
 ```
 
 mysql / postgresql / trino 的查询执行统一走 SQLAlchemy 引擎 + `pandas.read_sql`，`load_dataframe` 无需按后端分支；trino 的 http_scheme / 证书等高级连接参数可经 `config.connect_args` 透传（合并时 config 显式配置优先）。
+
+并发契约（数据源只读）：`execute_sql` 执行前经 `core/sql_guard.ensure_readonly_sql`
+白名单校验（仅 SELECT/WITH/SHOW/DESCRIBE/EXPLAIN/VALUES 等只读语句；词级黑名单
+拦 WITH 前缀夹带写语句，fail-closed）；mysql/postgresql 会话另设只读事务
+（尽力而为）。DuckDB 文件连接 `read_only=True`，被外部写进程占用时抛
+`GovioLockFatal`（退出码 6）。`load_from_memory` 的内存查询同样经白名单校验。
 
 ---
 

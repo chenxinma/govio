@@ -154,7 +154,12 @@ def test_ladybug_numeric_props(tmp_path):
 
 
 def test_graph_factory_ladybug(tmp_path):
+    # 并发契约：工厂默认只读打开，不创建新库；先由写路径建库
+    csv_dir = tmp_path / "csv"
     db_path = str(tmp_path / "factory.lbdb")
+    _write_csvs(csv_dir, tables=[["PT1", "db.dbo.T1", "T1"]])
+    import_csv_to_ladybug(csv_dir, db_path)
+
     g = GraphFactory.create({"backend": "ladybug", "ladybug": {"db_path": db_path}})
     assert isinstance(g, LadybugGraph)
     assert isinstance(g.schema, str)

@@ -1,10 +1,14 @@
+import contextlib
+import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from govio.crypto import encrypt_value, parse_password_from_url
+from govio.locks import advisory_lock
 
 
 class ConfigManager:
@@ -36,9 +40,20 @@ class ConfigManager:
         return config
 
     def save(self, config: dict[str, Any]) -> None:
-        """保存配置文件"""
-        with open(self.config_path, "w", encoding="utf-8") as f:
-            yaml.dump(config, f, allow_unicode=True, default_flow_style=False)
+        """保存配置文件（advisory lock 串行化 + 原子替换，防并行写丢更新/写撕裂）"""
+        lock_path = Path(str(self.config_path) + ".lock")
+        with advisory_lock(lock_path):
+            fd, tmp_name = tempfile.mkstemp(
+                dir=self.config_path.parent, prefix=".config-", suffix=".tmp"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    yaml.dump(config, f, allow_unicode=True, default_flow_style=False)
+                os.replace(tmp_name, self.config_path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_name)
+                raise
 
     # ------------------------------------------------------------------
     # 密码加密迁移

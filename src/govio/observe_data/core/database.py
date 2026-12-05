@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from govio.errors import translate_lock_error
 from govio.observe_data.config import DataSourceConfig
+from govio.observe_data.core.sql_guard import ensure_readonly_sql
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -96,7 +99,15 @@ class DatabaseManager:
                     self._duckdb_conns[name] = conn
                     self._duckdb_dirs[name] = dir_path
                 else:
-                    conn = duckdb.connect(database=db_path, read_only=True)
+                    try:
+                        conn = duckdb.connect(database=db_path, read_only=True)
+                    except Exception as e:
+                        lock_err = translate_lock_error(
+                            e, resource=db_path, resource_kind="duckdb"
+                        )
+                        if lock_err is not None:
+                            raise lock_err from e
+                        raise
                     self._duckdb_conns[name] = conn
                     self._duckdb_dirs[name] = str(Path(db_path).parent)
             else:
@@ -116,7 +127,11 @@ class DatabaseManager:
         return self._engines[datasource]
 
     def execute_sql(self, datasource: str, sql: str) -> pd.DataFrame:
-        """执行 SQL 并返回 DataFrame"""
+        """执行只读 SQL 并返回 DataFrame
+
+        并发契约：数据源只读，写入 / DDL 语句在执行前被拒绝（ValueError）。
+        """
+        ensure_readonly_sql(sql)
         self._ensure(datasource)
         if datasource in self._duckdb_conns:
             conn = self._duckdb_conns[datasource]
@@ -126,6 +141,15 @@ class DatabaseManager:
 
             engine = self._engines[datasource]
             with engine.connect() as conn:
+                # 会话级只读（尽力而为，方言差异不影响白名单硬防护）
+                dialect = engine.dialect.name
+                with contextlib.suppress(Exception):
+                    if dialect in ("mysql", "mariadb"):
+                        conn.execute(text("SET SESSION TRANSACTION READ ONLY"))
+                    elif dialect == "postgresql":
+                        conn.execute(
+                            text("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
+                        )
                 import pandas as pd
 
                 return pd.read_sql(text(sql), conn)

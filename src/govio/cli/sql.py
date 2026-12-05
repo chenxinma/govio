@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from govio.core.sql_builder import build_metric_sql
+from govio.errors import GovioLockError, GovioLockFatal
 
 from .config import ConfigManager
 
@@ -129,6 +130,8 @@ def _caliber(args):
             sys.exit(1)
         graph = GraphFactory.create(graph_config)
     except SystemExit:
+        raise
+    except (GovioLockError, GovioLockFatal):
         raise
     except Exception as e:
         print(f"错误：连接图库失败：{e!s}", file=sys.stderr)

@@ -145,6 +145,38 @@ query_with_columns(query: str, params: dict | None = None) -> tuple[list[str], l
   - 变量/别名不能用保留字（如 `all`、`order`）
   - 聚合后仅分组键/聚合结果在作用域，不能再引用原变量
 
+### 并发契约（Ladybug）
+
+引擎硬约束（docs.ladybugdb.com/concurrency）：同一库文件**要么 1 个
+READ_WRITE、要么 N 个 READ_ONLY Database 对象，二者不可共存**（跨进程同理）。
+Govio 约定：
+
+- 读路径（query / recommend / assets / 知识支持 Cypher）一律 `read_only=True`
+  打开（`GraphFactory.create` 默认只读）；唯一写者是 `meta graph`；
+- 写入采用 copy-on-write：新代文件（`<db>.gen<N>`）上写入，成功后原子切换
+  `CURRENT` 指针（见下文 ladybug_generation）；读者任意时刻见完整旧版或新版；
+- 写者串行化：`<db>.lock` advisory 锁（`govio.locks.FileLock`，Windows
+  `msvcrt.locking` / POSIX `fcntl.flock`，进程死亡自动释放）；
+- 锁冲突转译为 `GovioLockError`（退出码 5，可重试）/ `GovioLockFatal`（退出码 6），
+  不透出引擎裸异常；只读打开不存在的库报 `FileNotFoundError`（只读模式不建库）。
+
+### Ladybug Generation（copy-on-write 代际指针）
+
+`ladybug_generation.py`
+
+```python
+resolve_db_path(db_path) -> Path            # 解析 CURRENT 指针 → 当前代；无指针返回原路径
+next_gen_path(db_path) -> Path              # 分配 <db>.gen<N>（N 递增）
+materialize_new_gen(db_path, *, copy_current) -> Path  # 生成新代（增量模式复制当前代含 .wal）
+switch_generation(db_path, gen) -> None     # 原子切换 CURRENT（tempfile + os.replace）
+gc_generations(db_path) -> None             # 保留当前 + 上一代，清理更早代与直连旧库
+delete_generations(db_path) -> None         # 清空全部代际与指针（meta graph delete）
+```
+
+布局：`ontology.lbdb`（直连旧部署）、`ontology.lbdb.gen<N>`（代际库）、
+`ontology.lbdb.CURRENT`（文本指针）。规避 Windows 下 `os.replace` 无法替换
+被打开大文件的限制；旧代删除失败（被读者打开）留待下次 GC。
+
 ---
 
 ## CSV Loaders
@@ -172,6 +204,9 @@ upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None  
 属性类型：默认列为 STRING，数值型属性列 `size`/`precision`/`scale`/`order_no` 建为 INT64
 （读 CSV 时 `pd.to_numeric` 转换，缺失值兑底 0），保证 `ORDER BY order_no` 等为数值语义。
 存量 STRING 列的旧 `.lbdb` 需全量重建才能获得 INT64 列。
+
+`meta graph` 调用时 loader 的 `db_path` 传入的是**新代文件**（ladybug_generation
+的 copy-on-write 流程），加载本身与代际切换解耦，loader 可对任意路径独立使用。
 
 表头容错与旧库兼容：
 

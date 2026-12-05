@@ -20,6 +20,22 @@ from .commands import (
 )
 
 
+def _add_lock_args(parser: argparse.ArgumentParser) -> None:
+    """图写入的并发锁参数（契约：docs/specs/cli.md 退出码 5）"""
+    parser.add_argument(
+        "--wait",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="图库写锁等待秒数（默认 30，超时退出码 5）",
+    )
+    parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="锁被占用时立即失败而不等待（CI 推荐）",
+    )
+
+
 def meta():
     """meta 命令入口"""
     parser = argparse.ArgumentParser(
@@ -151,6 +167,7 @@ def meta():
         type=str,
         help="校验报告输出路径（默认 <output>/import-report.json）",
     )
+    _add_lock_args(p_graph)
     p_graph.set_defaults(func=cmd_graph)
 
     # --- 数据标准推荐 ---
@@ -215,6 +232,7 @@ def meta():
         type=str,
         help="校验报告输出路径（默认 <output>/import-report.json）",
     )
+    _add_lock_args(p_import)
     p_import.set_defaults(func=cmd_import_schema)
 
     args = parser.parse_args(sys.argv[1:])
