@@ -120,6 +120,8 @@ _mutate(mutator) -> Any                               # 持锁 载-改-存 manif
 - manifest 更新经 `manifest.lock` advisory 锁做**载-改-存**（防并行丢更新），
   落盘为 `tempfile + os.replace` 原子替换（读者永不见半态）；
 - parquet 同样原子替换（`.df-*.parquet.tmp` → 目标文件）；
+- 原子替换与读取均带退避重试（`govio.fsutil`：Windows 下替换/读取瞬间的
+  句柄竞争抛 PermissionError，重试覆盖）；
 - `Manifest.save()` 本身也原子；锁文件留存最后持有者（pid/host/时间）供诊断。
 
 ---

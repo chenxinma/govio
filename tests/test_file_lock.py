@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from govio.errors import GovioLockError
+from govio.fsutil import atomic_replace
 from govio.locks import FileLock, advisory_lock
 from govio.observe_data.core.observe_store import (
     MANIFEST_FILE,
@@ -127,3 +128,42 @@ def test_manifest_reload_after_concurrent_write(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     ObserveStore().store("df_x", pd.DataFrame({"x": [1]}), "ds", "SELECT 1")
     assert ObserveStore().exists("df_x") is True
+
+
+def test_atomic_replace_retries_windows_handle_race(tmp_path, monkeypatch):
+    """Windows 句柄竞争（读侧瞬时打开）下 os.replace 退避重试成功"""
+    import govio.fsutil as fsutil
+
+    src = tmp_path / "a.tmp"
+    dst = tmp_path / "b.txt"
+    src.write_text("new", encoding="utf-8")
+    dst.write_text("old", encoding="utf-8")
+
+    real_replace = fsutil.os.replace
+    failures = {"n": 3}
+
+    def flaky_replace(a, b):
+        if failures["n"] > 0:
+            failures["n"] -= 1
+            raise PermissionError("WinError 5")
+        return real_replace(a, b)
+
+    monkeypatch.setattr(fsutil.os, "replace", flaky_replace)
+    atomic_replace(src, dst)
+    assert dst.read_text(encoding="utf-8") == "new"
+
+
+def test_atomic_replace_raises_after_exhaustion(tmp_path, monkeypatch):
+    """重试耗尽仍失败（如真权限问题）：原样抛出"""
+    import govio.fsutil as fsutil
+
+    src = tmp_path / "a.tmp"
+    dst = tmp_path / "b.txt"
+    src.write_text("new", encoding="utf-8")
+
+    def always_denied(a, b):
+        raise PermissionError("真正的权限问题")
+
+    monkeypatch.setattr(fsutil.os, "replace", always_denied)
+    with pytest.raises(PermissionError):
+        atomic_replace(src, dst, attempts=3, interval=0.001)
