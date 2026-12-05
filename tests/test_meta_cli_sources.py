@@ -59,6 +59,10 @@ class FakeLoader:
         call_sink[source] = {"args": args, "kwargs": kwargs}
         self._tables = _table_df()
         self._columns = _column_df()
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     @property
     def PhysicalTable(self) -> pd.DataFrame:

@@ -6,6 +6,7 @@ import duckdb
 
 from ..core.database import DatabaseManager
 from ..core.observe_store import ObserveStore
+from ..core.sql_guard import ensure_readonly_sql
 
 
 def load_dataframe(
@@ -63,6 +64,7 @@ def load_from_memory(
         加载结果
     """
     try:
+        ensure_readonly_sql(sql)
         infos = store.list()
         if not infos:
             return {"success": False, "error": "没有已加载的 DataFrame"}
@@ -91,5 +93,7 @@ def load_from_memory(
             "column_info": result_info.column_info,
             "source_tables": list(df_dict.keys()),
         }
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         return {"success": False, "error": f"SQL 执行错误: {e!s}"}

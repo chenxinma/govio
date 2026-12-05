@@ -266,6 +266,8 @@ path.read_text()
 src/govio/
 ├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, NetworkXGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption
+├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
+├── locks.py                 # 跨平台进程级 advisory 锁（msvcrt/fcntl），持有者身份记录
 ├── cli/                     # CLI entry points
 │   ├── __init__.py          # main() entry
 │   ├── __main__.py
@@ -296,6 +298,7 @@ src/govio/
 │   ├── falkordb_graph.py
 │   ├── falkordb_loader.py   # CSV bulk import/upsert to FalkorDB
 │   ├── ladybug_graph.py
+│   ├── ladybug_generation.py  # copy-on-write 代际指针（CURRENT 切换 + GC）
 │   ├── ladybug_loader.py    # CSV bulk import/upsert to Ladybug
 │   └── networkx_loader.py   # CSV → GML conversion (incremental support)
 ├── metadata/                # Metadata loading and processing
@@ -324,7 +327,8 @@ src/govio/
         ├── comparator.py     # TableComparator (datacompy)
         ├── database.py       # DatabaseManager (multi-datasource)
         ├── explorer.py       # RelationExplorer (FK inference, similarity)
-        ├── observe_store.py  # ObserveStore (parquet-backed)
+        ├── observe_store.py  # ObserveStore (parquet-backed, manifest 原子写 + 锁)
+        ├── sql_guard.py      # 用户 SQL 只读防护（白名单）
         └── visualizer.py     # RelationVisualizer (networkx/JSON)
     └── tools/
         ├── __init__.py

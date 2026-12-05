@@ -20,6 +20,9 @@ class MetadataLoader(ABC):
     @abstractmethod
     def load_columns(self) -> pd.DataFrame: ...
 
+    def close(self) -> None:  # noqa: B027 - 默认无持久连接，子类按需覆写
+        """释放底层连接（无持久连接的加载器无需覆写）"""
+
     @property
     def PhysicalTable(self) -> pd.DataFrame:
         return self.load_tables()

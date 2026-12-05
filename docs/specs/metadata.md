@@ -66,7 +66,13 @@ DuckDBLoader(db_path: str, schemas: list[str], datasource_name: str = "")
 load_tables() -> pd.DataFrame    # Queries duckdb_tables() system table
 load_columns() -> pd.DataFrame   # Queries information_schema.columns + duckdb_columns()
 list_schemas() -> list[tuple[str, int]]  # Read-only (schema 名, 表数量)，排除内部 schema
+close() -> None                  # 释放只读连接（基类 MetadataLoader 默认 no-op）
+# 上下文管理器：with DuckDBLoader(...) as loader:
 ```
+
+并发契约：govio 对数据源**只读**，连接以 `read_only=True` 打开且一次导入复用同一
+连接（`_get_conn` 懒建缓存）；被外部写进程占用时抛 `GovioLockFatal`（退出码 6）。
+调用方（`step_meta_export` / `_describe_duckdb_schemas`）在 finally 中调用 `close()`。
 
 `list_schemas()` 排除 DuckDB 内部 schema（`information_schema` / `pg_catalog` 以及 `system` / `temp` 目录），仅用于 `--schemas` 写错时由 CLI 给出可用 schema 提示。
 

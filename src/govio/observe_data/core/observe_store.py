@@ -6,11 +6,17 @@ DataFrame 存储在 .govio/observe/dataframes/ 目录下的 parquet 文件中。
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from govio.locks import advisory_lock
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -19,6 +25,7 @@ if TYPE_CHECKING:
 OBSERVE_DIR = Path(".govio/observe")
 DATAFRAMES_DIR = OBSERVE_DIR / "dataframes"
 MANIFEST_FILE = OBSERVE_DIR / "manifest.json"
+MANIFEST_LOCK_FILE = OBSERVE_DIR / "manifest.lock"
 
 
 @dataclass
@@ -54,14 +61,24 @@ class Manifest:
         )
 
     def save(self) -> None:
+        """原子写：临时文件 + os.replace（崩溃安全，读者永不见半态）"""
         OBSERVE_DIR.mkdir(parents=True, exist_ok=True)
-        with open(MANIFEST_FILE, "w", encoding="utf-8") as f:
-            json.dump(
-                {"version": self.version, "dataframes": self.dataframes},
-                f,
-                ensure_ascii=False,
-                indent=2,
-            )
+        fd, tmp_name = tempfile.mkstemp(
+            dir=OBSERVE_DIR, prefix=".manifest-", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(
+                    {"version": self.version, "dataframes": self.dataframes},
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            os.replace(tmp_name, MANIFEST_FILE)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
     def add(self, info: DataFrameInfo) -> None:
         self.dataframes[info.name] = {
@@ -87,6 +104,15 @@ class ObserveStore:
     def __init__(self) -> None:
         self._manifest = Manifest.load()
 
+    def _mutate(self, mutator: Callable[[Manifest], Any]) -> Any:
+        """持锁 载-改-存 manifest（防并行丢更新），并同步内存缓存"""
+        with advisory_lock(MANIFEST_LOCK_FILE):
+            manifest = Manifest.load()
+            result = mutator(manifest)
+            manifest.save()
+        self._manifest = manifest
+        return result
+
     def _ensure_dataframes_dir(self) -> None:
         DATAFRAMES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -97,11 +123,21 @@ class ObserveStore:
         datasource: str,
         sql: str,
     ) -> DataFrameInfo:
-        """存储 DataFrame 到 parquet 文件"""
+        """存储 DataFrame 到 parquet 文件（原子替换 + manifest 持锁更新）"""
         self._ensure_dataframes_dir()
 
         file_path = DATAFRAMES_DIR / f"{name}.parquet"
-        df.to_parquet(file_path, index=False)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=DATAFRAMES_DIR, prefix=".df-", suffix=".parquet.tmp"
+        )
+        os.close(fd)
+        try:
+            df.to_parquet(tmp_name, index=False)
+            os.replace(tmp_name, file_path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
         column_info = [{"name": col, "dtype": str(df[col].dtype)} for col in df.columns]
 
@@ -116,8 +152,7 @@ class ObserveStore:
             column_info=column_info,
         )
 
-        self._manifest.add(info)
-        self._manifest.save()
+        self._mutate(lambda m: m.add(info))
 
         return info
 
@@ -130,9 +165,8 @@ class ObserveStore:
 
         file_path = Path(self._manifest.dataframes[name]["file"])
         if not file_path.exists():
-            # 文件不存在，清理清单
-            self._manifest.remove(name)
-            self._manifest.save()
+            # 文件不存在，清理清单（持锁防丢更新）
+            self._mutate(lambda m: m.remove(name))
             return None
 
         return pd.read_parquet(file_path)
@@ -168,16 +202,22 @@ class ObserveStore:
         return infos
 
     def release(self, name: str) -> bool:
-        """释放 DataFrame — 删除文件并从清单移除"""
-        if name not in self._manifest.dataframes:
+        """释放 DataFrame — 持锁移除清单并删除文件"""
+
+        def _remove(m: Manifest) -> str | None:
+            entry = m.dataframes.get(name)
+            if entry is None:
+                return None
+            m.remove(name)
+            return entry.get("file")
+
+        file_str = self._mutate(_remove)
+        if file_str is None:
             return False
 
-        file_path = Path(self._manifest.dataframes[name]["file"])
+        file_path = Path(file_str)
         if file_path.exists():
             file_path.unlink()
-
-        self._manifest.remove(name)
-        self._manifest.save()
         return True
 
     def exists(self, name: str) -> bool:

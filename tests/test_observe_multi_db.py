@@ -104,8 +104,14 @@ class FakeConnection:
     def __exit__(self, *exc):
         return None
 
+    def execute(self, *_args, **_kwargs):
+        return self
+
 
 class FakeEngine:
+    def __init__(self) -> None:
+        self.dialect = SimpleNamespace(name="postgresql")
+
     def connect(self):
         return FakeConnection()
 
