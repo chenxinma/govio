@@ -142,3 +142,13 @@ curl -s https://pypi.org/pypi/govio/json | jq -r .info.version
 - 测试基线：**559 passed / 18 skipped**（较 v0.8.0 的 552+18 新增 7 个 CSV 表头/旧库兼容回归断言）
 - 范围 `v0.8.0..v0.8.1`：meta rel 边 CSV 表头规范化（空导出脏表头根治 + merge 写盘规范化 + loader 容错重排）、meta graph `--mode update` 旧库缺 `node_id` 属性列兼容（TABLE_INFO 检测 + rebuild 迁移指引）——govio-map X34 可用性 Round 1 两缺陷（PR #26）
 - 备注：版本号统一时 `uv lock` 必须以 PyPI 基准生成（`UV_DEFAULT_INDEX=https://pypi.org/simple` + 走代理），本机 aliyun `UV_DEFAULT_INDEX` 会把 lock 全量改写为镜像 URL——提交前 `git diff uv.lock` 只应有版本行
+
+## v0.8.2 实测记录（参照）
+
+- tag `v0.8.2` @ `7cb1ea9`（轻量 tag）；Release 为 **Latest**，`isDraft=false`、`isPrerelease=false`
+- 四资产 SHA256：`govio-skills.zip` `2648d574…`（61,621 B / 22 条目，与 v0.8.1 资产字节一致）、`chocolate.zip` `9b965c35…`（5,802,728 B，与 v0.8.1 资产字节一致）、`govio-0.8.2-py3-none-any.whl` `abfa8820…`（160,949 B）、`govio-0.8.2.tar.gz` `2ee34826…`（3,937,250 B）
+- 下载回验（经代理）：四资产哈希均与本地构建一致，`unzip -t chocolate.zip` 无错
+- 构建可复现：whl 主树/干净检出跨树同哈希；skills.zip 重跑同哈希、与干净检出 CRC 逐条目一致；sdist 同树内容确定（mtime 归一）
+- 测试基线：**634 passed / 18 skipped**（较 v0.8.1 的 559+18 新增 75 个用例：并发锁单测、T6 并发/崩溃验收、fsutil 等）
+- 范围 `v0.8.1..v0.8.2`：并发锁架构 L0-L1'（读写分离、写者串行化、copy-on-write 代际指针，PR #27）、T6 并发验收测试矩阵 + Windows 句柄竞争修复（fsutil 原子替换/读取退避重试，PR #28）、T6 子进程 stdio UTF-8 固定与崩溃注入击杀竞态加固、CI 双平台矩阵 + Ladybug 原生 OpenSSL 补齐、uv.lock 双源策略（AGENTS.md + `uv.lock.pypi`）
+- 备注：sdist 本次以**干净检出**构建为准——主工作树构建会把未跟踪残留（`.delta/` 旧工具目录）与被 `uv run` 隐式 sync 改写成镜像源的 uv.lock 一起打进 sdist，whl/skills.zip 不受此影响；后续可考虑把 `.delta/` 加入 `.gitignore` 或发版统一在干净检出构建。uv.lock 提交纪律已改为双源策略（见 AGENTS.md），本条替代 v0.8.1 备注
