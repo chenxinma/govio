@@ -70,5 +70,29 @@ jobs:
       - name: 安装依赖
         run: uv sync --group dev --locked
 
+      - name: 补齐 Ladybug 原生依赖（仅 Windows）
+        # ladybug 0.19.0 的 win_amd64 wheel 没有 vendoring OpenSSL：_lbug.pyd 的导入表里
+        # libcrypto-3-x64.dll / libssl-3-x64.dll 是裸名字（delvewheel 只打包了 msvcp140），
+        # 于是能否加载取决于机器上是否恰好存在这两个 DLL。GitHub windows-latest 的 Python
+        # 来自官方安装器（OpenSSL 静态链入 _ssl.pyd，DLLs 目录下没有裸名副本），_lbug 导入
+        # 失败后 ladybug 静默回落到 C-API 后端，而该后端要的是 lbug_shared.dll（wheel 同样
+        # 不含），所有 Ladybug 用例即报 "Could not find lbug C API shared library"。
+        # venv 里 psycopg[binary] 自带 OpenSSL 3（delvewheel 哈希名）：把裸名副本连同哈希原件
+        # 放进 ladybug.libs（ladybug 导入时自己 add_dll_directory 该目录）即可满足 _lbug 依赖。
+        # 只放裸名不够——改名后的 libssl 仍按哈希名去找 libcrypto。上游补上 vendoring 后删本步骤。
+        if: runner.os == 'Windows'
+        run: |
+          $SP = (uv run --no-sync python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])").Trim()
+          $SSL = Join-Path $SP "psycopg_binary.libs"
+          $DST = Join-Path $SP "ladybug.libs"
+          New-Item -ItemType Directory -Force -Path $DST | Out-Null
+          foreach ($base in "libcrypto-3-x64", "libssl-3-x64") {
+            $dll = @(Get-ChildItem -Path $SSL -Filter "$base-*.dll") + @(Get-ChildItem -Path $SSL -Filter "$base.dll")
+            if (-not $dll) { throw "未找到 $base 的 OpenSSL 运行库：$SSL" }
+            Copy-Item -LiteralPath $dll[0].FullName -Destination (Join-Path $DST $dll[0].Name)
+            Copy-Item -LiteralPath $dll[0].FullName -Destination (Join-Path $DST "$base.dll")
+          }
+          uv run --no-sync python -c "from ladybug._backend import get_pybind_module; assert get_pybind_module() is not None, 'Ladybug 原生扩展仍不可加载'; print('ladybug native backend OK')"
+
       - name: pytest
         run: uv run --no-sync python -m pytest tests/ -q
