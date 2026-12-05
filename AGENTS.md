@@ -44,7 +44,21 @@ uv sync --group dev
 
 `uv.lock` **已入仓**（以 PyPI 为基准）：CI 用 `uv sync --group dev --locked` 严格按 lock 安装，所以改依赖必须同时跑 `uv lock` 并提交，否则 CI 会直接失败。
 
-`pyproject.toml` 里显式把 PyPI 设为默认 index，用来压过开发机的用户级镜像配置（`%APPDATA%/uv/uv.toml`、`~/.config/uv/uv.toml`）——否则本地裸跑 `uv lock` / `uv run`（隐式 sync）会把 lock 里逐包记录的 registry 改写成镜像源。镜像有同步延迟（刚发布的版本可能拉不到），而 `--frozen/--locked` 只认 lock 里的 registry（实测 `--default-index` 覆盖不了）。本地确需加速可临时用 `--default-index`，但提交前请用 `git diff uv.lock` 确认 registry 未被改写。
+**uv.lock 双源策略：本机用阿里镜像源，提交 GitHub 换回 PyPI 标准源。** 本机开发、打包、本地部署直接用阿里云镜像（`UV_DEFAULT_INDEX` 指向镜像，优先级高于 pyproject 默认 index），此场景下 `uv lock` / `uv run`（隐式 sync）/ `uv build` 把 lock 里逐包 registry 改写成 `mirrors.aliyun.com` 属预期行为，无需规避。但**提交 GitHub 前 `uv.lock` 必须换回 PyPI 标准源**（GitHub runner 访问国内镜像慢/不稳，镜像还有同步延迟），用仓库根目录的副本 `uv.lock.pypi`（PyPI 标准 lock，完整 `files.pythonhosted.org` URL + size/upload-time 字段）换回：
+
+```bash
+cp uv.lock.pypi uv.lock   # 提交前换回 PyPI 标准源
+git diff uv.lock          # 核对 registry 全为 pypi.org / files.pythonhosted.org
+```
+
+凡 lock 内容变更（改依赖、升版本号）都要重新生成并刷新副本，`uv.lock` 与 `uv.lock.pypi` 一起提交：
+
+```bash
+env -u UV_DEFAULT_INDEX uv lock   # 生成 PyPI 标准 lock（走缓存可加 --offline）
+cp uv.lock uv.lock.pypi           # 刷新副本
+```
+
+注意：不带 `--no-sync` 的 `uv run`、`uv build`、`./start.sh` 都会随时把 uv.lock 改写回镜像源（实测 start.sh 的 `uv run package_skills.py` 即会）——提交前务必重新 `cp uv.lock.pypi uv.lock` 并复核 `git diff uv.lock`。`pyproject.toml` 显式把 PyPI 设为默认 index 用于压过开发机的用户级镜像配置（`%APPDATA%/uv/uv.toml`、`~/.config/uv/uv.toml`），而环境变量 `UV_DEFAULT_INDEX` 优先级更高（本机即由它切到镜像）；`--frozen/--locked` 只认 lock 里的 registry（实测 `--default-index` 覆盖不了），这是提交必须换回 PyPI 源的根本原因。
 
 ### Running Tests
 
