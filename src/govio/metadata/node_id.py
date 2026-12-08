@@ -10,14 +10,10 @@ from pathlib import Path
 
 import pandas as pd
 
-NODE_PREFIXES = {
-    "PhysicalTable": "PT",
-    "Col": "CO",
-    "Datasource": "DS",
-    "Standard": "ST",
-    "Metric": "ME",
-    "Dimension": "DI",
-}
+from ..graphmodel import node_id_header, node_prefixes
+
+# 类型前缀从元模型派生（graphmodel.NODE_SPECS 为唯一定义点）
+NODE_PREFIXES = node_prefixes()
 
 
 def make_id(node_type: str, business_key: str) -> str:
@@ -63,9 +59,9 @@ def assign_node_ids(df: pd.DataFrame, node_type: str, key_col: str) -> None:
 
 
 def write_node_csv(df: pd.DataFrame, path: Path, node_type: str) -> None:
-    """把已带 node_id 列的 df 写成 CSV，ID 列名 :ID(Label) 置首。"""
+    """把已带 node_id 列的 df 写成 CSV，ID 列名 :ID(Label) 置首（表头格式取自元模型）。"""
     if "node_id" not in df.columns:
         raise ValueError(f"DataFrame 缺少 node_id 列 (node_type={node_type})")
     out = df.drop(columns=["node_id"])
-    out.insert(0, f":ID({node_type})", df["node_id"])
+    out.insert(0, node_id_header(node_type), df["node_id"])
     out.to_csv(path, index=False)

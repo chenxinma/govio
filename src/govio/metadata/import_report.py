@@ -10,7 +10,6 @@ CSV 对比分类（新增 = 键不存在；更新 = 键存在但值变化；跳�
 """
 
 import json
-import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -18,34 +17,20 @@ from typing import Any
 
 import pandas as pd
 
+from ..graphmodel import (
+    edge_csv_files,
+    node_csv_files,
+    parse_edge_csv,
+    parse_node_csv,
+    required_attrs,
+)
+
 REPORT_FILE = "import-report.json"
 DELTA_FILE = "import-delta.json"
 REPORT_VERSION = 1
 
 # 每项校验最多列出的样例条数
 MAX_EXAMPLES = 5
-
-# 与 graph/ 各 loader（falkordb_loader / ladybug_loader）的固定 CSV 文件名一致
-NODE_CSVS = {
-    "PhysicalTable.csv": "PhysicalTable",
-    "Col.csv": "Col",
-    "Datasource.csv": "Datasource",
-    "Standard.csv": "Standard",
-    "Metric.csv": "Metric",
-    "Dimension.csv": "Dimension",
-}
-
-EDGE_CSVS = {
-    "HAS_COLUMN.csv": "HAS_COLUMN",
-    "OWNS.csv": "OWNS",
-    "COMPLIES_WITH.csv": "COMPLIES_WITH",
-    "RELATES_TO.csv": "RELATES_TO",
-    "USES_TABLE.csv": "USES_TABLE",
-    "REFERS_COLUMN.csv": "REFERS_COLUMN",
-    "DERIVED_FROM.csv": "DERIVED_FROM",
-    "DIMENSION_USED.csv": "DIMENSION_USED",
-    "SUPERSEDES.csv": "SUPERSEDES",
-}
 
 CHANGE_KEYS = ("added", "updated", "skipped")
 
@@ -58,25 +43,26 @@ def _empty_changes() -> dict[str, dict]:
     }
 
 
-def _read_csv(path: Path) -> pd.DataFrame | None:
-    """读取固定文件名 CSV；表头不符合约定时返回 None（与 load_nodes 同口径跳过）。"""
+def _read_node_csv(csv_dir: Path, filename: str):
+    """读取并解析节点 CSV；文件不存在或表头不合约定时返回 None（跳过口径不变）。"""
+    path = csv_dir / filename
     if not path.exists():
         return None
-    return pd.read_csv(path, dtype=str).fillna("")
-
-
-def _node_id_col(df: pd.DataFrame) -> str | None:
-    col = str(df.columns[0]) if len(df.columns) else ""
-    return col if re.match(r":ID\(", col) else None
-
-
-def _edge_id_cols(df: pd.DataFrame) -> tuple[str, str] | None:
-    if len(df.columns) < 2:
+    try:
+        return parse_node_csv(path)
+    except ValueError:
         return None
-    src, dst = str(df.columns[0]), str(df.columns[1])
-    if re.match(r":START_ID\(", src) and re.match(r":END_ID\(", dst):
-        return src, dst
-    return None
+
+
+def _read_edge_csv(csv_dir: Path, filename: str):
+    """读取并解析边 CSV；文件不存在或表头不合约定时返回 None（跳过口径不变）。"""
+    path = csv_dir / filename
+    if not path.exists():
+        return None
+    try:
+        return parse_edge_csv(path)
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -188,16 +174,16 @@ def take_merge_delta(csv_dir: Path) -> dict[str, dict]:
 def collect_import_counts(csv_dir: Path) -> dict[str, dict[str, int]]:
     """各节点/边类型的导入行数（只统计表头符合约定的固定文件名 CSV）。"""
     counts: dict[str, dict[str, int]] = {"nodes": {}, "edges": {}}
-    for filename, label in NODE_CSVS.items():
-        df = _read_csv(csv_dir / filename)
-        if df is None or _node_id_col(df) is None:
+    for filename, label in node_csv_files().items():
+        parsed = _read_node_csv(csv_dir, filename)
+        if parsed is None:
             continue
-        counts["nodes"][label] = len(df)
-    for filename, edge_type in EDGE_CSVS.items():
-        df = _read_csv(csv_dir / filename)
-        if df is None or _edge_id_cols(df) is None:
+        counts["nodes"][label] = len(parsed.df)
+    for filename, edge_type in edge_csv_files().items():
+        parsed = _read_edge_csv(csv_dir, filename)
+        if parsed is None:
             continue
-        counts["edges"][edge_type] = len(df)
+        counts["edges"][edge_type] = len(parsed.df)
     return counts
 
 
@@ -205,7 +191,8 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
     """对 CSV 目录执行三项校验：重复 node_id / 必填缺失 / 孤儿边。
 
     - duplicate_node_ids: 同一节点 CSV 内 `:ID(...)` 值重复
-    - missing_required: 节点缺 node_id 或 name（有 name 列时）、边缺端点 ID
+    - missing_required: 节点缺 node_id 或必填属性（必填集由元模型
+      `graphmodel.required_attrs` 驱动，属性列存在时检非空，缺列不报）、边缺端点 ID
     - orphan_edges: 边端点 ID 不在任何节点 CSV 中（空端点计入 missing_required）
 
     Returns:
@@ -219,13 +206,12 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
     missing_count = 0
     orphan_count = 0
 
-    for filename in NODE_CSVS:
-        df = _read_csv(csv_dir / filename)
-        if df is None:
+    for filename, node_type in node_csv_files().items():
+        parsed = _read_node_csv(csv_dir, filename)
+        if parsed is None:
             continue
-        id_col = _node_id_col(df)
-        if id_col is None:
-            continue
+        df = parsed.df
+        id_col = parsed.id_col
         ids = df[id_col].tolist()
         for nid, cnt in Counter(ids).items():
             if nid and cnt > 1:
@@ -233,14 +219,15 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
                 if len(duplicate_examples) < MAX_EXAMPLES:
                     duplicate_examples.append(f"{filename}: {nid} 出现 {cnt} 次")
         node_ids.update(i for i in ids if i)
-        has_name = "name" in df.columns
+        required = required_attrs(node_type)
         for row_no, row in enumerate(df.itertuples(index=False, name=None), start=2):
             row_map = dict(zip(df.columns, row, strict=True))
             problems = []
             if not str(row_map[id_col]).strip():
                 problems.append(f"{id_col} 为空")
-            if has_name and not str(row_map["name"]).strip():
-                problems.append("name 为空")
+            for attr in required:
+                if attr in df.columns and not str(row_map[attr]).strip():
+                    problems.append(f"{attr} 为空")
             if problems:
                 missing_count += 1
                 if len(missing_examples) < MAX_EXAMPLES:
@@ -248,14 +235,12 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
                         f"{filename} 第{row_no}行: {'，'.join(problems)}"
                     )
 
-    for filename in EDGE_CSVS:
-        df = _read_csv(csv_dir / filename)
-        if df is None:
+    for filename in edge_csv_files():
+        parsed = _read_edge_csv(csv_dir, filename)
+        if parsed is None:
             continue
-        id_cols = _edge_id_cols(df)
-        if id_cols is None:
-            continue
-        src_col, dst_col = id_cols
+        df = parsed.df
+        src_col, dst_col = parsed.start_col, parsed.end_col
         for row_no, (src_raw, dst_raw) in enumerate(
             zip(df[src_col], df[dst_col], strict=True), start=2
         ):

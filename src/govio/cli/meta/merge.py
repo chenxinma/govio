@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from govio.graphmodel import node_id_header
 from govio.metadata.import_report import classify_rows, record_merge_delta
 from govio.metadata.node_id import assign_node_ids, write_node_csv
 
@@ -30,8 +31,8 @@ def merge_node_csv(
     existing = None
     if csv_path.exists():
         existing = pd.read_csv(csv_path)
-        # 已有 CSV 的第一列是 :ID(NodeType)，重命名为 node_id 以统一
-        id_col = f":ID({node_type})"
+        # 已有 CSV 的第一列是 :ID(NodeType)，重命名为 node_id 以统一（表头取自元模型）
+        id_col = node_id_header(node_type)
         if id_col in existing.columns:
             if "node_id" in existing.columns:
                 # 两列并存时丢弃 :ID 列（值相同）
@@ -134,7 +135,7 @@ def _load_csv_with_node_ids(
     两列并存的历史产物按标准格式去重写回；完全缺 ID 的旧文件重新生成。
     """
     df = pd.read_csv(csv_path)
-    id_col = f":ID({node_type})"
+    id_col = node_id_header(node_type)
     if id_col in df.columns:
         if "node_id" in df.columns:
             # 历史产物两列并存（值相同）：以 node_id 为准去重，规范化写回

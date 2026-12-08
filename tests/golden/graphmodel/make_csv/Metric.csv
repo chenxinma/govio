@@ -1,0 +1,3 @@
+:ID(Metric),code,name,business_definition,type,formula,unit,data_type,owner,update_frequency,statistical_scope,time_scope,source_layer,version,effective_from
+ME2080BBD2,m_total_amount,Total Amount,总金额,atomic,,元,decimal,,,,,DM,1,
+ME3D0A798B,m_avg_amount,Avg Amount,平均金额,derived,m_total_amount / 2,元,decimal,,,,,DM,1,

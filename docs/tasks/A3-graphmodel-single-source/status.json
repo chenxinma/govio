@@ -1,0 +1,21 @@
+{
+  "task": "A3",
+  "status": "done",
+  "summary": "graphmodel.py 元模型单点声明（6 节点 9 边/表头/必填/A.3 diff_key）落地，CSV 解析器收编两个 loader 表头容错，import_report 校验数据驱动，write_node_csv/NODE_PREFIXES 同源；CSV golden 迁移前后逐字节一致，data-model.md 生成物入仓 + CI --check 防漂移，四门禁全绿（682 passed）",
+  "files": [
+    "src/govio/graphmodel.py",
+    "src/govio/metadata/node_id.py",
+    "src/govio/metadata/import_report.py",
+    "src/govio/cli/meta/merge.py",
+    "src/govio/graph/ladybug_loader.py",
+    "src/govio/graph/falkordb_loader.py",
+    "tests/test_graphmodel.py",
+    "tests/test_graphmodel_golden.py",
+    "tests/golden/graphmodel/",
+    ".github/workflows/ci.yml",
+    "docs/specs/metadata.md",
+    "docs/tasks/A3-graphmodel-single-source/FRD.md",
+    "docs/tasks/A3-graphmodel-single-source/design.md",
+    "docs/tasks/A3-graphmodel-single-source/progress.md"
+  ]
+}

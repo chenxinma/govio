@@ -55,6 +55,11 @@ jobs:
         # round8 A1 第四道门禁：import-linter 依赖契约（架构护栏）
         run: uv run --no-sync lint-imports
 
+      - name: data-model 防漂移
+        # round8 A3/D4：docs/specs/data-model.md 是生成物（src/govio/graphmodel.py 产出），
+        # 入仓文件与元模型渲染不一致（手改文档或改元模型未重新生成）即红
+        run: uv run --no-sync python -m govio.graphmodel --check
+
   test:
     name: pytest (${{ matrix.os }})
     # 双平台验收（并发契约）：Windows（msvcrt.locking / 代际指针替换语义）与

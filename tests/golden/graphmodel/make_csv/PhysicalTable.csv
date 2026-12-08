@@ -1,0 +1,3 @@
+:ID(PhysicalTable),full_table_name,schema,table_name,name,data_entity_type,database_name
+PTA5D94F25,dm.orders,dm,orders,Orders,MYSQL_TABLE,db
+PTF3BE7F96,dm.customers,dm,customers,Customers,MYSQL_TABLE,db

@@ -358,6 +358,10 @@ Generates deterministic 10-character string IDs for graph nodes.
 | Metric | `ME` | `code` |
 | Dimension | `DI` | `code` |
 
+前缀与 CSV 表头格式（`:ID(NodeType)`）由 `govio.graphmodel` 元模型单点声明派生
+（`NODE_PREFIXES = graphmodel.node_prefixes()`，`write_node_csv` 表头取
+`graphmodel.node_id_header()`）；`make_id` / `assign_node_ids` 生成逻辑不变。
+
 ### Functions
 
 ```python
@@ -581,7 +585,7 @@ write_import_report(report, path) -> Path  # 整体序列化后单次写入，�
 
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)
 - 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；graph 同步成功后 fold 进报告并清零 `import-delta.json`
-- 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或 name（有 name 列时）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
+- 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或必填属性（必填集由 `graphmodel.required_attrs` 元模型声明驱动：业务键 + `name`，属性列存在时检非空、缺列不报）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
 
 ---
 

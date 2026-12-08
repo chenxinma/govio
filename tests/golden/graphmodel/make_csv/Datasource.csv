@@ -1,0 +1,2 @@
+:ID(Datasource),datasource_name,comment,source_type,filter
+DS0C95C7EC,billing,billing（测试）,mysql,"{""schemas"": [""dm""]}"
