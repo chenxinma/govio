@@ -176,7 +176,7 @@ upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None  
 
 表头容错与旧库兼容：
 
-- 边表按**列名**识别 `:START_ID(...)` / `:END_ID(...)`，不强制列位置（不在最前时自动重排兕底）；
+- 边表按**列名**识别 `:START_ID(...)` / `:END_ID(...)`，不强制列位置（不在最前时自动重排兜底）；
   全空杂散列（如历史产物 `source,target`）丢弃并告警后导入；节点表同理按 `:ID(...)` 列名识别
 - 端点列缺失时抛可读 `ValueError`（「边表表头不符合规范：应以 :START_ID(...)、:END_ID(...) 开头」），
   不透出 Ladybug Binder 裸异常

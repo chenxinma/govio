@@ -281,8 +281,11 @@ src/govio/
 ├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
+├── exprnorm.py              # 表达式归一（canonical_expr / resolve_formula_refs，caliber 与 sql_builder 共用）
 ├── fsutil.py                # 崩溃安全原子替换/读取（Windows 句柄竞争退避重试）
+├── graphmodel.py            # 图元模型单点（6 节点 9 边/CSV 表头/必填校验/分类键；data-model.md 生成 --check）
 ├── locks.py                 # 跨平台进程级 advisory 锁（msvcrt/fcntl），持有者身份记录
+├── metric_rules.py          # 指标语义共享声明（report_ym 强制过滤、type 词汇映射）
 ├── cli/                     # CLI entry points
 │   ├── __init__.py          # main() entry
 │   ├── __main__.py

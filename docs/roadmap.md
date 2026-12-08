@@ -159,13 +159,13 @@
 
 **实施任务**（[task-plan.json](task-plan.json) round8，A1–A8）：
 
-- [ ] **A1 架构安全网**（快赢，并行先行）：import-linter 依赖规则进 CI + ADR（首批 3 篇）+ skills↔CLI JSON 契约测试
+- [x] **A1 架构安全网**（快赢，并行先行）：import-linter 依赖规则进 CI + ADR（首批 3 篇）+ skills↔CLI JSON 契约测试（2026-12-09 完成，四门禁全绿，25 例契约 golden）
 - [x] **A2 networkx 后端裁剪**：两后端化，测试迁 Ladybug，breaking 清单与文档同步（2026-12-09 完成，四门禁全绿；networkx 库依赖保留给 observe visualizer）
-- [ ] **A3 graphmodel.py 单一 schema 源**：CSV 表头/校验规则/data-model.md 生成
+- [x] **A3 graphmodel.py 单一 schema 源**：CSV 表头/校验规则/data-model.md 生成（2026-12-09 完成，CSV 产物逐字节一致，CI --check 防漂移）
 - [ ] **A4 MetadataRepository + ChangeSet**：CSV 影子落地 → 仓储化，merge.py 退役
 - [ ] **A5 摄取波次与分类增量**：Wave 依赖强制、分类 diff 键、deleted 诚实 diff
-- [ ] **A6 B′ 三处重复收敛**：表达式归一 / report_ym 约束 / type 词汇单点（纯去重，零新概念）
-- [ ] **A7 行为纠正**：`meta recommend` 不直写定稿边 `COMPLIES_WITH`，只产初稿文件
+- [x] **A6 B′ 三处重复收敛**：表达式归一 / report_ym 约束 / type 词汇单点（纯去重，零新概念）（2026-12-09 完成；caliber time_scope 接线经裁定回落，输出零变更）
+- [x] **A7 行为纠正**：`meta recommend` 不直写定稿边 `COMPLIES_WITH`，只产初稿文件（2026-12-09 完成，breaking 随 0.9.0 发版）
 
 **落地顺序**：批次 1（A1/A2/A6 并行）→ 批次 2（A3/A7 并行）→ 批次 3（A4→A5）。工程卫生快赢项（A1）是所有重构的安全网，不依赖其余任务即可先行。
 

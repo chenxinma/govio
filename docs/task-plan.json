@@ -1040,7 +1040,7 @@
         "id": "A3",
         "dir": "docs/tasks/A3-graphmodel-single-source",
         "title": "graphmodel.py 单一 schema 源（元模型）",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [
           "A1"
         ],
@@ -1058,7 +1058,25 @@
           "节点/边类型、属性、业务键、CSV 表头、必填校验单点声明；生成 CSV 序列化/反序列化 + 导入校验规则（duplicate/missing/orphan）+ data-model.md",
           "write_node_csv / import_report / loader 表头容错改由元模型驱动（行为不变，golden 测试锁定）",
           "AGENTS.md 目录注释生成为可选项（待决策点 3：同步规则改生成产物路线）"
-        ]
+        ],
+        "summary": "graphmodel.py 元模型单点声明（6 节点 9 边/表头/必填/A.3 diff_key）落地，CSV 解析器收编两个 loader 表头容错，import_report 校验数据驱动，write_node_csv/NODE_PREFIXES 同源；CSV golden 迁移前后逐字节一致，data-model.md 生成物入仓 + CI --check 防漂移，四门禁全绿（682 passed）",
+        "files": [
+          "src/govio/graphmodel.py",
+          "src/govio/metadata/node_id.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/merge.py",
+          "src/govio/graph/ladybug_loader.py",
+          "src/govio/graph/falkordb_loader.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/golden/graphmodel/",
+          ".github/workflows/ci.yml",
+          "docs/specs/metadata.md",
+          "docs/tasks/A3-graphmodel-single-source/FRD.md",
+          "docs/tasks/A3-graphmodel-single-source/design.md",
+          "docs/tasks/A3-graphmodel-single-source/progress.md"
+        ],
+        "completedAt": "2026-12-09"
       },
       {
         "id": "A4",
@@ -1211,6 +1229,12 @@
       "title": "原方向 B 机制设计（已移出精简范围，留作后续功能选项）",
       "priority": "低（触发式：痛点取证后再启）",
       "why": "MetricIR/QueryPlan 分层、MetricResolver、B2 仓储权威源、delta 物化与 snapshot ID、生命周期图侧建模（valid_from/valid_to）、meta review 审定工作流机制（candidates 工作区+审计）、信任信号增强（聚合信任级/facts-only/observe load 内置门禁）。均为新增能力，精简范式下不做；若未来出现对应痛点（caliber unknown 归因、资产生成变慢、审定流程人工瓶颈），先取证再立项。讨论记录见 docs/plans/2026-12-07-architecture-optimization-discussion.md §2"
+    },
+    {
+      "id": "B7",
+      "title": "falkordb bulk 路径补导 COMPLIES_WITH 贯标边",
+      "priority": "中",
+      "why": "A3 整合时发现的存量怪例（非 A3 引入）：falkordb_loader.import_csv_to_falkordb（bulk 全量）的关系清单历来不含 COMPLIES_WITH，即 bulk 路径不导入贯标边，与 ladybug 路径不一致。是否为存量缺陷需 owner 判断后立项。"
     }
   ]
 }
