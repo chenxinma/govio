@@ -84,18 +84,14 @@ allowed-tools: Read, Grep, Glob
 assets/
 ├── schema.md            # 图模式（每次会话仅读一次）
 ├── metrics_index.md     # 指标索引
-├── ontology.gml         # GML 元模型数据（NetworkX 后端）
-└── names/               # 名称映射
-     ├── node_names.md   #   全部节点名称汇总
-     └── *.md            #   按应用分文件
+└── names/               # 名称映射（按应用分文件）
 ```
 
 ## 名称解析
 
 当 prompt 包含中文系统名（如"报价单中心系统""薪税系统"），**必须先 Grep 确认标准英文代码**：
 
-- Grep 搜索 `assets/names/node_names.md`
-- 或 Grep 搜索 `assets/names/` 下按应用分的文件
+- Grep 搜索 `assets/names/` 下按应用分的文件（格式：`{应用名}_{缩写}.md`）
 
 ## 后端
 
@@ -105,7 +101,6 @@ assets/
 |------|---------|---------|
 | `falkordb` | Cypher | govio-query 的元数据/指标查询 |
 | `ladybug` | Cypher | 本地嵌入式 `.lbdb` 文件查询 |
-| `networkx` | Python | 本地 GML 文件查询 |
 
 ## Cypher 语法规范
 

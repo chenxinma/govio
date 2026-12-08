@@ -294,13 +294,12 @@ def remove_datasource(
 # Non-interactive graph backend configuration (used by onboard --backend)
 # ---------------------------------------------------------------------------
 
-# 各后端专属旗标 -> （CLI 旗标名, 所属后端），用于「--xxx 需配合 --backend <后端>」校验
+# 后端专属旗标 -> （CLI 旗标名, 所属后端），用于「--xxx 需配合 --backend <后端>」校验
 _BACKEND_ONLY_FLAGS: list[tuple[str, str, str]] = [
     ("db_path", "--db-path", "ladybug"),
     ("host", "--host", "falkordb"),
     ("port", "--port", "falkordb"),
     ("graph_name", "--graph", "falkordb"),
-    ("gml_path", "--gml-path", "networkx"),
 ]
 
 
@@ -310,17 +309,15 @@ def build_graph_config(
     host: str | None = None,
     port: str | None = None,
     graph_name: str | None = None,
-    gml_path: str | None = None,
 ) -> dict[str, Any]:
     """按非交互参数生成 graph 配置段（输出与 prompt_graph_config 严格一致）
 
     Args:
-        backend: 图后端类型（ladybug/falkordb/networkx）
+        backend: 图后端类型（ladybug/falkordb）
         db_path: ladybug 数据库文件路径（缺省 ~/.govio/ontology.lbdb）
         host: falkordb 主机（缺省 localhost）
         port: falkordb 端口（缺省 6379，须为数字）
         graph_name: falkordb 图名（缺省 ontology）
-        gml_path: networkx GML 文件路径（networkx 必填，须已存在）
 
     Returns:
         dict: graph 配置段
@@ -333,38 +330,30 @@ def build_graph_config(
         "host": host,
         "port": port,
         "graph_name": graph_name,
-        "gml_path": gml_path,
     }
     for param, cli_name, expected in _BACKEND_ONLY_FLAGS:
         if given[param] is not None and backend != expected:
             raise ValueError(f"{cli_name} 需配合 --backend {expected}")
 
-    if backend not in ("ladybug", "falkordb", "networkx"):
-        raise ValueError("--backend 需指定图后端（ladybug/falkordb/networkx）")
+    if backend not in ("ladybug", "falkordb"):
+        raise ValueError("--backend 需指定图后端（ladybug/falkordb）")
 
     if backend == "ladybug":
         default_db = str(Path.home() / ".govio" / "ontology.lbdb")
         db = str(Path(db_path)) if db_path else default_db
         return {"backend": "ladybug", "ladybug": {"db_path": db}}
 
-    if backend == "falkordb":
-        if port is not None and not str(port).isdigit():
-            raise ValueError("端口必须是数字")
-        return {
-            "backend": "falkordb",
-            "falkordb": {
-                "host": host or "localhost",
-                "port": int(port) if port is not None else 6379,
-                "graph": graph_name or "ontology",
-            },
-        }
-
-    # networkx
-    if not gml_path:
-        raise ValueError("--backend networkx 需同时提供 --gml-path")
-    if not Path(gml_path).exists():
-        raise ValueError(f"GML 文件不存在: {gml_path}")
-    return {"backend": "networkx", "networkx": {"gml_path": str(Path(gml_path))}}
+    # falkordb（上方已校验收窄为两后端）
+    if port is not None and not str(port).isdigit():
+        raise ValueError("端口必须是数字")
+    return {
+        "backend": "falkordb",
+        "falkordb": {
+            "host": host or "localhost",
+            "port": int(port) if port is not None else 6379,
+            "graph": graph_name or "ontology",
+        },
+    }
 
 
 def onboard_graph_cli(
@@ -373,7 +362,6 @@ def onboard_graph_cli(
     host: str | None = None,
     port: str | None = None,
     graph_name: str | None = None,
-    gml_path: str | None = None,
     add_name: str | None = None,
     remove_name: str | None = None,
     url: str | None = None,
@@ -386,12 +374,11 @@ def onboard_graph_cli(
     graph 段 upsert 覆盖，既有 datasources 原样保留；全程不弹 questionary。
 
     Args:
-        backend: 图后端类型（ladybug/falkordb/networkx）
+        backend: 图后端类型（ladybug/falkordb）
         db_path: ladybug 数据库文件路径（--db-path）
         host: falkordb 主机（--host）
         port: falkordb 端口（--port）
         graph_name: falkordb 图名（--graph）
-        gml_path: networkx GML 文件路径（--gml-path）
         add_name: 待添加的数据源名称（--add-datasource）
         remove_name: 待删除的数据源名称（--remove-datasource）
         url: 数据源连接 URL（--url）
@@ -427,7 +414,6 @@ def onboard_graph_cli(
             host=host,
             port=port,
             graph_name=graph_name,
-            gml_path=gml_path,
         )
     except ValueError as e:
         _fail(str(e))
@@ -622,23 +608,12 @@ def prompt_graph_config() -> dict[str, Any]:
     backend = questionary.select(
         "请选择图数据库后端：",
         choices=[
-            questionary.Choice("networkx - 本地 GML 文件", value="networkx"),
             questionary.Choice("falkordb - FalkorDB 图数据库", value="falkordb"),
             questionary.Choice("ladybug - Ladybug 嵌入式图数据库", value="ladybug"),
         ],
-        default="networkx",
+        default="ladybug",
     ).ask()
 
-    if backend == "networkx":
-        print("\n--- NetworkX 配置 ---\n")
-        gml_path_input = questionary.text(
-            "请输入 GML 文件路径:",
-            validate=lambda v: True if Path(v).exists() else "GML 文件不存在",
-        ).ask()
-        return {
-            "backend": "networkx",
-            "networkx": {"gml_path": str(Path(gml_path_input))},
-        }
     if backend == "falkordb":
         print("\n--- FalkorDB 配置 ---\n")
         host = (

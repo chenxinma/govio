@@ -1,7 +1,7 @@
 """query / observe 全部子命令失败退出码契约测试。
 
 覆盖三条约束：
-1. query 成功（含空结果）退出 0；执行失败（语法错/后端异常）、连接失败、
+1. query 成功（含空结果）退出 0；执行失败（后端异常）、连接失败、
    参数缺失或非法退出 1
 2. observe load 成功退出 0；SQL 错误、连接失败、内存加载失败退出 1
 3. observe 其余子命令（compare/explore/chart/info/show/release/visualize-relations）
@@ -38,30 +38,31 @@ class StubConfigManager:
         return self._config
 
 
-class StubNetworkXGraph:
-    """打桩 NetworkXGraph：返回空图，不读真实 GML"""
+def _setup_ladybug_query(
+    monkeypatch, tmp_path, columns=None, data=None, error=None
+) -> None:
+    """打桩 ladybug 后端的 query 调用链（配置 + 图查询）"""
 
-    def __init__(self, gml_path) -> None:
-        self.G = {}
+    class StubLadybugGraph:
+        """打桩 LadybugGraph：返回固定结果，不读真实库"""
 
+        def __init__(self, db_path, read_only: bool = False) -> None:
+            pass
 
-def _setup_networkx_query(monkeypatch, tmp_path) -> None:
-    """打桩 networkx 后端的 query 调用链（配置 + 图加载）"""
+        def query_with_columns(self, cypher: str):
+            if error is not None:
+                raise error
+            return columns or [], data or []
+
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "test.gml").write_text("graph []", encoding="utf-8")
     monkeypatch.setattr(
         query_mod,
         "ConfigManager",
         lambda: StubConfigManager(
-            {
-                "graph": {
-                    "backend": "networkx",
-                    "networkx": {"gml_path": "test.gml"},
-                }
-            }
+            {"graph": {"backend": "ladybug", "ladybug": {"db_path": "ontology.lbdb"}}}
         ),
     )
-    monkeypatch.setattr(query_mod, "NetworkXGraph", StubNetworkXGraph)
+    monkeypatch.setattr(query_mod, "LadybugGraph", StubLadybugGraph)
 
 
 # ---------------------------------------------------------------------------
@@ -71,9 +72,9 @@ def _setup_networkx_query(monkeypatch, tmp_path) -> None:
 
 def test_query_success_exits_zero(tmp_path, monkeypatch, capsys):
     """查询成功返回 None（进程退出码 0），结果摘要落 stdout。"""
-    _setup_networkx_query(monkeypatch, tmp_path)
+    _setup_ladybug_query(monkeypatch, tmp_path, columns=["a", "b"], data=[["x", 1]])
 
-    result = query_mod.query("result = [['a', 1]]")
+    result = query_mod.query("MATCH (n) RETURN n")
 
     assert result is None
     captured = capsys.readouterr()
@@ -83,9 +84,9 @@ def test_query_success_exits_zero(tmp_path, monkeypatch, capsys):
 
 def test_query_empty_result_exits_zero(tmp_path, monkeypatch, capsys):
     """空结果不是失败：只输出 Data not found.，退出码仍为 0。"""
-    _setup_networkx_query(monkeypatch, tmp_path)
+    _setup_ladybug_query(monkeypatch, tmp_path)
 
-    result = query_mod.query("result = []")
+    result = query_mod.query("MATCH (n) RETURN n")
 
     assert result is None
     captured = capsys.readouterr()
@@ -94,16 +95,16 @@ def test_query_empty_result_exits_zero(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize(
-    "bad_code",
-    ["result = [", "raise RuntimeError('boom')"],
-    ids=["syntax-error", "runtime-error"],
+    "bad_error",
+    [RuntimeError("boom"), OSError("backend crashed")],
+    ids=["runtime-error", "backend-error"],
 )
-def test_query_exec_failure_exits_one(tmp_path, monkeypatch, capsys, bad_code):
-    """查询执行失败（语法错/后端异常）退出码 1，错误走 stderr。"""
-    _setup_networkx_query(monkeypatch, tmp_path)
+def test_query_execution_failure_exits_one(tmp_path, monkeypatch, capsys, bad_error):
+    """查询执行失败（后端异常）退出码 1，错误走 stderr。"""
+    _setup_ladybug_query(monkeypatch, tmp_path, error=bad_error)
 
     with pytest.raises(SystemExit) as exc:
-        query_mod.query(bad_code)
+        query_mod.query("MATCH (n) RETURN n")
 
     assert exc.value.code == 1
     captured = capsys.readouterr()
@@ -142,7 +143,7 @@ def test_query_connection_failure_exits_one(tmp_path, monkeypatch, capsys):
 )
 def test_query_missing_code_exits_one(tmp_path, monkeypatch, capsys, query_text):
     """查询语句缺失退出码 1。"""
-    _setup_networkx_query(monkeypatch, tmp_path)
+    _setup_ladybug_query(monkeypatch, tmp_path)
 
     with pytest.raises(SystemExit) as exc:
         query_mod.query(query_text)

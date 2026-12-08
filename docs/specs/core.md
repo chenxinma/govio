@@ -7,7 +7,7 @@
 Static factory for creating graph backend instances from config.
 
 ```python
-GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> NetworkXGraph | FalkorDBGraph | LadybugGraph
+GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> FalkorDBGraph | LadybugGraph
 ```
 
 `read_only` 仅 Ladybug 有语义（并发契约：读路径默认 READ_ONLY，多进程读合法；
@@ -16,8 +16,7 @@ GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> Networ
 
 ### Config Requirements
 
-- `backend`: `"networkx"`, `"falkordb"`, or `"ladybug"` (required)
-- `graph.networkx.gml_path`: required if backend is networkx
+- `backend`: `"falkordb"` or `"ladybug"` (required)
 - `graph.falkordb.host`, `graph.falkordb.port`, `graph.falkordb.graph`: required if backend is falkordb
 - `graph.ladybug.db_path`: required if backend is ladybug
   - `graph.ladybug.buffer_pool_size`: optional (default 256MB)
@@ -26,7 +25,6 @@ GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> Networ
 ### Errors
 
 - `ValueError`: missing fields or unsupported backend
-- `FileNotFoundError`: GML file missing (NetworkX)
 
 ---
 
@@ -39,7 +37,7 @@ Generates documentation assets from a graph backend.
 ### Constructor
 
 ```python
-AssetsGenerator(graph: NetworkXGraph | FalkorDBGraph | LadybugGraph, output_dir: Path)
+AssetsGenerator(graph: FalkorDBGraph | LadybugGraph, output_dir: Path)
 ```
 
 Creates output directory if not exists.
@@ -48,19 +46,14 @@ Creates output directory if not exists.
 
 ```python
 generate_schema() -> None        # Writes schema.md
-generate_names() -> None         # Dispatches to backend-specific name generation
+generate_names() -> None         # Writes names/{name}_{datasource_name}.md per Datasource
 generate_metric_index() -> None  # Writes metrics_index.md (atomic/derived tables)
 generate_all() -> None           # Calls all three
 ```
 
 ### Name Generation
 
-**NetworkX**: writes `names/node_names.md` in JSON Lines format:
-```json
-{"id": "...", "name": "...", "node_type": "..."}
-```
-
-**FalkorDB / Ladybug**: for each Datasource (`OWNS` edge), queries tables and columns, writes `names/{name}_{datasource_name}.md`（name 含非法文件名字符时替换为 `_`；无 Datasource 节点时兜底按 database/schema 分组为 `names/{database_name}_{schema}_names.md`）:
+For each Datasource (`OWNS` edge), queries tables and columns, writes `names/{name}_{datasource_name}.md`（name 含非法文件名字符时替换为 `_`；无 Datasource 节点时兜底按 database/schema 分组为 `names/{database_name}_{schema}_names.md`）:
 ```markdown
 # full_table_name table_name
 - column_name col_name

@@ -44,7 +44,7 @@ def _setup(monkeypatch, metric=KNOWN_METRIC, config=None):
         sql_mod,
         "ConfigManager",
         lambda: StubConfigManager(
-            config if config is not None else {"graph": {"backend": "networkx"}}
+            config if config is not None else {"graph": {"backend": "ladybug"}}
         ),
     )
     monkeypatch.setattr(

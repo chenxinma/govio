@@ -14,7 +14,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from govio import FalkorDBGraph, LadybugGraph, NetworkXGraph
+from govio import FalkorDBGraph, LadybugGraph
 from govio.errors import GovioLockError, GovioLockFatal
 
 from .config import ConfigManager
@@ -108,29 +108,6 @@ def output_result(data, columns: list[str] | None = None):
     logger.info("result file: %s rows: %s", str(fname), str(_size))
 
 
-def cmd_networkx(code: str, gml_path: str):
-    """NetworkX 查询处理"""
-    gml_file = Path(gml_path)
-    if not gml_file.exists():
-        _fail(f"GML file not found: {gml_file}")
-
-    try:
-        gf = NetworkXGraph(gml_file)  # pyright: ignore[reportArgumentType]
-        g = gf.G
-    except Exception as e:
-        _fail(f"连接图库失败: {e!s}")
-
-    logger.info("NetworkX Code: " + code)
-
-    local_vars = {"g": g}
-    try:
-        exec(code, locals=local_vars)
-    except Exception as e:
-        _fail(f"查询执行失败: {e!s}")
-    # Python exec 的 result 无列名元信息，由 output_result 按位置键兑底
-    output_result(local_vars.get("result"))
-
-
 def cmd_falkordb(
     cypher: str, host: str = "localhost", port: int = 6379, graph_name: str = "ontology"
 ):
@@ -200,12 +177,7 @@ def query(query_text: str | None):
         if not backend:
             _fail("配置文件缺少 'graph.backend' 字段，请重新运行 govio-cli onboard")
 
-        if backend == "networkx":
-            gml_path = graph.get("networkx", {}).get("gml_path")
-            if not gml_path:
-                _fail("配置文件缺少 graph.networkx.gml_path 字段")
-            cmd_networkx(query_text, gml_path)
-        elif backend == "falkordb":
+        if backend == "falkordb":
             falkordb_config = graph.get("falkordb", {})
             cmd_falkordb(
                 query_text,

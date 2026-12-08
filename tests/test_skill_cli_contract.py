@@ -7,7 +7,7 @@
 - `query`：摘要行正则 golden + JSONL 文件记录形状 + 内联阈值 + 错误双路
 
 纪律：只锁形状（字段名/类型/枚举/摘要行格式/退出码/stdout·stderr 双路），
-不锁数据值与 A2 将删除的 networkx 行为；query 面打桩 Ladybug 图接口、
+不锁数据值；query 面打桩 Ladybug 图接口、
 caliber 面打桩图读取、observe 面用真实 DuckDB（纯 pip 依赖），全部离线可跑。
 """
 
@@ -165,7 +165,7 @@ def _setup_caliber_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         sql_mod,
         "ConfigManager",
-        lambda: StubConfigManager({"graph": {"backend": "networkx"}}),
+        lambda: StubConfigManager({"graph": {"backend": "ladybug"}}),
     )
     monkeypatch.setattr(
         "govio.core.graph_factory.GraphFactory.create",

@@ -1,42 +1,6 @@
 # govio.graph -- Graph Backends
 
-Provides three graph backend implementations with a unified `schema` property and `query()` method.
-
-## NetworkXGraph
-
-`networkx_graph.py`
-
-Loads a GML file into an in-memory NetworkX directed graph.
-
-### Constructor
-
-```python
-NetworkXGraph(graph: str | PathLike = "ontology.gml")
-```
-
-- Raises `FileNotFoundError` if file missing
-- Calls `refresh_schema()` on init
-
-### Properties
-
-| Property | Type | Description |
-|---|---|---|
-| `schema` | `str` | Human-readable schema: node types, edge types, edge relationships |
-| `G` | `nx.Graph` | Underlying NetworkX graph object |
-
-### Methods
-
-```python
-refresh_schema() -> None
-```
-
-Scans all nodes/edges to build schema dict:
-- `node_types`: `type -> attribute keys`
-- `edge_relationships`: `(src_type)-[rel_type]->(dst_type) -> attribute keys`
-
-Nodes must have `node_type` attribute. Edges use `edge_type` (defaults to `"connected_to"`).
-
----
+Provides two graph backend implementations (FalkorDB / Ladybug) with a unified `schema` property and `query()` method.
 
 ## FalkorDBGraph
 
@@ -221,25 +185,3 @@ upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None  
   （Ladybug 不支持 `ALTER TABLE` 就地加列，无法自动迁移）；不会再报
   `Cannot find property ... for n` 裸异常。全量重建（`import_csv_to_ladybug`）先 DROP 全部表，
   无 schema 漂移问题
-
----
-
-### NetworkX Loader (CSV → GML)
-
-`networkx_loader.py`（原 `metadata/gen_networkx.py`，Phase 3 归位到 `graph/`）
-
-```python
-load_nodes(csv_dir: str) -> list[dict]
-load_edges(csv_dir: str) -> pd.DataFrame
-build_graph(csv_dir: str, output_gml: str, incremental: bool = False)
-gml_generate() -> None  # CLI: --csv, -o/--output
-```
-
-读 CSV 节点/边构建 `nx.DiGraph` 并写出 GML（`ontology.gml`），是 NetworkX 后端的数据装载入口，
-由 `govio-cli meta graph`（`_update_graph`）与 `meta import-schema` 调用。
-
-- 节点 CSV 首列 `:ID({node_name})` 标明节点类型，`name` 列作展示名；边 CSV 首两列 `:START_ID(...)` / `:END_ID(...)`
-- 支持节点：Datasource、PhysicalTable、Col、Standard、Metric、Dimension
-- 支持边：HAS_COLUMN、OWNS、COMPLIES_WITH、RELATES_TO、USES_TABLE、REFERS_COLUMN、DERIVED_FROM、DIMENSION_USED、SUPERSEDES
-- `incremental=True` 先 `nx.read_gml` 读旧图再合并新数据，否则从零重建
-- 边属性 dict 中的 NaN 值在 `load_edges` 阶段剔除；文件清单与命名约定见 [data-model.md](data-model.md#csv-conventions)

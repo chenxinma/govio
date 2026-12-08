@@ -34,7 +34,7 @@ def _dispatch() -> None:
     )
     p_onboard.add_argument(
         "--backend",
-        choices=["ladybug", "falkordb", "networkx"],
+        choices=["ladybug", "falkordb"],
         help="非交互式配置图后端（给出即走非交互路径，不弹交互向导）",
     )
     p_onboard.add_argument(
@@ -52,10 +52,6 @@ def _dispatch() -> None:
     p_onboard.add_argument(
         "--graph",
         help="falkordb 图名（默认 ontology，需配合 --backend falkordb）",
-    )
-    p_onboard.add_argument(
-        "--gml-path",
-        help="networkx GML 文件路径（--backend networkx 必填，须已存在）",
     )
     p_onboard.add_argument(
         "--add-datasource",
@@ -91,20 +87,10 @@ def _dispatch() -> None:
 
     # query 子命令
     p_query = sub.add_parser("query", help="知识图谱查询")
-    code_type = "NetworkX 用 Python 代码，FalkorDB/Ladybug 用 Cypher"
-    config_manager = ConfigManager()
-    if config_manager.exists():
-        config = config_manager.load()
-        backend = (config.get("graph") or {}).get("backend")
-        if backend in ("falkordb", "ladybug"):
-            code_type = "Cypher"
-        elif backend == "networkx":
-            code_type = "Python 代码"
-
     p_query.add_argument(
         "-c",
         "--code",
-        help=f"查询语句（{code_type}）",
+        help="查询语句（Cypher）",
     )
 
     # meta 子命令组
@@ -126,9 +112,7 @@ def _dispatch() -> None:
     if args.action == "onboard":
         from .onboard import onboard, onboard_datasource_cli, onboard_graph_cli
 
-        graph_flags_given = any(
-            (args.db_path, args.host, args.port, args.graph, args.gml_path)
-        )
+        graph_flags_given = any((args.db_path, args.host, args.port, args.graph))
         if args.backend or graph_flags_given:
             # 非交互图后端配置（可与数据源增删组合，单次 save 落盘）
             onboard_graph_cli(
@@ -137,7 +121,6 @@ def _dispatch() -> None:
                 host=args.host,
                 port=args.port,
                 graph_name=args.graph,
-                gml_path=args.gml_path,
                 add_name=args.add_datasource,
                 remove_name=args.remove_datasource,
                 url=args.url,

@@ -14,11 +14,7 @@ Managed by `ConfigManager` in `govio.cli.config`.
 ```yaml
 # Graph backend section
 graph:
-  backend: "networkx"  # or "falkordb" or "ladybug"
-
-  # NetworkX config (if backend == "networkx")
-  networkx:
-    gml_path: "skills/govio/assets/ontology.gml"
+  backend: "falkordb"  # or "ladybug"
 
   # FalkorDB config (if backend == "falkordb")
   falkordb:
@@ -47,16 +43,16 @@ datasources:
 
 `ConfigManager.load()` automatically migrates:
 
-1. **Old flat format → nested format**: Fields like `backend`, `kundb`, `networkx`, etc. are reorganized into `metadata`, `graph`, and `datasources` sections. A backup is saved to `config.yaml.bak`.
+**Plaintext passwords → encrypted storage**: Passwords embedded in datasource URLs are extracted, encrypted via `govio.crypto`, and stored in the `encrypted_password` field. The URL is masked. A backup is saved to `config.yaml.bak`.
 
-2. **Plaintext passwords → encrypted storage**: Passwords embedded in datasource URLs are extracted, encrypted via `govio.crypto`, and stored in the `encrypted_password` field. The URL is masked.
+> 历史配置段 `graph.networkx`（networkx 后端）已随 0.9.0 后端裁剪废弃，不提供迁移：
+> 存量配置落到 `不支持的 backend` 校验报错，由用户重跑 `onboard --backend ladybug` 重建。
 
 ## Validation Rules
 
 | Field | Required | Rule |
 |---|---|---|
-| `graph.backend` | Yes | `"networkx"`, `"falkordb"`, or `"ladybug"` |
-| `graph.networkx.gml_path` | If backend=networkx | File must exist |
+| `graph.backend` | Yes | `"falkordb"` or `"ladybug"` |
 | `graph.falkordb.host` | If backend=falkordb | -- |
 | `graph.falkordb.port` | If backend=falkordb | -- |
 | `graph.falkordb.graph` | If backend=falkordb | -- |

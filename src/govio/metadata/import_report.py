@@ -25,7 +25,7 @@ REPORT_VERSION = 1
 # 每项校验最多列出的样例条数
 MAX_EXAMPLES = 5
 
-# 与 graph.networkx_loader.load_nodes / load_edges 的固定文件名一致
+# 与 graph/ 各 loader（falkordb_loader / ladybug_loader）的固定 CSV 文件名一致
 NODE_CSVS = {
     "PhysicalTable.csv": "PhysicalTable",
     "Col.csv": "Col",
@@ -296,7 +296,7 @@ def build_import_report(
     Args:
         csv_dir: 导入任务的 CSV 目录
         mode: graph 更新模式（update / rebuild）
-        backend: 图后端名（networkx / falkordb / ladybug / none）
+        backend: 图后端名（falkordb / ladybug / none）
         changes: take_merge_delta 的结果；缺省按零值处理
 
     Returns:

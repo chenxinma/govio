@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 
 import duckdb
-import networkx as nx
 import pandas as pd
 import pytest
 
@@ -24,6 +23,7 @@ from govio.cli.meta import (
 )
 from govio.cli.meta import commands as meta_commands
 from govio.cli.meta import graph_ops as meta_graph_ops
+from govio.graph.ladybug_graph import LadybugGraph
 
 
 class StubConfigManager:
@@ -105,12 +105,12 @@ def metric_file(tmp_path):
 
 
 def _stub_config(monkeypatch, tmp_path, extra: dict | None = None):
-    # assets 目录须预先存在：GML 落盘不自建父目录（既有行为，见 design.md 遗留问题）
+    # assets 目录须预先存在：代际文件/指针落盘不自建父目录（既有行为，见 design.md 遗留问题）
     (tmp_path / "assets").mkdir(exist_ok=True)
     config = {
         "graph": {
-            "backend": "networkx",
-            "networkx": {"gml_path": str(tmp_path / "assets" / "ontology.gml")},
+            "backend": "ladybug",
+            "ladybug": {"db_path": str(tmp_path / "assets" / "ontology.lbdb")},
         }
     }
     if extra:
@@ -148,10 +148,32 @@ def _norm_attrs(data: dict) -> dict:
     return {k: ("" if pd.isna(v) else str(v)) for k, v in data.items()}
 
 
-def _graph_snapshot(gml_path: Path) -> tuple[dict, dict]:
-    g = nx.read_gml(gml_path)
-    nodes = {n: _norm_attrs(d) for n, d in g.nodes(data=True)}
-    edges = {(u, v): _norm_attrs(d) for u, v, d in g.edges(data=True)}
+def _graph_snapshot(db_path: str) -> tuple[dict, dict]:
+    """图状态快照：节点 (label, id) -> 属性；边 (端点键, 关系类型, 端点键) -> 属性。
+
+    Ladybug 的 _ID/_SRC/_DST 是存储内部指针（跨代不稳定），快照前剥除。
+    """
+    g = LadybugGraph(db_path, read_only=True)
+    nodes = {}
+    for row in g.query("MATCH (n) RETURN n"):
+        node = dict(row[0])
+        node.pop("_ID", None)
+        key = (node.pop("_LABEL"), node.get("id"))
+        nodes[key] = _norm_attrs(node)
+    edges = {}
+    for src, rel, dst in g.query("MATCH (a)-[r]->(b) RETURN a, r, b"):
+        rel_attrs = dict(rel)
+        rel_attrs.pop("_ID", None)
+        rel_attrs.pop("_SRC", None)
+        rel_attrs.pop("_DST", None)
+        rel_type = rel_attrs.pop("_LABEL")
+        src_n, dst_n = dict(src), dict(dst)
+        key = (
+            (src_n.get("_LABEL"), src_n.get("id")),
+            rel_type,
+            (dst_n.get("_LABEL"), dst_n.get("id")),
+        )
+        edges[key] = _norm_attrs(rel_attrs)
     return nodes, edges
 
 
@@ -171,12 +193,12 @@ def test_repeat_import_is_idempotent(
     _stub_config(monkeypatch, tmp_path)
 
     _run_round(out, assets, duck_db, rel_file, metric_file)
-    nodes1, edges1 = _graph_snapshot(assets / "ontology.gml")
+    nodes1, edges1 = _graph_snapshot(str(assets / "ontology.lbdb"))
     report1 = _read_report(out / "import-report.json")
     csv1 = {f.name: pd.read_csv(f, dtype=str).fillna("") for f in out.glob("*.csv")}
 
     _run_round(out, assets, duck_db, rel_file, metric_file)
-    nodes2, edges2 = _graph_snapshot(assets / "ontology.gml")
+    nodes2, edges2 = _graph_snapshot(str(assets / "ontology.lbdb"))
     report2 = _read_report(out / "import-report.json")
     csv2 = {f.name: pd.read_csv(f, dtype=str).fillna("") for f in out.glob("*.csv")}
 
@@ -224,7 +246,7 @@ def test_report_written_to_output_dir_by_default(
     assert report_path.exists()
     report = _read_report(report_path)
     assert report["mode"] == "update"
-    assert report["backend"] == "networkx"
+    assert report["backend"] == "ladybug"
     assert report["import_counts"]["nodes"] == {
         "PhysicalTable": 2,
         "Col": 3,
@@ -239,7 +261,7 @@ def test_report_written_to_output_dir_by_default(
 
     # 既有 stdout 体验不回退
     captured = capsys.readouterr().out
-    assert "✓ GML 文件已更新" in captured
+    assert "✓ Ladybug 数据已更新" in captured
     assert "✅ graph 更新完成！" in captured
     assert "✓ 校验报告已写入" in captured
 
@@ -259,7 +281,7 @@ def test_bad_input_writes_no_partial_report(tmp_path, monkeypatch, capsys):
     """图更新失败时不写报告（不留半截），退出码 1。"""
     out, assets = tmp_path / "out", tmp_path / "assets"
     out.mkdir()
-    # 不可按 UTF-8 解码的 CSV：build_graph 读取即失败
+    # 不可按 UTF-8 解码的 CSV：loader 读取即失败
     (out / "PhysicalTable.csv").write_bytes(b"\xff\xfe\x00garbage\x00")
     _stub_config(monkeypatch, tmp_path)
     custom = tmp_path / "custom-report.json"

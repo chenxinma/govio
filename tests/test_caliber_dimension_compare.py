@@ -6,10 +6,6 @@ consistent/conflict/unknown 三态判定矩阵、判定纪律「宁可 unknown �
 PD-2 补充的 8 档回归样本（s1-s4 / t1-t4）、图读取维度声明与降级、输出契约不变。
 """
 
-from types import SimpleNamespace
-
-import networkx as nx
-
 from govio.metadata.caliber import (
     CaliberMetric,
     DimensionDecl,
@@ -561,52 +557,45 @@ def test_pd2_dimension_aspect_does_not_dilute_correct_caliber():
 
 
 # ---------------------------------------------------------------------------
-# 图读取维度声明（NetworkX / Cypher 打桩）
+# 图读取维度声明（Cypher 打桩）
 # ---------------------------------------------------------------------------
 
 
-def _networkx_graph() -> nx.MultiDiGraph:
-    g = nx.MultiDiGraph()
-    g.add_node(
-        "ME00000001",
-        node_type="Metric",
-        id="ME00000001",
-        code="m_revenue",
-        name="销售额",
-        formula="sum(amount)",
-        statistical_scope="仅统计中国的销售额",
-    )
-    g.add_node(
-        "CO00000001",
-        node_type="Col",
-        column="ds.main.fact.amount",
-        column_name="amount",
-    )
-    g.add_node(
-        "CO00000002",
-        node_type="Col",
-        column="ds.main.fact.country_id",
-        column_name="country_id",
-    )
-    g.add_node(
-        "DI00000001",
-        node_type="Dimension",
-        code="country",
-        name="国家",
-        values_example="中国、美国、德国",
-    )
-    g.add_edge("ME00000001", "CO00000001", edge_type="REFERS_COLUMN", role="measure")
-    g.add_edge(
-        "ME00000001", "CO00000002", edge_type="REFERS_COLUMN", role="dimension_ref"
-    )
-    g.add_edge(
-        "ME00000001", "DI00000001", edge_type="DIMENSION_USED", usage_type="filter"
-    )
-    return g
-
-
 def test_read_metric_caliber_loads_dimension_declarations():
-    metric = read_metric_caliber(SimpleNamespace(G=_networkx_graph()), "m_revenue")
+    metric_rows = [
+        [
+            "ME00000001",
+            "m_revenue",
+            "销售额",
+            "sum(amount)",
+            None,
+            "仅统计中国的销售额",
+            None,
+        ]
+    ]
+    col_rows = [
+        ["ME00000001", "m_revenue", "amount", "ds.main.fact.amount", "measure"],
+        [
+            "ME00000001",
+            "m_revenue",
+            "country_id",
+            "ds.main.fact.country_id",
+            "dimension_ref",
+        ],
+    ]
+    dim_rows = [
+        ["ME00000001", "m_revenue", "country", "国家", "中国、美国、德国", "filter"]
+    ]
+
+    class StubGraph:
+        def query(self, query: str, params: dict | None = None):
+            if "DIMENSION_USED" in query:
+                return dim_rows
+            if "REFERS_COLUMN" in query:
+                return col_rows
+            return metric_rows
+
+    metric = read_metric_caliber(StubGraph(), "m_revenue")
     assert metric is not None
     assert metric.dimensions == [COUNTRY_DIM]
     # 图 -> 比对全链路：声明限定中国，SQL 无限定 → conflict

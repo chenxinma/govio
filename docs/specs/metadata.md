@@ -522,8 +522,8 @@ read_metric_caliber(graph, ref) -> CaliberMetric | None  # code 或节点 ID
 - 输出契约（map 侧消费）：三态取值 `consistent`/`conflict`/`unknown` 与 `differences` 条目
   键 `aspect/expected/found/detail` 不变，`aspect` 集合未新增。
 
-- `read_metric_caliber` 接收调用方注入的图对象（GraphFactory 产物）：NetworkXGraph
-  走 `.G`，FalkorDBGraph/LadybugGraph 走 `.query`；本模块不建连。
+- `read_metric_caliber` 接收调用方注入的图对象（GraphFactory 产物）：FalkorDBGraph/LadybugGraph
+  走 `.query`（Cypher）；本模块不建连。
 
 ---
 ## Relationship Schema (`relationship_schema.json`)
