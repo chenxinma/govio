@@ -8,7 +8,7 @@
 | 数据 | 说明 |
 |---|---|
 | `seed.sql` | DuckDB 数据源种子：`customers`（5 行，含 NULL/中文/空串/引号/负数）、`orders`（5 行，含 NULL 金额、孤儿外键、日期） |
-| `graph_csv/` | FalkorDB 批量导入格式的元数据图 CSV：Datasource/PhysicalTable/Col 节点 + OWNS/HAS_COLUMN 边（中文注释），由夹具分别构建 `ontology.gml`（NetworkX）与 `ontology.lbdb`（Ladybug） |
+| `graph_csv/` | FalkorDB 批量导入格式的元数据图 CSV：Datasource/PhysicalTable/Col 节点 + OWNS/HAS_COLUMN 边（中文注释），由夹具构建 `ontology.lbdb`（Ladybug） |
 
 夹具（conftest.py）自动隔离 HOME（配置文件）与 cwd（`.govio` 输出、ObserveStore），
 每条用例在独立临时目录运行，互不干扰。
@@ -17,13 +17,11 @@
 
 ### query（test_query_cli.py）
 
+> Q01–Q05（NetworkX/Python exec 后端）随 A2 后端裁剪删除，ID 保留不重排；
+> query 输出形状契约由 `tests/test_skill_cli_contract.py` golden 锁定。
+
 | ID | 用例 | 期望 |
 |---|---|---|
-| Q01 | NetworkX 查询（exec） | JSONL 结果文件 + 位置键兜底 + 小结果内联 + stdout 全 ASCII |
-| Q02 | NetworkX 标量 result | 包装为单行记录 |
-| Q03 | NetworkX 60 行结果 | 超内联阈值只出摘要行，文件保留全部行 |
-| Q04 | NetworkX 空 result | `Data not found.`，不写结果文件 |
-| Q05 | GML 文件不存在 | 报错、退出码 1 |
 | Q06 | Ladybug Cypher + RETURN 别名（小写 match） | 列名取别名；中文进 UTF-8 文件、stdout 全 ASCII |
 | Q07 | Ladybug 跨节点关系查询 | Table-HAS_COLUMN->Col 联查结果正确 |
 | Q08 | Ladybug 查询无匹配 | `Data not found.` |

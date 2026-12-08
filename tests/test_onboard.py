@@ -71,7 +71,7 @@ def test_validate_csv_directory():
         assert validate_csv_directory(empty_dir) is False
 
 
-def test_onboard_networkx_workflow(monkeypatch, tmp_path):
+def test_onboard_ladybug_workflow(monkeypatch, tmp_path):
     import importlib
 
     from govio.cli.config import ConfigManager
@@ -85,15 +85,14 @@ def test_onboard_networkx_workflow(monkeypatch, tmp_path):
 
     monkeypatch.setattr(onboard_module, "ConfigManager", mock_config_manager)
 
-    gml_path = tmp_path / "ontology.gml"
-    gml_path.touch()
+    db_path = tmp_path / "ontology.lbdb"
 
     with patch.object(onboard_module, "questionary") as mock_q:
-        # select backend -> networkx
-        mock_q.select.return_value.ask.return_value = "networkx"
+        # select backend -> ladybug
+        mock_q.select.return_value.ask.return_value = "ladybug"
         mock_q.Choice = MagicMock(side_effect=lambda label, value: (label, value))
-        # text for gml path
-        mock_q.text.return_value.ask.return_value = str(gml_path)
+        # text for db path
+        mock_q.text.return_value.ask.return_value = str(db_path)
         # prompt_datasource_config -> None (skip)
         monkeypatch.setattr(
             onboard_module, "prompt_datasource_config", lambda *a, **kw: None
@@ -104,8 +103,8 @@ def test_onboard_networkx_workflow(monkeypatch, tmp_path):
     assert config_path.exists()
 
     saved_config = ConfigManager(config_path).load()
-    assert saved_config["graph"]["backend"] == "networkx"
-    assert saved_config["graph"]["networkx"]["gml_path"] == str(gml_path)
+    assert saved_config["graph"]["backend"] == "ladybug"
+    assert saved_config["graph"]["ladybug"]["db_path"] == str(db_path)
 
 
 def test_onboard_falkordb_workflow(monkeypatch, tmp_path):
@@ -154,7 +153,7 @@ def test_onboard_skip_backend_when_existing(monkeypatch, tmp_path):
 
     # 预先创建已有配置
     existing_config = {
-        "graph": {"backend": "networkx", "networkx": {"gml_path": "/tmp/test.gml"}},
+        "graph": {"backend": "ladybug", "ladybug": {"db_path": "/tmp/test.lbdb"}},
     }
     ConfigManager(config_path).save(existing_config)
 
@@ -174,7 +173,7 @@ def test_onboard_skip_backend_when_existing(monkeypatch, tmp_path):
         onboard_module.onboard()
 
     saved_config = ConfigManager(config_path).load()
-    assert saved_config["graph"]["backend"] == "networkx"
+    assert saved_config["graph"]["backend"] == "ladybug"
 
 
 class TestPromptConnectArgs:
@@ -291,13 +290,11 @@ class TestCliDatasource:
         """已有图后端配置时添加数据源不会破坏原配置"""
         from govio.cli.onboard import add_datasource
 
-        cm.save(
-            {"graph": {"backend": "networkx", "networkx": {"gml_path": "/tmp/x.gml"}}}
-        )
+        cm.save({"graph": {"backend": "ladybug", "ladybug": {"db_path": "/tmp/x.lbdb"}}})
         add_datasource("ds1", "duckdb:///tmp/data.duckdb")
 
         saved = cm.load()
-        assert saved["graph"]["backend"] == "networkx"
+        assert saved["graph"]["backend"] == "ladybug"
         assert saved["datasources"]["ds1"]["url"] == "duckdb:///tmp/data.duckdb"
         assert saved["datasources"]["ds1"]["connect_args"] == {}
 
