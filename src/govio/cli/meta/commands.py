@@ -137,7 +137,6 @@ def cmd_graph(args: argparse.Namespace) -> None:
 
     if graph_mode == "clear":
         _clear_graph(
-            assets_dir,
             lock_wait=getattr(args, "wait", None),
             lock_fail_fast=getattr(args, "fail_fast", False),
         )
@@ -151,7 +150,6 @@ def cmd_graph(args: argparse.Namespace) -> None:
     if not _update_graph(
         output,
         graph_mode,
-        assets_dir,
         lock_wait=getattr(args, "wait", None),
         lock_fail_fast=getattr(args, "fail_fast", False),
     ):
@@ -257,7 +255,6 @@ def cmd_import_schema(args: argparse.Namespace) -> None:
     if not _update_graph(
         output,
         args.mode,
-        assets_dir,
         lock_wait=getattr(args, "wait", None),
         lock_fail_fast=getattr(args, "fail_fast", False),
     ):

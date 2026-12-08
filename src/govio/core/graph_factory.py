@@ -1,6 +1,6 @@
 from typing import Any
 
-from ..graph import FalkorDBGraph, LadybugGraph, NetworkXGraph
+from ..graph import FalkorDBGraph, LadybugGraph
 
 
 class GraphFactory:
@@ -9,7 +9,7 @@ class GraphFactory:
     @staticmethod
     def create(
         config: dict[str, Any], *, read_only: bool = True
-    ) -> NetworkXGraph | FalkorDBGraph | LadybugGraph:
+    ) -> FalkorDBGraph | LadybugGraph:
         """根据配置创建图对象
 
         并发契约：默认只读打开（Ladybug 多进程读合法）。唯一写路径
@@ -20,25 +20,15 @@ class GraphFactory:
             read_only: 是否只读打开（仅 Ladybug 有语义；默认 True）
 
         Returns:
-            NetworkXGraph / FalkorDBGraph / LadybugGraph 实例
+            FalkorDBGraph / LadybugGraph 实例
 
         Raises:
             ValueError: 配置缺少必需字段或不支持的 backend 类型
-            FileNotFoundError: GML 文件不存在 (NetworkX)
         """
         if "backend" not in config:
             raise ValueError("配置缺少 'backend' 字段")
 
         backend = config["backend"]
-
-        if backend == "networkx":
-            if "networkx" not in config:
-                raise ValueError("NetworkX backend 需要 'networkx' 配置")
-            if "gml_path" not in config["networkx"]:
-                raise ValueError("NetworkX 配置缺少 'gml_path' 字段")
-
-            gml_path = config["networkx"]["gml_path"]
-            return NetworkXGraph(gml_path)
 
         if backend == "falkordb":
             if "falkordb" not in config:
