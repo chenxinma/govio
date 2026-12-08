@@ -4,6 +4,9 @@
 跑两轮，两轮后图库状态一致、第二轮零变更（新增/更新均为 0）、各类型计数
 不变、校验项全部通过。同时覆盖报告落盘契约：默认写入 --output 目录、
 --report 可覆盖、图更新失败不产半截报告、import-schema 一步式同样产出报告。
+
+A5 删除语义（D5 方案 A）：源侧事实消失 → changes.deleted 计数 + 仓储/CSV 收缩，
+图中幽灵留待 --mode rebuild 清理；治理决策消失 → 不计 deleted 不自动删。
 """
 
 import argparse
@@ -325,3 +328,103 @@ def test_import_schema_one_shot_writes_report(duck_db, tmp_path, monkeypatch):
     assert report["import_counts"]["nodes"]["PhysicalTable"] == 2
     assert report["changes"]["totals"]["added"] > 0
     assert report["summary"]["status"] == "pass"
+
+
+# ---------------------------------------------------------------------------
+# 删除语义（A5，D5 方案 A）
+# ---------------------------------------------------------------------------
+
+
+def test_source_fact_deletion_counts_deleted_and_graph_ghost_until_rebuild(
+    duck_db, tmp_path, monkeypatch
+):
+    """源侧事实（表/列）消失 → changes.deleted 计数；幽灵留 update，rebuild 清理。"""
+    out, assets = tmp_path / "out", tmp_path / "assets"
+    _stub_config(monkeypatch, tmp_path)
+
+    def meta_round():
+        assert step_meta_export(
+            out,
+            source="duckdb",
+            db_path=duck_db,
+            schemas=["main"],
+            datasource_name="local",
+        )
+        cmd_graph(
+            argparse.Namespace(
+                output=str(out), mode="update", assets_dir=str(assets), report=None
+            )
+        )
+
+    meta_round()
+    nodes1, _ = _graph_snapshot(str(assets / "ontology.lbdb"))
+    assert any(v.get("full_table_name") == "local.main.b" for v in nodes1.values())
+
+    conn = duckdb.connect(duck_db)
+    conn.execute("DROP TABLE b")
+    conn.close()
+
+    meta_round()
+    report = _read_report(out / "import-report.json")
+    assert report["changes"]["nodes"]["PhysicalTable"]["deleted"] == 1
+    assert report["changes"]["nodes"]["Col"]["deleted"] == 1
+    assert report["changes"]["edges"]["HAS_COLUMN"]["deleted"] == 1
+    assert report["changes"]["edges"]["OWNS"]["deleted"] == 1
+    assert report["changes"]["totals"]["deleted"] == 4
+
+    csv_tables = pd.read_csv(out / "PhysicalTable.csv", dtype=str).fillna("")
+    assert csv_tables["full_table_name"].tolist() == ["local.main.a"]
+
+    # --mode update 不做物理删：图中幽灵留待 rebuild 清理
+    nodes2, _ = _graph_snapshot(str(assets / "ontology.lbdb"))
+    assert any(v.get("full_table_name") == "local.main.b" for v in nodes2.values())
+
+    cmd_graph(
+        argparse.Namespace(
+            output=str(out), mode="rebuild", assets_dir=str(assets), report=None
+        )
+    )
+    nodes3, _ = _graph_snapshot(str(assets / "ontology.lbdb"))
+    assert not any(v.get("full_table_name") == "local.main.b" for v in nodes3.values())
+    assert any(v.get("full_table_name") == "local.main.a" for v in nodes3.values())
+
+
+def test_governance_deletion_never_auto_deletes(
+    duck_db, rel_file, metric_file, tmp_path, monkeypatch
+):
+    """治理决策消失（关系从源文件移除）→ 不计 deleted 不自动删（CSV/图均保留）。"""
+    out, assets = tmp_path / "out", tmp_path / "assets"
+    _stub_config(monkeypatch, tmp_path)
+    _run_round(out, assets, duck_db, rel_file, metric_file)
+    _, edges1 = _graph_snapshot(str(assets / "ontology.lbdb"))
+
+    # 源文件改为只含另一条关系：a→b 从源头消失（schema 要求 minItems 1，不能置空）
+    other_rel = tmp_path / "other-rel.json"
+    other_rel.write_text(
+        json.dumps(
+            {
+                "version": "1.0",
+                "relationships": [
+                    {
+                        "source": {"PhysicalTable": "local.main.a", "Cols": ["x"]},
+                        "target": {"PhysicalTable": "local.main.a", "Cols": ["y"]},
+                        "relationship_type": "many_to_one",
+                        "description": "a.x 引用 a.y",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    _run_round(out, assets, duck_db, str(other_rel), metric_file)
+
+    report = _read_report(out / "import-report.json")
+    assert report["changes"]["edges"]["RELATES_TO"]["deleted"] == 0
+    assert report["changes"]["nodes"]["Metric"]["deleted"] == 0
+    assert report["changes"]["totals"]["deleted"] == 0
+
+    rel_csv = pd.read_csv(out / "RELATES_TO.csv", dtype=str).fillna("")
+    assert len(rel_csv) == 2  # 源头消失的 a→b 仍在：治理决策只能由人撤销
+    _, edges2 = _graph_snapshot(str(assets / "ontology.lbdb"))
+    assert edges1.keys() <= edges2.keys()  # 图侧同样不自动删，新关系叠加

@@ -75,6 +75,16 @@ def test_repository_export_drops_legacy_stray_columns(tmp_path, capsys):
         ",,PT0,PT9,one_to_one,旧数据\n",
         encoding="utf-8",
     )
+    # A5 内核校验前置：Wave 1 节点（边端点 + Col）随目录收编，RELATES_TO 才可应用
+    (tmp_path / "PhysicalTable.csv").write_text(
+        ":ID(PhysicalTable),full_table_name,name\n"
+        "PT0,ds.s.t0,T0\nPT9,ds.s.t9,T9\nPT1,ds.s.t1,T1\nPT2,ds.s.t2,T2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "Col.csv").write_text(
+        ":ID(Col),column,name\nCO1,ds.s.t1.c,C\n",
+        encoding="utf-8",
+    )
     new_df = pd.DataFrame(
         [
             {

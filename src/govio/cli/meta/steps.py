@@ -20,7 +20,7 @@ from govio.metadata.datasource import (
 from govio.metadata.metric import MetricLoader
 from govio.metadata.node_id import assign_node_ids
 from govio.metadata.relationship import load_relationships
-from govio.metadata.repository import MetadataRepository
+from govio.metadata.repository import IngestViolationError, MetadataRepository
 from govio.metadata.standard import StandardLoader
 
 from .common import _build_metadata_loader, _describe_duckdb_schemas
@@ -133,40 +133,44 @@ def step_meta_export(
     assign_node_ids(df_datasources, "Datasource", "datasource_name")
 
     # A4 步骤 3：仓储为状态真源（先收编目录现状，兼容手工/旧产物），
-    # CSV 由 export_csv 导出（falkordb-bulk-loader 需要文件）
+    # CSV 由 export_csv 导出（falkordb-bulk-loader 需要文件）。
+    # A5：Wave 1 原子批次——5 实体单 ChangeSet 一次 apply（同批部分失败不落半态）；
+    # HAS_COLUMN/OWNS 由输入帧构建（与 export.make_csv 同口径），范围内快照 diff
+    # 自动退休消失的源侧事实及其结构边（跨数据源命名空间互不干扰）。
     repo = repo or MetadataRepository()
     repo.adopt_csv_dir(output)
-    repo.apply(
-        repo.diff(
-            {
-                "PhysicalTable": df_tables,
-                "Col": df_columns,
-                "Datasource": df_datasources,
-            }
-        )
-    )
-
-    # HAS_COLUMN / OWNS 边（与旧行为同构：基于合并后的累计表集构建）
-    state_tables = repo.node_frame("PhysicalTable")
-    state_columns = repo.node_frame("Col")
-    state_datasources = repo.node_frame("Datasource")
     df_has_column = pd.merge(
-        state_tables[["full_table_name", "node_id"]].rename(
+        df_tables[["full_table_name", "node_id"]].rename(
             columns={"node_id": ":START_ID(PhysicalTable)"}
         ),
-        state_columns[["full_table_name", "node_id"]].rename(
+        df_columns[["full_table_name", "node_id"]].rename(
             columns={"node_id": ":END_ID(Col)"}
         ),
         on="full_table_name",
         how="inner",
     )[[":START_ID(PhysicalTable)", ":END_ID(Col)"]]
-
-    df_owns = build_owns_edges(state_datasources, state_tables, ds_map)
-    repo.apply(repo.diff({"HAS_COLUMN": df_has_column, "OWNS": df_owns}))
+    df_owns = build_owns_edges(df_datasources, df_tables, ds_map)
+    try:
+        repo.apply(
+            repo.diff(
+                {
+                    "PhysicalTable": df_tables,
+                    "Col": df_columns,
+                    "Datasource": df_datasources,
+                    "HAS_COLUMN": df_has_column,
+                    "OWNS": df_owns,
+                }
+            )
+        )
+    except IngestViolationError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return None
     repo.export_csv(output)
 
+    state_tables = repo.node_frame("PhysicalTable")
+    state_columns = repo.node_frame("Col")
     print(
-        f"✓ 元数据已导出: {len(state_datasources)} 个数据源, "
+        f"✓ 元数据已导出: {len(repo.node_frame('Datasource'))} 个数据源, "
         f"{len(state_tables)} 张表, {len(state_columns)} 个字段"
     )
     return state_tables, state_columns
@@ -207,14 +211,17 @@ def step_rel_export(
             df_relates_to[":END_ID(PhysicalTable)"] = [
                 table_idx_to_id[i] for i in df_relates_to[":END_ID(PhysicalTable)"]
             ]
-
-        repo.apply(repo.diff({"RELATES_TO": df_relates_to}))
-        repo.export_csv(output)
-        print(
-            f"✓ RELATES_TO 已导出: {len(df_relates_to)} 个关系 来自[{relationship_file}]"
-        )
     except Exception as e:
         print(f"❌ 无法加载关系文件: {e}")
+        return
+
+    try:
+        repo.apply(repo.diff({"RELATES_TO": df_relates_to}))
+    except IngestViolationError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return
+    repo.export_csv(output)
+    print(f"✓ RELATES_TO 已导出: {len(df_relates_to)} 个关系 来自[{relationship_file}]")
 
 
 def step_std_export(
@@ -290,7 +297,11 @@ def step_compliance_export(
         print("⚠ 无匹配的标准-字段关联（可能需要先导入相关元数据和标准）")
         return
 
-    repo.apply(repo.diff({"COMPLIES_WITH": df_complies}))
+    try:
+        repo.apply(repo.diff({"COMPLIES_WITH": df_complies}))
+    except IngestViolationError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return
     repo.export_csv(output)
 
     print(f"✓ COMPLIES_WITH 已导出: {len(df_complies)} 条关联")
@@ -329,8 +340,6 @@ def step_metric_export(
 
         assign_node_ids(df_metrics, "Metric", "code")
         assign_node_ids(df_dimensions, "Dimension", "code")
-
-        repo.apply(repo.diff({"Metric": df_metrics, "Dimension": df_dimensions}))
 
         metric_idx_to_id = df_metrics["node_id"].tolist()
         dim_idx_to_id = df_dimensions["node_id"].tolist()
@@ -393,17 +402,27 @@ def step_metric_export(
             ]
             edge_frames["SUPERSEDES"] = supersedes
 
-        if edge_frames:
-            repo.apply(repo.diff(edge_frames))
-        repo.export_csv(output)
-
-        print(
-            f"✓ 指标数据已导出: {len(repo.node_frame('Metric'))} 个指标, "
-            f"{len(repo.node_frame('Dimension'))} 个维度"
-        )
+        # A5：Metric/Dimension + 指标边合并单批（Wave 4 单元，同批部分失败不落半态）
+        metric_frames: dict[str, pd.DataFrame] = {
+            "Metric": df_metrics,
+            "Dimension": df_dimensions,
+            **edge_frames,
+        }
     except Exception as e:
         print(f"❌ 无法加载指标定义文件: {e}", file=sys.stderr)
         return False
+
+    try:
+        repo.apply(repo.diff(metric_frames))
+    except IngestViolationError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return False
+    repo.export_csv(output)
+
+    print(
+        f"✓ 指标数据已导出: {len(repo.node_frame('Metric'))} 个指标, "
+        f"{len(repo.node_frame('Dimension'))} 个维度"
+    )
     return True
 
 
