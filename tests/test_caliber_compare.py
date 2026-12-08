@@ -1,13 +1,9 @@
 """口径冲突检测比对逻辑测试（govio.metadata.caliber 纯模块）。
 
 覆盖：consistent / conflict（聚合签名、时间窗、计量列）/ unknown（弱证据降级）/
-多指标 / 坏输入（空 SQL）/ 图读取（NetworkX 与 Cypher 后端打桩）。
+多指标 / 坏输入（空 SQL）/ 图读取（Cypher 后端打桩）。
 判定纪律：宁可 unknown 不误报 conflict。
 """
-
-from types import SimpleNamespace
-
-import networkx as nx
 
 from govio.exprnorm import canonical_expr
 from govio.metadata.caliber import (
@@ -350,27 +346,21 @@ def test_conflict_measure_missing_with_multiplication_in_sql():
 # ---------------------------------------------------------------------------
 
 
-def test_read_metric_caliber_networkx():
-    g = nx.MultiDiGraph()
-    g.add_node(
-        "ME00000001",
-        node_type="Metric",
-        id="ME00000001",
-        code="m_sales",
-        name="销售额",
-        formula="SUM(amount)",
-        business_definition="合计",
-        statistical_scope=None,
-        time_scope="近30天",
-    )
-    g.add_node(
-        "CO00000001",
-        node_type="Col",
-        column="ds.main.orders.amount",
-        column_name="amount",
-    )
-    g.add_edge("ME00000001", "CO00000001", edge_type="REFERS_COLUMN", role="measure")
-    graph = SimpleNamespace(G=g)
+def test_read_metric_caliber_by_code_and_id():
+    metric_rows = [
+        ["ME00000001", "m_sales", "销售额", "SUM(amount)", "合计", None, "近30天"]
+    ]
+    col_rows = [["ME00000001", "m_sales", "amount", "ds.main.orders.amount", "measure"]]
+
+    class StubGraph:
+        def query(self, query: str, params: dict | None = None):
+            if "DIMENSION_USED" in query:
+                return []
+            if "REFERS_COLUMN" in query:
+                return col_rows
+            return metric_rows
+
+    graph = StubGraph()
 
     by_code = read_metric_caliber(graph, "m_sales")
     assert by_code is not None

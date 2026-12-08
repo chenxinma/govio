@@ -208,7 +208,7 @@ def test_build_import_report_structure_and_summary(tmp_path):
         tmp_path, "nodes", "PhysicalTable", {"added": 2, "updated": 0, "skipped": 0}
     )
     report = build_import_report(
-        tmp_path, mode="update", backend="networkx", changes=take_merge_delta(tmp_path)
+        tmp_path, mode="update", backend="ladybug", changes=take_merge_delta(tmp_path)
     )
     for key in (
         "report_version",
@@ -223,7 +223,7 @@ def test_build_import_report_structure_and_summary(tmp_path):
     ):
         assert key in report
     assert report["mode"] == "update"
-    assert report["backend"] == "networkx"
+    assert report["backend"] == "ladybug"
     assert report["import_counts"]["nodes"]["PhysicalTable"] == 2
     assert report["changes"]["totals"] == {"added": 2, "updated": 0, "skipped": 0}
     assert report["summary"]["status"] == "pass"
@@ -243,14 +243,14 @@ def test_build_import_report_summary_fail_on_orphan(tmp_path):
             ":END_ID(Col)": ["CO404"],
         }
     ).to_csv(tmp_path / "HAS_COLUMN.csv", index=False)
-    report = build_import_report(tmp_path, mode="update", backend="networkx")
+    report = build_import_report(tmp_path, mode="update", backend="ladybug")
     assert report["summary"]["status"] == "fail"
     assert report["summary"]["checks_failed"] == 1
 
 
 def test_write_import_report_roundtrip(tmp_path):
     _write_clean_dir(tmp_path)
-    report = build_import_report(tmp_path, mode="update", backend="networkx")
+    report = build_import_report(tmp_path, mode="update", backend="ladybug")
     path = write_import_report(report, tmp_path / REPORT_FILE)
     assert path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))
