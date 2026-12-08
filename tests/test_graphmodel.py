@@ -330,6 +330,7 @@ def test_new_attr_propagates_from_single_declaration(tmp_path, monkeypatch):
     from dataclasses import replace
 
     from govio.metadata.import_report import run_validation_checks
+    from govio.metadata.repository import read_csv_dir
 
     col_spec = next(s for s in NODE_SPECS if s.node_type == "Col")
     extended = replace(
@@ -361,7 +362,7 @@ def test_new_attr_propagates_from_single_declaration(tmp_path, monkeypatch):
             "comment": [""],
         }
     ).to_csv(tmp_path / "Col.csv", index=False)
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     assert checks["missing_required"]["status"] == "fail"
     assert any("comment 为空" in e for e in checks["missing_required"]["examples"])
     # (c) int 类型声明进入数值属性口径（loader INT64 / CSV 整数文本）
@@ -385,9 +386,10 @@ def test_serde_passes_through_new_attr_columns(tmp_path):
 def test_required_check_tolerates_missing_column(tmp_path):
     """必填属性缺列不报（历史裁剪 CSV 兼容），仅列存在时检非空。"""
     from govio.metadata.import_report import run_validation_checks
+    from govio.metadata.repository import read_csv_dir
 
     pd.DataFrame({":ID(Col)": ["CO1"], "column": ["ds.s.t.c"]}).to_csv(
         tmp_path / "Col.csv", index=False
     )
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     assert checks["missing_required"]["status"] == "pass"

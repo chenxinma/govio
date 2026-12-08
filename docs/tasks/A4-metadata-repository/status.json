@@ -1,0 +1,22 @@
+{
+  "task": "A4",
+  "status": "done",
+  "summary": "MetadataRepository+ChangeSet 仓储化完成：SQLite 仓储（apply/snapshot/diff/export_csv）承载元数据状态，CSV 降为导出格式；strangler fig 四步提交（影子落地→import-report 改读仓储→loader 消费 ChangeSet→merge.py 删除），import-delta.json 退役；694 passed/18 skipped，四门禁全绿，golden/报告口径/CLI 契约/幂等逐项验证",
+  "files": [
+    "src/govio/metadata/repository.py",
+    "src/govio/metadata/import_report.py",
+    "src/govio/cli/meta/steps.py",
+    "src/govio/cli/meta/graph_ops.py",
+    "src/govio/cli/meta/__init__.py",
+    "src/govio/cli/meta/merge.py",
+    "tests/conftest.py",
+    "tests/test_repository.py",
+    "tests/test_import_report.py",
+    "tests/test_graphmodel.py",
+    "tests/test_graphmodel_golden.py",
+    "tests/test_meta_rel_graph_compat.py",
+    "docs/tasks/A4-metadata-repository/FRD.md",
+    "docs/tasks/A4-metadata-repository/design.md",
+    "docs/tasks/A4-metadata-repository/progress.md"
+  ]
+}

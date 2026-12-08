@@ -26,9 +26,9 @@ from govio.locks import DEFAULT_LOCK_TIMEOUT, advisory_lock
 from govio.metadata.import_report import (
     REPORT_FILE,
     build_import_report,
-    take_merge_delta,
     write_import_report,
 )
+from govio.metadata.repository import MetadataRepository
 
 from ..config import ConfigManager
 
@@ -156,8 +156,9 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
     """生成并落盘校验报告，stdout 输出报告路径与校验结果。
 
     默认写入 <output>/import-report.json，`--report` 可指定别处。
-    增量计数取自 import-delta.json（自上次 graph 同步以来的 merge 分类），
-    取走即清零。
+    报告数据源为元数据仓储（A4 步骤 2）：先收编 --output 目录现状（手工/旧产物
+    目录与仓储丢失重建的同一通道），再从 snapshot 出计数/校验、take_changes
+    出增量（取走清零，import-delta.json 机制已退役）。
 
     Args:
         output: 导入任务的 CSV 目录
@@ -166,9 +167,11 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
     """
     graph_config = ConfigManager().load()
     backend = (graph_config.get("graph") or {}).get("backend") or "none"
-    changes = take_merge_delta(output)
+    repo = MetadataRepository()
+    repo.adopt_csv_dir(output)
+    changes = repo.take_changes()
     report = build_import_report(
-        output, mode=graph_mode, backend=backend, changes=changes
+        repo.snapshot(), output, mode=graph_mode, backend=backend, changes=changes
     )
     path = Path(report_arg) if report_arg else output / REPORT_FILE
     write_import_report(report, path)
