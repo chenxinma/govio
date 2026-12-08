@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pandas as pd
 from falkordb import FalkorDB
 
 from ..graphmodel import (
