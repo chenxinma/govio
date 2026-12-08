@@ -58,11 +58,16 @@ def std_recommend(
             workspace_uuid=workspace_uuid,
             schemas=schemas,
             datasource_name=datasource_name,
-            csv_dir=csv_dir,
         )
         print("\n✓ 推荐完成！")
-        if (output_dir / "COMPLIES_WITH.csv").exists():
-            print(f"✓ 关系文件已生成: {output_dir / 'COMPLIES_WITH.csv'}")
+        print("✓ 推荐初稿已生成（每 schema 一份，仅供人工审阅，不是定稿边）:")
+        for schema in schemas:
+            print(f"  - {output_dir / f'recommendations_{schema}.csv'}")
+        print(
+            "→ 初稿需人工定稿：审阅后仅保留确认行的 :START_ID(Col) 与 :END_ID(Standard) 两列，"
+            "另存为 COMPLIES_WITH.csv 放入 meta graph 的 --output 目录，"
+            "再运行 govio-cli meta graph 导入。"
+        )
     except Exception as e:
         print(f"\n❌ 推荐失败: {e}", file=sys.stderr)
         sys.exit(1)

@@ -600,13 +600,15 @@ make_csv(output, db, workspace_uuid, datasource_file,
 
 ## recommend_entry.py
 
-数据标准推荐入口（老路径 CLI，另一类职责：调用推荐器产出贯标边）。被 `govio-cli meta recommend`（经 `cli/std_recommend.py`）调用。
+数据标准推荐入口（老路径 CLI，另一类职责：调用推荐器产出**推荐初稿**）。被 `govio-cli meta recommend`（经 `cli/std_recommend.py`）调用。
 
 ```python
 data_standard_recommend(output, db, workspace_uuid, schemas: list[str],
-                        datasource_name: str, csv_dir: Path | None = None) -> None
+                        datasource_name: str) -> None
 ```
 
-`schemas` 由调用方从 `Datasource.filter.schemas` 解析后传入；`csv_dir` 为已导入 CSV 目录（读取 `Col.csv` / `Standard.csv`，缺省取 `output`），命中时产出 `COMPLIES_WITH.csv`。
+`schemas` 由调用方从 `Datasource.filter.schemas` 解析后传入。每 schema 落一份推荐初稿 `recommendations_<schema>.csv`（UTF-8、`index=False`，恒落盘、至少有表头），**不直写定稿边 `COMPLIES_WITH.csv`**（breaking，随 0.9.0；原 `csv_dir` 参数随直写一并移除）。
+
+初稿行口径：`recommendation_score > 0` 且业务键（`column` / `recommended_standard_id`）非空，缺失行剔除并在 stdout 打印条数。初稿 13 列：前两列 `:START_ID(Col)` / `:END_ID(Standard)` 与 `COMPLIES_WITH.csv` 表头逐字同构，由 `node_id.make_id` 按 `meta meta` 赋 ID 的同口径业务键确定性生成（与 `Col.csv` / `Standard.csv` 的 `:ID(...)` 必然一致）；其余 11 列为 `batch_recommend` 输出原形状（业务键、注释、类型、推荐标准名、得分、Top-N 候选 JSON）。人工定稿 = 审阅后保留确认行前两列 → 另存 `COMPLIES_WITH.csv` → `meta graph` 导入（指引文案见 `cli/std_recommend.py`）。
 
 `data_standard_recommend` uses custom weights: `table=0.25, name=0.35, comment=0.25, type=0.05, numeric=0.10`.

@@ -1,0 +1,17 @@
+{
+  "task": "A7",
+  "status": "done",
+  "summary": "meta recommend 停止直写定稿边 COMPLIES_WITH.csv：data_standard_recommend 每 schema 落推荐初稿 recommendations_<schema>.csv（前两列 :START_ID(Col)/:END_ID(Standard) 与 COMPLIES_WITH 同构、由 node_id.make_id 按 meta meta 同口径业务键确定性生成，其余 11 列为推荐器输出原形状含得分与 Top-N 候选），删 csv_dir 参数与旧 merge 直写块；std_recommend 结尾提示语改为初稿位置+定稿指引（人审→COMPLIES_WITH.csv→meta graph，零新命令）；--apply-directly 经全仓检索确认代码中从未存在，按 D 拍板不引入不保留；业务键缺失行剔除并打印条数。新增 6 用例（tests/test_recommend_draft.py）覆盖初稿形状/行口径/空初稿/提示语/陈旧文件不误报，全量 640 passed/18 skipped、ruff check+format 全绿；metadata.md/cli.md/skills-govio-meta 流程链路同步。breaking 随 0.9.0 发版（D1）。",
+  "files": [
+    "src/govio/metadata/recommend_entry.py",
+    "src/govio/cli/std_recommend.py",
+    "tests/test_recommend_draft.py",
+    "docs/specs/metadata.md",
+    "docs/specs/cli.md",
+    "skills/govio-meta/SKILL.md",
+    "docs/tasks/A7-recommend-draft-fix/FRD.md",
+    "docs/tasks/A7-recommend-draft-fix/design.md",
+    "docs/tasks/A7-recommend-draft-fix/progress.md",
+    "docs/tasks/A7-recommend-draft-fix/status.json"
+  ]
+}
