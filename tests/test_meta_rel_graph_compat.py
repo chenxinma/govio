@@ -13,11 +13,11 @@ import pytest
 
 from govio import LadybugGraph
 from govio.cli.meta import step_meta_export, step_rel_export
-from govio.cli.meta.merge import _load_csv_with_node_ids, merge_edge_csv
 from govio.graph.ladybug_loader import (
     import_csv_to_ladybug,
     upsert_csv_to_ladybug,
 )
+from govio.metadata.repository import MetadataRepository
 
 DEDUP = [":START_ID(PhysicalTable)", ":END_ID(PhysicalTable)", "relationship_type"]
 RELATES_TO_HEADER = [
@@ -62,12 +62,12 @@ def rel_file(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 缺陷 1：merge_edge_csv 写盘规范化
+# 缺陷 1：仓储收编/导出的写盘规范化
 # ---------------------------------------------------------------------------
 
 
-def test_merge_edge_csv_drops_legacy_stray_columns(tmp_path, capsys):
-    """已有 CSV 带杂散列（source,target）时合并后表头规范、旧数据保留。"""
+def test_repository_export_drops_legacy_stray_columns(tmp_path, capsys):
+    """已有 CSV 带杂散列（source,target）时收编后表头规范、旧数据保留。"""
     rel_path = tmp_path / "RELATES_TO.csv"
     rel_path.write_text(
         "source,target,:START_ID(PhysicalTable),:END_ID(PhysicalTable),"
@@ -86,7 +86,10 @@ def test_merge_edge_csv_drops_legacy_stray_columns(tmp_path, capsys):
         ]
     )
 
-    merged = merge_edge_csv(new_df, rel_path, DEDUP)
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.adopt_csv_dir(tmp_path)
+    repo.apply(repo.diff({"RELATES_TO": new_df}))
+    repo.export_csv(tmp_path)
 
     lines = rel_path.read_text(encoding="utf-8").splitlines()
     assert lines[0] == ",".join(
@@ -97,9 +100,10 @@ def test_merge_edge_csv_drops_legacy_stray_columns(tmp_path, capsys):
             "description",
         ]
     )
-    assert len(merged) == 2
-    assert merged["description"].tolist() == ["旧数据", "新数据"]
-    assert "source" not in merged.columns and "target" not in merged.columns
+    snap = repo.snapshot()["RELATES_TO.csv"].df
+    assert len(snap) == 2
+    assert snap["description"].tolist() == ["旧数据", "新数据"]
+    assert "source" not in snap.columns and "target" not in snap.columns
     assert "source" in capsys.readouterr().err  # 丢弃杂散列有可读告警
 
 
@@ -225,7 +229,7 @@ def test_upsert_on_legacy_schema_skips_missing_props_with_guidance(tmp_path, cap
     # 旧版表结构：节点 CSV 不含 node_id 属性列
     import_csv_to_ladybug(csv_dir, db_path)
 
-    # 模拟 0.8.0 _load_csv_with_node_ids 产物：node_id 属性列混入节点 CSV
+    # 模拟 0.8.0 历史产物：node_id 属性列混入节点 CSV
     (csv_dir / "PhysicalTable.csv").write_text(
         ":ID(PhysicalTable),full_table_name,name,node_id\n"
         "PT1,db.s.a,A2,PT1\n"
@@ -245,16 +249,18 @@ def test_upsert_on_legacy_schema_skips_missing_props_with_guidance(tmp_path, cap
     assert rows == [["A2"], ["B2"], ["C3"]]  # 其余属性正常合并
 
 
-def test_load_csv_with_node_ids_keeps_canonical_header(tmp_path):
-    """node_id 只在内存中统一，不向节点 CSV 回写重复列；两列并存的历史产物被治愈。"""
+def test_repository_heals_legacy_node_headers(tmp_path):
+    """node_id 只在内存中统一，导出不产出重复列；双列并存的历史产物被治愈。"""
     pt_path = tmp_path / "PhysicalTable.csv"
     pt_path.write_text(
         ":ID(PhysicalTable),full_table_name,name\nPT1,db.s.a,A\n", encoding="utf-8"
     )
 
-    df = _load_csv_with_node_ids(pt_path, "PhysicalTable", "full_table_name")
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.adopt_csv_dir(tmp_path)
 
-    assert df["node_id"].tolist() == ["PT1"]
+    assert repo.node_frame("PhysicalTable")["node_id"].tolist() == ["PT1"]
+    repo.export_csv(tmp_path)
     assert pt_path.read_text(encoding="utf-8").splitlines()[0] == (
         ":ID(PhysicalTable),full_table_name,name"
     )
@@ -263,7 +269,8 @@ def test_load_csv_with_node_ids_keeps_canonical_header(tmp_path):
         ":ID(PhysicalTable),full_table_name,name,node_id\nPT1,db.s.a,A,PT1\n",
         encoding="utf-8",
     )
-    _load_csv_with_node_ids(pt_path, "PhysicalTable", "full_table_name")
+    repo.adopt_csv_dir(tmp_path)
+    repo.export_csv(tmp_path)
     assert pt_path.read_text(encoding="utf-8").splitlines()[0] == (
         ":ID(PhysicalTable),full_table_name,name"
     )

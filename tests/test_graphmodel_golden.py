@@ -4,10 +4,12 @@
 1. `meta` step 管线（mock loader）：全 6 节点 + 8 类边（SUPERSEDES 由序列化层
    专项用例覆盖，metric 层当前恒为空边）
 2. `export.make_csv` 老路径
-3. `merge_edge_csv` 序列化层（SUPERSEDES 带 `change_description` 属性列）
+3. 仓储 export 序列化层（SUPERSEDES 带 `change_description` 属性列）
 
 golden 基线在迁移前捕获并入仓（tests/golden/graphmodel/）。重捕获：
 `GOVIO_GOLDEN_REGEN=1 uv run --no-sync pytest tests/test_graphmodel_golden.py`。
+步骤管线 / SUPERSEDES 用例的写盘主体已随 A4 仓储化迁移到 `MetadataRepository.export_csv`，
+golden 字节不变（export 逐字节复刻 merge 产物）。
 
 行终止符口径：`to_csv` 用 `os.linesep`（Windows CRLF / Linux LF），golden 文件统一
 存 LF，比对时双方归一到 LF 后逐字节比较（跨平台唯一差异只可能来自行终止符；
@@ -262,8 +264,8 @@ def test_make_csv_bytes_match_golden(tmp_path):
 
 
 def test_supersedes_edge_serialization_matches_golden(tmp_path):
-    """merge_edge_csv 序列化层：SUPERSEDES（含 change_description 属性列）。"""
-    from govio.cli.meta.merge import merge_edge_csv
+    """仓储 export 序列化层：SUPERSEDES（含 change_description 属性列）。"""
+    from govio.metadata.repository import MetadataRepository
 
     start, end = ":START_ID(Metric)", ":END_ID(Metric)"
     df = pd.DataFrame(
@@ -275,6 +277,8 @@ def test_supersedes_edge_serialization_matches_golden(tmp_path):
     )
     out = tmp_path / "out"
     out.mkdir()
-    merge_edge_csv(df, out / "SUPERSEDES.csv", [start, end])
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(repo.diff({"SUPERSEDES": df}))
+    repo.export_csv(out)
 
     _assert_matches_golden(out, "supersedes")
