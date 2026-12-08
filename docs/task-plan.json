@@ -1082,7 +1082,7 @@
         "id": "A4",
         "dir": "docs/tasks/A4-metadata-repository",
         "title": "MetadataRepository + ChangeSet（仓储化）",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [
           "A3"
         ],
@@ -1098,7 +1098,26 @@
           "嵌入式仓储（已拍板 D3：~/.govio/ 下，SQLite 或 DuckDB 载体择一）：apply(ChangeSet) / snapshot() / diff() / export_csv()；CSV 降级为导出格式（falkordb-bulk-loader 互操作保留）",
           "ChangeSet 一等公民（added/updated/skipped/deleted），收编 merge.py 业务键分类，merge.py 退役",
           "import-report 改从仓储读，changes 口径与 CLI 输出契约不变（run-manifest 溯源已移出至 backlog B6）"
-        ]
+        ],
+        "summary": "MetadataRepository+ChangeSet 仓储化完成：SQLite 仓储（apply/snapshot/diff/export_csv）承载元数据状态，CSV 降为导出格式；strangler fig 四步提交（影子落地→import-report 改读仓储→loader 消费 ChangeSet→merge.py 删除），import-delta.json 退役；694 passed/18 skipped，四门禁全绿，golden/报告口径/CLI 契约/幂等逐项验证",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/__init__.py",
+          "src/govio/cli/meta/merge.py",
+          "tests/conftest.py",
+          "tests/test_repository.py",
+          "tests/test_import_report.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A4-metadata-repository/FRD.md",
+          "docs/tasks/A4-metadata-repository/design.md",
+          "docs/tasks/A4-metadata-repository/progress.md"
+        ],
+        "completedAt": "2026-12-09"
       },
       {
         "id": "A5",

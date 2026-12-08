@@ -558,19 +558,33 @@ JSON Schema (draft-07) for datasource declaration files（文件路径 `src/govi
 
 ---
 
+## repository.py
+
+元数据仓储（round8 A4）：以嵌入式 SQLite（`~/.govio/meta.sqlite3`，路径可注入）为载体，CSV 降为导出格式。
+
+```python
+MetadataRepository(path=None)      # 按数据源全限定标识隔离；支持上下文管理器
+diff(frames) -> ChangeSet           # 与仓储现状按业务键分类（分类键消费 graphmodel A.3 声明）
+apply(changeset, record_changes=True) -> None
+snapshot() -> dict                 # 当前状态快照
+node_frame(node_type) -> DataFrame | None
+export_csv(output) -> list[Path]   # 导出 CSV（列序按元模型规范化，供 loader 消费）
+take_changes() -> dict             # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
+```
+
+- ChangeSet 一等公民：`EntityChanges`（added/updated/skipped/deleted 四分类）+ `report_changes()`；分类口径与下文 `changes` 口径一致
+- 原 `merge.py` 与 `import-delta.json` 机制已随仓储化退役
+
+---
+
 ## import_report.py
 
 导入校验报告与增量统计（`meta graph` / `meta import-schema` 的报告产出，与图后端无关）。
 
 ```python
-classify_rows(new_df, existing_df, key_cols) -> dict[str, int]
-# 按业务键把本次输入与已有数据分类：{"added", "updated", "skipped"}
-
-record_merge_delta(csv_dir, category, name, delta) -> None
-# 把一次 merge 的分类计数累计进 <csv_dir>/import-delta.json（category: "nodes" / "edges"）
-
-take_merge_delta(csv_dir) -> dict[str, dict]
-# 读取并清零增量累计，返回 changes 结构（nodes/edges 按类型 + totals）
+# 增量分类已迁 metadata/repository.py（MetadataRepository / ChangeSet / classify_rows），
+# 原 merge.py + import-delta.json 机制退役；changes 由仓储 take_changes() 提供
 
 collect_import_counts(csv_dir) -> dict[str, dict[str, int]]
 # 各节点/边类型导入行数（只统计表头符合约定的固定文件名 CSV）
@@ -584,7 +598,7 @@ write_import_report(report, path) -> Path  # 整体序列化后单次写入，�
 ```
 
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)
-- 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；graph 同步成功后 fold 进报告并清零 `import-delta.json`
+- 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；由 `metadata.repository.ChangeSet` 承载，`take_changes()` 取用并清零（`import-delta.json` 机制已退役）
 - 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或必填属性（必填集由 `graphmodel.required_attrs` 元模型声明驱动：业务键 + `name`，属性列存在时检非空、缺列不报）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
 
 ---

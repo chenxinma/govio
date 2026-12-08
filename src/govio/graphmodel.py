@@ -587,7 +587,7 @@ def render_data_model() -> str:
         "- Column 2: `:END_ID(TargetType)` -- target node string ID\n"
         "- Remaining columns: edge attributes\n"
         "- 列序规范：端点列置首，去重列（端点 + 边属性键，如 RELATES_TO 的 `relationship_type`）随后，\n"
-        "  元数据列最后；`merge_edge_csv` 写盘前按此规范化列序，并剔除全空/未知列\n"
+        "  元数据列最后；仓储 `export_csv`/`apply` 写盘前按此规范化列序，并剔除全空/未知列\n"
         "  （如历史杂散列 `source,target`，合并旧 CSV 时丢弃不识别的列并告警）\n"
         "\n"
         "### Naming Convention\n"

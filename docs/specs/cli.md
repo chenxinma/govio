@@ -192,14 +192,13 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 
 Knowledge graph maintenance command group: `govio-cli meta`.
 
-原单文件 `cli/meta.py`（1294 行）在 Phase 3 按子命令域拆为包 `src/govio/cli/meta/`，CLI 契约（子命令、参数、退出码、`--help` 文本）零变化。模块职责与依赖方向（parser → commands → steps / graph_ops → merge / common）：
+原单文件 `cli/meta.py`（1294 行）在 Phase 3 按子命令域拆为包 `src/govio/cli/meta/`，CLI 契约（子命令、参数、退出码、`--help` 文本）零变化。模块职责与依赖方向（parser → commands → steps / graph_ops / common）：
 
 | 模块 | 职责 |
 |---|---|
 | `parser.py` | `meta()` argparse 装配，唯一入口 |
 | `commands.py` | 各 `cmd_*`：参数校验、退出码（失败 1 / 成功含空结果 0）、步骤编排 |
-| `steps.py` | 各 `step_*_export`：读源 → 赋 node_id → 幂等写 CSV |
-| `merge.py` | 节点/边 CSV 增量合并与 import-delta 计数 |
+| `steps.py` | 各 `step_*_export`：读源 → 赋 node_id → 幂等写 CSV（同时影子写仓储） |
 | `graph_ops.py` | 图后端装载（update/clear）、assets 生成、导入校验报告 |
 | `common.py` | 元数据加载器构造（`_build_metadata_loader`）与数据源 schema 解析 |
 | `constants.py` | `DEFAULT_ASSETS_DIR` 与 `--source` 相关映射（展示名、schema 提示、URL scheme/默认值） |
@@ -228,7 +227,7 @@ Recommended order: `meta` → `std` → `compliance` → `rel` → `metric` → 
 
 ### Data Sources
 
-`meta meta` 覆盖单一信息来源（`--source`）；各来源分多次运行，通过 CSV merge 合流：
+`meta meta` 覆盖单一信息来源（`--source`）；各来源分多次运行，通过仓储合流（`MetadataRepository.apply(ChangeSet)`，CSV 为导出格式）：
 
 - **tds**: 从元数据库读取；`--kundb`、`--workspace-uuid`、`--datasources-file` 必填
   - 抽取范围 = 声明文件各条目 `filter.schemas` 的并集（**不接受 `--schemas`**）
@@ -301,16 +300,18 @@ _build_metadata_loader(source, db, schemas, datasource_name) -> MetadataLoader
 # URL scheme 与 --source 不匹配、URL 非法或缺 host 时抛 ValueError
 ```
 
-### CSV Merge Helpers
+### Metadata Repository（ChangeSet 增量）
 
-Incremental merge support via:
+增量分类由元数据仓储承载（`src/govio/metadata/repository.py`，SQLite 载体 `~/.govio/meta.sqlite3`，路径可注入）：
 
 ```python
-merge_node_csv(new_df, csv_path, node_type, key_col) -> pd.DataFrame
-merge_edge_csv(new_df, csv_path, dedup_cols) -> pd.DataFrame
+diff(frames) -> ChangeSet          # 与仓储现状按业务键分类（added/updated/skipped/deleted）
+apply(changeset) -> None          # 应用 ChangeSet（可 record_changes 计数）
+export_csv(output) -> list[Path]  # 导出 CSV（loader 消费的文件来源；列序按元模型规范化）
+take_changes() -> dict            # 取用并清零分类计数，供下文「校验报告」的 changes 使用
 ```
 
-Merge 时按业务键把本次输入与已有 CSV 对比分类（新增/更新/跳过），累计写入 `<output>/import-delta.json`，供下文「校验报告」的 `changes` 使用。
+分类口径（新增/更新/跳过）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
 
 ### `schema` Subcommand
 
@@ -389,7 +390,7 @@ CSV 兼容性（0.8.1 缺陷修复）：
 | `summary` | `status`（pass/fail）与计数汇总 |
 | 其它 | `report_version` / `generated_at` / `csv_dir` / `mode` / `backend` |
 
-- `changes` 口径与图后端无关：merge 时按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），计入 `<output>/import-delta.json`；graph 同步成功后 fold 进报告并清零
+- `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零
 - 图更新失败时**不写报告**（不留半截），`meta graph` / `meta import-schema` 退出码 1
 - stdout 保留原有 ✓/行数体验，追加 `✓ 校验报告已写入: <path>（校验结果: pass/fail）`
 - 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`

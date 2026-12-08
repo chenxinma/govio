@@ -295,8 +295,7 @@ src/govio/
 │   │   ├── __init__.py      # re-export meta / cmd_* / step_*_export
 │   │   ├── parser.py        # meta() argparse 装配
 │   │   ├── commands.py      # 各 cmd_*（参数校验、退出码、步骤编排）
-│   │   ├── steps.py         # 各 step_*_export（读源 -> 赋 node_id -> 幂等写 CSV）
-│   │   ├── merge.py         # 节点/边 CSV 增量合并与 import-delta 计数
+│   │   ├── steps.py         # 各 step_*_export（读源 -> 赋 node_id -> 幂等写 CSV + 影子写仓储）
 │   │   ├── graph_ops.py     # 图后端装载 / assets 生成 / 导入校验报告
 │   │   ├── common.py        # _build_metadata_loader 与数据源 schema 解析
 │   │   └── constants.py     # DEFAULT_ASSETS_DIR 与 --source 映射
@@ -325,7 +324,7 @@ src/govio/
 │   ├── datasource_schema.json  # Datasource declaration JSON Schema
 │   ├── duckdb_loader.py     # DuckDBLoader
 │   ├── export.py            # make_csv（TDS 元数据导出编排）
-│   ├── import_report.py     # 导入校验报告与 import-delta 增量统计
+│   ├── import_report.py     # 导入校验报告（changes 取自仓储 take_changes）
 │   ├── metric.py            # MetricLoader
 │   ├── metric_schema.json   # Metric definition JSON Schema
 │   ├── mysql_loader.py      # MysqlLoader
@@ -335,6 +334,7 @@ src/govio/
 │   ├── recommender.py       # StandardRecommender (k-NN)
 │   ├── relationship.py      # RelationshipLoader
 │   ├── relationship_schema.json  # Relationship definition JSON Schema
+│   ├── repository.py        # MetadataRepository + ChangeSet（SQLite 仓储，CSV 降为导出格式）
 │   ├── standard.py          # StandardLoader
 │   ├── trino_loader.py      # TrinoLoader
 │   └── type_parser.py       # 列类型 -> (size, precision, scale) 共享解析
