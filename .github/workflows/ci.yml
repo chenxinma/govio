@@ -1,9 +1,12 @@
 name: CI
 
-# 门禁内容：
+# 门禁内容（四道，全绿才算过）：
 #   lint  —— ruff check（规则集固定在 pyproject [tool.ruff.lint]）+ ruff format --check
 #            format 检查是新增门禁：此前只有 ruff check 在把关，格式漂移累积到 51 个文件
 #            （已由 PR #18 一次性对齐），加这道门禁防止再次漂移。
+#          —— lint-imports（round8 A1 架构护栏）：import-linter 依赖契约，配置在
+#            pyproject [tool.importlinter]，锁住 govio 包间依赖方向（cli 单向依赖四包、
+#            observe_data.tools -> core 单向、core/metadata/graph 互不新增反向边）。
 #   test  —— pytest tests/（真实库集成测试 tests/test_real_*.py 需 GOVIO_REAL_DB=1，默认 skip）
 #
 # 依赖来源：uv.lock 已入仓（以 PyPI 为基准，清华等镜像有同步延迟故不当默认源），CI 用
@@ -47,6 +50,10 @@ jobs:
 
       - name: ruff format --check
         run: uv run --no-sync ruff format --check .
+
+      - name: lint-imports
+        # round8 A1 第四道门禁：import-linter 依赖契约（架构护栏）
+        run: uv run --no-sync lint-imports
 
   test:
     name: pytest (${{ matrix.os }})

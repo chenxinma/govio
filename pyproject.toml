@@ -43,6 +43,10 @@ dev = [
     # 0.16/0.17 对同一批代码要重排 29 个文件（且文件发现范围从 108 扩到 213）。
     # 升级 ruff 请开单独 PR：改上限 -> uv run ruff format . -> 审阅 diff -> 跑全量测试。
     "ruff>=0.15.6,<0.16",
+    # import-linter：round8 A1 架构护栏（CI 第四道门禁 lint-imports）。
+    # 合约语义（间接 import 判定、模块涵盖规则）是门禁行为的一部分，
+    # 跨 major 升级须重新评审，故锁 <3；精确版本由 uv.lock 钉死。
+    "import-linter>=2.17,<3",
 ]
 
 # 显式把 PyPI 设为默认 index：项目级配置优先级高于用户级 uv 配置
@@ -111,6 +115,49 @@ ignore = [
 "src/govio/cli/query.py" = ["S102", "DTZ005"]
 # 测试夹具中的假口令与路径字面量
 "tests/**" = ["S105", "S106", "S108"]
+
+# 架构护栏（round8 A1）：import-linter 依赖契约，CI 第四道门禁 `uv run lint-imports`。
+# 三组契约对应 docs/tasks/A1-architecture-guardrails/FRD.md §2：
+#   a. observe_data.tools -> observe_data.core 单向（core 不得反向 import tools）
+#   b. govio.cli 单向依赖四个包；四个包及其子包不得 import govio.cli
+#   c. core/metadata/graph 以 round8 现状为基线：core->graph 存量边保留，
+#      metadata<->core、metadata<->graph、graph->core 不得新增（forbidden 合约
+#      默认连间接 import 一起拦）
+# 根级共享模块（govio.errors/govio.fsutil/govio.crypto/govio.locks）属基座，不在
+# 包间契约内——将来新增根级共享模块同样不得引入包间新边（人工约束，import-linter
+# 无法预锁未来模块，见 ADR-001 后果一节）。
+[tool.importlinter]
+root_packages = ["govio"]
+
+[[tool.importlinter.contracts]]
+name = "observe_data: tools -> core 单向"
+type = "forbidden"
+source_modules = ["govio.observe_data.core"]
+forbidden_modules = ["govio.observe_data.tools"]
+
+[[tool.importlinter.contracts]]
+name = "cli: 四包及其子包不得反向 import govio.cli"
+type = "forbidden"
+source_modules = ["govio.core", "govio.graph", "govio.metadata", "govio.observe_data"]
+forbidden_modules = ["govio.cli"]
+
+[[tool.importlinter.contracts]]
+name = "core: 不新增 core -> metadata 反向边"
+type = "forbidden"
+source_modules = ["govio.core"]
+forbidden_modules = ["govio.metadata"]
+
+[[tool.importlinter.contracts]]
+name = "metadata: 不新增 metadata -> core/graph 反向边"
+type = "forbidden"
+source_modules = ["govio.metadata"]
+forbidden_modules = ["govio.core", "govio.graph"]
+
+[[tool.importlinter.contracts]]
+name = "graph: 不新增 graph -> core/metadata 反向边"
+type = "forbidden"
+source_modules = ["govio.graph"]
+forbidden_modules = ["govio.core", "govio.metadata"]
 
 [tool.pytest.ini_options]
 # integration 用例需 wslc 真实库环境（GOVIO_REAL_DB=1 才执行），默认 skip
