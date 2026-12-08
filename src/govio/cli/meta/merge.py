@@ -1,7 +1,8 @@
-"""CSV 增量合并 —— meta 各导出步骤的幂等核心
+"""CSV 增量合并 —— meta 各导出步骤的幂等核心（A4 步骤 2 起仅剩写盘职责）
 
-节点 CSV 按业务键去重（新值覆盖旧值），边 CSV 按复合键去重；两类合并都把
-新增/更新/跳过计数累计进 `import-delta.json`，供 `meta graph` 生成校验报告。
+节点 CSV 按业务键去重（新值覆盖旧值），边 CSV 按复合键去重。分类计数已随
+仓储化移至 `metadata.repository`（ChangeSet.apply 累计），本模块不再写
+import-delta.json；待 A4 步骤 3 各 step 改走仓储导出后删除。
 """
 
 import sys
@@ -10,9 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from govio.graphmodel import node_id_header
-from govio.metadata.import_report import record_merge_delta
 from govio.metadata.node_id import assign_node_ids, write_node_csv
-from govio.metadata.repository import classify_rows
 
 
 def merge_node_csv(
@@ -52,10 +51,8 @@ def merge_node_csv(
     else:
         merged = new_df
 
-    delta = classify_rows(new_df, existing, [key_col])
     merged = merged.reset_index(drop=True)
     write_node_csv(merged, csv_path, node_type)
-    record_merge_delta(csv_path.parent, "nodes", node_type, delta)
     return merged
 
 
@@ -115,11 +112,9 @@ def merge_edge_csv(
     else:
         merged = new_df
 
-    delta = classify_rows(new_df, existing, dedup_cols)
     merged = _normalize_edge_columns(merged, dedup_cols, known_cols)
     merged = merged.reset_index(drop=True)
     merged.to_csv(csv_path, index=False)
-    record_merge_delta(csv_path.parent, "edges", csv_path.stem, delta)
     return merged
 
 

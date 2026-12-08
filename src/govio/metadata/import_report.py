@@ -1,150 +1,77 @@
-"""导入校验报告与增量统计。
+"""导入校验报告（import-report.json）。
 
-`meta graph` / `meta import-schema` 在图库更新成功后，基于 `--output` CSV 目录
-（导入任务的共享状态目录）生成 `import-report.json`：各节点/边类型导入计数、
-本次新增/更新/跳过数、校验项结果（重复 node_id / 必填缺失 / 孤儿边）。
+`meta graph` / `meta import-schema` 在图库更新成功后生成校验报告：各节点/边类型
+导入计数、本次新增/更新/跳过数、校验项结果（重复 node_id / 必填缺失 / 孤儿边）。
 
-增量统计口径与图后端无关：各导入子命令 merge CSV 时按业务键把本次输入与已有
-CSV 对比分类（新增 = 键不存在；更新 = 键存在但值变化；跳过 = 键存在且值相同），
-分类逻辑在 `metadata.repository`（ChangeSet 收编），计数累计写入 `import-delta.json`；
-graph 同步成功后 fold 进报告并清零。
+报告数据源为元数据仓储（round8 A4 仓储化）：`import_counts` 与三项校验取自
+`MetadataRepository.snapshot()`（与 parse_*_csv(export 产物) 同构的帧），
+`changes` 取自 `take_changes()`（增量累计取走清零）；`import-delta.json`
+机制随仓储化退役。手工/旧产物目录先经 `adopt_csv_dir` 收编再出报告。
 """
 
 import json
 from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ..graphmodel import (
+    ParsedEdgeCsv,
+    ParsedNodeCsv,
     edge_csv_files,
     node_csv_files,
-    parse_edge_csv,
-    parse_node_csv,
     required_attrs,
 )
+from .repository import REPORT_CHANGE_KEYS
 
 REPORT_FILE = "import-report.json"
-DELTA_FILE = "import-delta.json"
 REPORT_VERSION = 1
 
 # 每项校验最多列出的样例条数
 MAX_EXAMPLES = 5
-
-CHANGE_KEYS = ("added", "updated", "skipped")
 
 
 def _empty_changes() -> dict[str, dict]:
     return {
         "nodes": {},
         "edges": {},
-        "totals": dict.fromkeys(CHANGE_KEYS, 0),
+        "totals": dict.fromkeys(REPORT_CHANGE_KEYS, 0),
     }
 
 
-def _read_node_csv(csv_dir: Path, filename: str):
-    """读取并解析节点 CSV；文件不存在或表头不合约定时返回 None（跳过口径不变）。"""
-    path = csv_dir / filename
-    if not path.exists():
-        return None
-    try:
-        return parse_node_csv(path)
-    except ValueError:
-        return None
-
-
-def _read_edge_csv(csv_dir: Path, filename: str):
-    """读取并解析边 CSV；文件不存在或表头不合约定时返回 None（跳过口径不变）。"""
-    path = csv_dir / filename
-    if not path.exists():
-        return None
-    try:
-        return parse_edge_csv(path)
-    except ValueError:
-        return None
-
-
 # ---------------------------------------------------------------------------
-# 增量统计（分类逻辑收编 metadata.repository，merge 时累计、graph 同步后 fold）
+# 报告内容：导入计数 + 校验项（帧为数据源：仓储 snapshot 或 read_csv_dir）
 # ---------------------------------------------------------------------------
 
 
-def record_merge_delta(
-    csv_dir: Path, category: str, name: str, delta: dict[str, int]
-) -> None:
-    """把一次 merge 的分类计数累计进 <csv_dir>/import-delta.json。
-
-    Args:
-        csv_dir: 导入任务的 CSV 目录
-        category: "nodes" 或 "edges"
-        name: 节点类型或边类型名
-        delta: classify_rows 的结果
-    """
-    path = csv_dir / DELTA_FILE
-    data: dict[str, Any] = {}
-    if path.exists():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            data = {}
-    entry = data.setdefault(category, {}).setdefault(
-        name, dict.fromkeys(CHANGE_KEYS, 0)
-    )
-    for k in CHANGE_KEYS:
-        entry[k] = entry.get(k, 0) + int(delta.get(k, 0))
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def take_merge_delta(csv_dir: Path) -> dict[str, dict]:
-    """读取并清零增量累计，返回报告用 changes 结构（含 totals）。"""
-    path = csv_dir / DELTA_FILE
-    data: dict[str, Any] = {}
-    if path.exists():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            data = {}
-        path.unlink()
-    changes = _empty_changes()
-    for category in ("nodes", "edges"):
-        for name, delta in data.get(category, {}).items():
-            changes[category][name] = {k: int(delta.get(k, 0)) for k in CHANGE_KEYS}
-    totals = changes["totals"]
-    for category in ("nodes", "edges"):
-        for delta in changes[category].values():
-            for k in CHANGE_KEYS:
-                totals[k] += delta[k]
-    return changes
-
-
-# ---------------------------------------------------------------------------
-# 报告内容：导入计数 + 校验项
-# ---------------------------------------------------------------------------
-
-
-def collect_import_counts(csv_dir: Path) -> dict[str, dict[str, int]]:
-    """各节点/边类型的导入行数（只统计表头符合约定的固定文件名 CSV）。"""
+def collect_import_counts(
+    frames: Mapping[str, ParsedNodeCsv | ParsedEdgeCsv],
+) -> dict[str, dict[str, int]]:
+    """各节点/边类型的导入行数（只统计固定文件名对应的已解析帧）。"""
     counts: dict[str, dict[str, int]] = {"nodes": {}, "edges": {}}
     for filename, label in node_csv_files().items():
-        parsed = _read_node_csv(csv_dir, filename)
+        parsed = frames.get(filename)
         if parsed is None:
             continue
         counts["nodes"][label] = len(parsed.df)
     for filename, edge_type in edge_csv_files().items():
-        parsed = _read_edge_csv(csv_dir, filename)
+        parsed = frames.get(filename)
         if parsed is None:
             continue
         counts["edges"][edge_type] = len(parsed.df)
     return counts
 
 
-def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
-    """对 CSV 目录执行三项校验：重复 node_id / 必填缺失 / 孤儿边。
+def run_validation_checks(
+    frames: Mapping[str, ParsedNodeCsv | ParsedEdgeCsv],
+) -> list[dict[str, Any]]:
+    """对状态帧执行三项校验：重复 node_id / 必填缺失 / 孤儿边。
 
     - duplicate_node_ids: 同一节点 CSV 内 `:ID(...)` 值重复
     - missing_required: 节点缺 node_id 或必填属性（必填集由元模型
       `graphmodel.required_attrs` 驱动，属性列存在时检非空，缺列不报）、边缺端点 ID
-    - orphan_edges: 边端点 ID 不在任何节点 CSV 中（空端点计入 missing_required）
+    - orphan_edges: 边端点 ID 不在任何节点帧中（空端点计入 missing_required）
 
     Returns:
         每项 {"name", "status": "pass"/"fail", "count", "examples"}（样例最多 MAX_EXAMPLES 条）
@@ -158,7 +85,7 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
     orphan_count = 0
 
     for filename, node_type in node_csv_files().items():
-        parsed = _read_node_csv(csv_dir, filename)
+        parsed = frames.get(filename)
         if parsed is None:
             continue
         df = parsed.df
@@ -187,7 +114,7 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
                     )
 
     for filename in edge_csv_files():
-        parsed = _read_edge_csv(csv_dir, filename)
+        parsed = frames.get(filename)
         if parsed is None:
             continue
         df = parsed.df
@@ -222,6 +149,7 @@ def run_validation_checks(csv_dir: Path) -> list[dict[str, Any]]:
 
 
 def build_import_report(
+    frames: Mapping[str, ParsedNodeCsv | ParsedEdgeCsv],
     csv_dir: Path,
     mode: str,
     backend: str,
@@ -230,17 +158,18 @@ def build_import_report(
     """组装校验报告字典（不落盘）。
 
     Args:
-        csv_dir: 导入任务的 CSV 目录
+        frames: 状态帧（`MetadataRepository.snapshot()` 或 `read_csv_dir` 的结果）
+        csv_dir: 导入任务的 CSV 目录（写入报告 csv_dir 字段）
         mode: graph 更新模式（update / rebuild）
         backend: 图后端名（falkordb / ladybug / none）
-        changes: take_merge_delta 的结果；缺省按零值处理
+        changes: `MetadataRepository.take_changes()` 的结果；缺省按零值处理
 
     Returns:
         报告字典，结构见 docs/specs/cli.md「校验报告」
     """
     if changes is None:
         changes = _empty_changes()
-    checks = run_validation_checks(csv_dir)
+    checks = run_validation_checks(frames)
     failed = sum(1 for c in checks if c["status"] != "pass")
     return {
         "report_version": REPORT_VERSION,
@@ -248,7 +177,7 @@ def build_import_report(
         "csv_dir": str(csv_dir),
         "mode": mode,
         "backend": backend,
-        "import_counts": collect_import_counts(csv_dir),
+        "import_counts": collect_import_counts(frames),
         "changes": changes,
         "checks": checks,
         "summary": {

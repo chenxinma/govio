@@ -2,10 +2,12 @@
 
 覆盖：
 1. classify_rows 的新增/更新/跳过分类（含 NaN 归一；分类逻辑已收编
-   metadata.repository，此处锁口径不变）
-2. import-delta.json 的累计与取走清零
-3. 导入计数、三项校验（重复 node_id / 必填缺失 / 孤儿边）
-4. 报告组装与落盘（单次写入，内容契约）
+   `metadata.repository`，此处锁口径不变）
+2. 导入计数、三项校验（重复 node_id / 必填缺失 / 孤儿边；帧为数据源）
+3. 报告组装与落盘（单次写入，内容契约）
+
+注：import-delta.json 累计/取走用例随机制退役（round8 A4）删除，等价口径由
+`tests/test_repository.py` 的 take_changes / 幂等用例覆盖。
 """
 
 import json
@@ -13,19 +15,16 @@ import json
 import pandas as pd
 
 from govio.metadata.import_report import (
-    DELTA_FILE,
     REPORT_FILE,
     build_import_report,
     collect_import_counts,
-    record_merge_delta,
     run_validation_checks,
-    take_merge_delta,
     write_import_report,
 )
-from govio.metadata.repository import classify_rows
+from govio.metadata.repository import classify_rows, read_csv_dir
 
 # ---------------------------------------------------------------------------
-# classify_rows
+# classify_rows（收编 metadata.repository，口径锁定）
 # ---------------------------------------------------------------------------
 
 
@@ -65,36 +64,6 @@ def test_classify_rows_missing_key_column_counts_all_added():
 
 
 # ---------------------------------------------------------------------------
-# import-delta.json 累计
-# ---------------------------------------------------------------------------
-
-
-def test_record_merge_delta_accumulates_and_take_clears(tmp_path):
-    record_merge_delta(
-        tmp_path, "nodes", "PhysicalTable", {"added": 2, "updated": 0, "skipped": 0}
-    )
-    record_merge_delta(
-        tmp_path, "nodes", "PhysicalTable", {"added": 0, "updated": 1, "skipped": 3}
-    )
-    record_merge_delta(
-        tmp_path, "edges", "HAS_COLUMN", {"added": 5, "updated": 0, "skipped": 0}
-    )
-
-    changes = take_merge_delta(tmp_path)
-    assert changes["nodes"]["PhysicalTable"] == {"added": 2, "updated": 1, "skipped": 3}
-    assert changes["edges"]["HAS_COLUMN"] == {"added": 5, "updated": 0, "skipped": 0}
-    assert changes["totals"] == {"added": 7, "updated": 1, "skipped": 3}
-    assert not (tmp_path / DELTA_FILE).exists()
-
-
-def test_take_merge_delta_missing_file_returns_zero(tmp_path):
-    changes = take_merge_delta(tmp_path)
-    assert changes["totals"] == {"added": 0, "updated": 0, "skipped": 0}
-    assert changes["nodes"] == {}
-    assert changes["edges"] == {}
-
-
-# ---------------------------------------------------------------------------
 # 导入计数与校验项
 # ---------------------------------------------------------------------------
 
@@ -124,7 +93,7 @@ def _write_clean_dir(tmp_path):
 
 def test_collect_import_counts_counts_nodes_and_edges(tmp_path):
     _write_clean_dir(tmp_path)
-    counts = collect_import_counts(tmp_path)
+    counts = collect_import_counts(read_csv_dir(tmp_path))
     assert counts["nodes"] == {"PhysicalTable": 2, "Col": 1}
     assert counts["edges"] == {"HAS_COLUMN": 1}
 
@@ -134,13 +103,13 @@ def test_collect_import_counts_skips_malformed_headers(tmp_path):
     pd.DataFrame({"id": ["X1"], "name": ["bad"]}).to_csv(
         tmp_path / "Standard.csv", index=False
     )
-    counts = collect_import_counts(tmp_path)
+    counts = collect_import_counts(read_csv_dir(tmp_path))
     assert "Standard" not in counts["nodes"]
 
 
 def test_validation_checks_pass_on_clean_dir(tmp_path):
     _write_clean_dir(tmp_path)
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     assert all(c["status"] == "pass" for c in checks.values())
     assert checks["orphan_edges"]["count"] == 0
 
@@ -154,7 +123,7 @@ def test_duplicate_node_id_detected(tmp_path):
             "name": ["T1", "T1x"],
         }
     ).to_csv(tmp_path / "PhysicalTable.csv", index=False)
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     dup = checks["duplicate_node_ids"]
     assert dup["status"] == "fail"
     assert dup["count"] == 1
@@ -176,11 +145,16 @@ def test_missing_required_detected(tmp_path):
             ":END_ID(Col)": ["CO1", "CO1"],
         }
     ).to_csv(tmp_path / "HAS_COLUMN.csv", index=False)
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     missing = checks["missing_required"]
     assert missing["status"] == "fail"
     assert missing["count"] == 2  # 节点缺 name 1 + 边缺端点 1
     assert checks["orphan_edges"]["status"] == "pass"  # 空端点不重复计孤儿
+    # 样例文案逐字节锁定（与迁移前口径一致）
+    assert missing["examples"] == [
+        "PhysicalTable.csv 第2行: name 为空",
+        "HAS_COLUMN.csv 第3行: 边端点 ID 为空",
+    ]
 
 
 def test_orphan_edge_detected(tmp_path):
@@ -191,7 +165,7 @@ def test_orphan_edge_detected(tmp_path):
             ":END_ID(Col)": ["CO404"],
         }
     ).to_csv(tmp_path / "HAS_COLUMN.csv", index=False)
-    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    checks = {c["name"]: c for c in run_validation_checks(read_csv_dir(tmp_path))}
     orphan = checks["orphan_edges"]
     assert orphan["status"] == "fail"
     assert orphan["count"] == 1
@@ -205,11 +179,17 @@ def test_orphan_edge_detected(tmp_path):
 
 def test_build_import_report_structure_and_summary(tmp_path):
     _write_clean_dir(tmp_path)
-    record_merge_delta(
-        tmp_path, "nodes", "PhysicalTable", {"added": 2, "updated": 0, "skipped": 0}
-    )
+    changes = {
+        "nodes": {"PhysicalTable": {"added": 2, "updated": 0, "skipped": 0}},
+        "edges": {},
+        "totals": {"added": 2, "updated": 0, "skipped": 0},
+    }
     report = build_import_report(
-        tmp_path, mode="update", backend="ladybug", changes=take_merge_delta(tmp_path)
+        read_csv_dir(tmp_path),
+        tmp_path,
+        mode="update",
+        backend="ladybug",
+        changes=changes,
     )
     for key in (
         "report_version",
@@ -229,6 +209,11 @@ def test_build_import_report_structure_and_summary(tmp_path):
     assert report["changes"]["totals"] == {"added": 2, "updated": 0, "skipped": 0}
     assert report["summary"]["status"] == "pass"
     assert report["summary"]["checks_failed"] == 0
+    assert report["summary"]["changes_totals"] == {
+        "added": 2,
+        "updated": 0,
+        "skipped": 0,
+    }
     assert [c["name"] for c in report["checks"]] == [
         "duplicate_node_ids",
         "missing_required",
@@ -244,14 +229,18 @@ def test_build_import_report_summary_fail_on_orphan(tmp_path):
             ":END_ID(Col)": ["CO404"],
         }
     ).to_csv(tmp_path / "HAS_COLUMN.csv", index=False)
-    report = build_import_report(tmp_path, mode="update", backend="ladybug")
+    report = build_import_report(
+        read_csv_dir(tmp_path), tmp_path, mode="update", backend="ladybug"
+    )
     assert report["summary"]["status"] == "fail"
     assert report["summary"]["checks_failed"] == 1
 
 
 def test_write_import_report_roundtrip(tmp_path):
     _write_clean_dir(tmp_path)
-    report = build_import_report(tmp_path, mode="update", backend="ladybug")
+    report = build_import_report(
+        read_csv_dir(tmp_path), tmp_path, mode="update", backend="ladybug"
+    )
     path = write_import_report(report, tmp_path / REPORT_FILE)
     assert path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))

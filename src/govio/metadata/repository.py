@@ -566,7 +566,11 @@ class MetadataRepository:
         for filename, parsed in read_csv_dir(csv_dir).items():
             entity = filename.removesuffix(".csv")
             kind = entity_kind(entity)
-            df = parsed.df.rename(columns={parsed.id_col: "node_id"})
+            df = (
+                parsed.df.rename(columns={parsed.id_col: "node_id"})
+                if isinstance(parsed, ParsedNodeCsv)
+                else parsed.df
+            )
             self._upsert(kind, entity, df)
         self._conn.commit()
 
