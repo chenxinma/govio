@@ -87,7 +87,7 @@ def test_triple_equality_in_like_and_range():
 
 
 def test_triple_column_is_canonicalized_like_expression():
-    # 与 `_canonical_expr` 同口径：去表/库限定、小写
+    # 与 `govio.exprnorm.canonical_expr` 同口径：去表/库限定、小写
     triples = _triples(
         "SELECT SUM(f.amount) FROM fact_sales f WHERE f.channel = 'ONLINE'"
     )

@@ -10,6 +10,8 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
+from govio.exprnorm import resolve_formula_refs
+
 
 @dataclass
 class MetricInfo:
@@ -126,12 +128,12 @@ def build_metric_sql(
             for dim in dimensions:
                 select_parts.append(f"    {dim}")
 
-            formula_expr = _resolve_formula(formula, atomic_metrics)
+            formula_expr = resolve_formula_refs(
+                formula, [m["code"] for m in atomic_metrics]
+            )
             select_parts.append(f"    {formula_expr} AS {m['code']}")
 
-            source_cte = _find_source_cte(
-                formula, atomic_metrics, tables if atomic_metrics else {}
-            )
+            source_cte = _find_source_cte(formula, atomic_metrics)
 
             sql = f"{cte_name} AS (\n"
             sql += "  SELECT\n"
@@ -213,19 +215,9 @@ def _build_where_conditions(
     return conditions
 
 
-def _resolve_formula(formula: str, atomic_metrics: list[dict]) -> str:
-    """解析公式中的指标引用"""
-    result = formula
-    for m in atomic_metrics:
-        code = m["code"]
-        result = result.replace(code, f"t.{code}")
-    return result
-
-
 def _find_source_cte(
     formula: str,
     atomic_metrics: list[dict],
-    tables: dict[str, list[dict]],
 ) -> str:
     """根据公式找到数据来源 CTE"""
     referenced = []
