@@ -907,6 +907,119 @@
       }
     ]
   },
+  "round8": {
+    "goal": "架构演进（2026-12-07 讨论稿确认）：方向 A 元数据内核（领域存储 + 端口适配器替换「CSV 协议 + CLI 编排」）+ 方向 B 语义内核与增量物化（MetricIR/QueryPlan 分层、「初稿→核验→定稿」治理工作流、delta 物化与元数据生命周期）。设计全文见 docs/plans/2026-12-07-architecture-optimization-discussion.md",
+    "rulings": {
+      "图库后端裁剪": "去除 networkx，仅保留 FalkorDB + Ladybug；cmd_networkx 的 exec() 查询面随之消失（src/ 唯一 exec 调用点），查询收敛纯 Cypher；networkx 库依赖保留（observe visualizer）",
+      "CSV 协议退役": "CSV 是 FalkorDB 数值 ID 时代凑齐再导入的暂存协议，约束已随确定性字符串 ID 解除；降级为导出格式，内部协议换 MetadataRepository + ChangeSet",
+      "摄取波次": "Wave 1（Datasource/PT/Col/OWNS/HAS_COLUMN 原子批次）→ Standard（独立）→ COMPLIES_WITH（依赖 Col）→ RELATES_TO/指标（依赖 PT/Col）；分类增量 + 删除墓碑（源侧事实可墓碑，治理决策永不自动删）",
+      "语义模型分层": "MetricDef IR（元数据域）+ QueryPlan（执行上下文域），cte_refs/filters 值为绑定不进语义内核；关系型 SQL 与 Cypher 是两个编译目标不共用 IR",
+      "初稿→核验→定稿": "机器推测权与人定稿权分离；RELATES_TO/COMPLIES_WITH 只经人员核验产生（meta review）；meta recommend 直写贯标边行为变更，--apply-directly 逃生阀过渡",
+      "范围纪律（后补定）": "本轮目的为精简现有实现而非堆砌功能：MetricIR/QueryPlan 分层、MetricResolver、delta 物化、meta review 机制、信任信号增强（聚合信任级/facts-only/observe 门禁）、生命周期图侧建模全部移出实施范围（backlog）；仅保留 B′ 三处重复收敛与 recommend 行为纠正"
+    },
+    "execution": "范围纪律：精简范式——只做净删除/收敛项，不做新增能力（原 B 的机制设计已移出至 backlog）。批次 1（A1/A2/A6 并行）：安全网、networkx 裁剪、SQL 去重；批次 2（A3/A7 并行）：schema 单一源、行为纠正；批次 3（A4→A5 串行）：仓储化与分类增量。每任务 subagent 实现 + 父代理验收回写本计划；A1 是所有重构的安全网，不依赖其余任务即可先行；跨任务共享文档（docs/roadmap.md、docs/specs/README.md）由整合者统一维护",
+    "tasks": [
+      {
+        "id": "A1",
+        "dir": "docs/tasks/A1-architecture-guardrails",
+        "title": "架构安全网：import-linter 依赖规则 + ADR + skills↔CLI 契约测试",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": ["pyproject.toml", ".github/workflows/ci.yml", "docs/adr/", "tests/test_skill_cli_contract.py", "docs/tasks/A1-architecture-guardrails/"],
+        "deliverables": [
+          "import-linter 进 CI 门禁：tools→core 单向、core/graph/metadata ↛ cli、observe_data.core ↛ tools（把 AGENTS.md 约定变机器强制）",
+          "ADR 模板 + 首批 3 篇：CSV 协议→导出格式、Ladybug copy-on-write 代际、查询面 exec 移除",
+          "skills↔CLI JSON 输出契约 contract test（success/error 字段形状、stdout/stderr 双路、退出码），防技能解析面无回归保障"
+        ]
+      },
+      {
+        "id": "A2",
+        "dir": "docs/tasks/A2-remove-networkx-backend",
+        "title": "图库后端裁剪：去除 networkx，仅保留 FalkorDB + Ladybug",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": ["src/govio/graph/", "src/govio/core/", "src/govio/cli/", "src/govio/metadata/caliber.py", "src/govio/__init__.py", "tests/", "skills/", "docs/specs/", "docs/tasks/A2-remove-networkx-backend/"],
+        "deliverables": [
+          "删 graph/networkx_graph.py、graph/networkx_loader.py、skills/govio-query/reference-networkx.md；GraphFactory/AssetsGenerator/caliber/query/onboard/config/graph_ops 各减一分支",
+          "exec() 查询面消失（cmd_networkx），query 退出码契约同步；data-model.md「Graph Output」GML 小节废弃",
+          "15+ 测试文件（含 tests/regression/）迁移 Ladybug 嵌入式后端；breaking 清单（onboard --gml-path、query Python 模式、NetworkXGraph 导出、graph.networkx 配置段）进 release notes；存量 networkx 配置实现上不做迁移/引导（自然报错，用户重置由 owner 线下引导，D2）",
+          "文档同步：graph.md / config.md / cli.md / data-model.md / AGENTS.md 树 / specs README"
+        ]
+      },
+      {
+        "id": "A3",
+        "dir": "docs/tasks/A3-graphmodel-single-source",
+        "title": "graphmodel.py 单一 schema 源（元模型）",
+        "status": "pending",
+        "dependsOn": ["A1"],
+        "batch": 2,
+        "ownFiles": ["src/govio/graphmodel.py", "src/govio/metadata/node_id.py", "src/govio/cli/meta/", "src/govio/graph/", "src/govio/metadata/import_report.py", "tests/", "docs/tasks/A3-graphmodel-single-source/"],
+        "deliverables": [
+          "节点/边类型、属性、业务键、CSV 表头、必填校验单点声明；生成 CSV 序列化/反序列化 + 导入校验规则（duplicate/missing/orphan）+ data-model.md",
+          "write_node_csv / import_report / loader 表头容错改由元模型驱动（行为不变，golden 测试锁定）",
+          "AGENTS.md 目录注释生成为可选项（待决策点 3：同步规则改生成产物路线）"
+        ]
+      },
+      {
+        "id": "A4",
+        "dir": "docs/tasks/A4-metadata-repository",
+        "title": "MetadataRepository + ChangeSet（仓储化）",
+        "status": "pending",
+        "dependsOn": ["A3"],
+        "batch": 3,
+        "ownFiles": ["src/govio/metadata/repository.py", "src/govio/cli/meta/", "src/govio/metadata/import_report.py", "tests/", "docs/tasks/A4-metadata-repository/"],
+        "deliverables": [
+          "嵌入式仓储（已拍板 D3：~/.govio/ 下，SQLite 或 DuckDB 载体择一）：apply(ChangeSet) / snapshot() / diff() / export_csv()；CSV 降级为导出格式（falkordb-bulk-loader 互操作保留）",
+          "ChangeSet 一等公民（added/updated/skipped/deleted），收编 merge.py 业务键分类，merge.py 退役",
+          "import-report 改从仓储读，changes 口径与 CLI 输出契约不变（run-manifest 溯源已移出至 backlog B6）"
+        ]
+      },
+      {
+        "id": "A5",
+        "dir": "docs/tasks/A5-ingest-waves-lifecycle",
+        "title": "摄取波次 DAG 与分类增量（deleted 诚实 diff）",
+        "status": "pending",
+        "dependsOn": ["A4"],
+        "batch": 3,
+        "ownFiles": ["src/govio/metadata/repository.py", "src/govio/metadata/import_report.py", "src/govio/cli/meta/", "tests/", "docs/tasks/A5-ingest-waves-lifecycle/"],
+        "deliverables": [
+          "Wave 1–4 依赖强制（引用完整性升为仓储层约束，替代文档纪律）；Wave 1 原子批次（部分应用不产生孤儿列）",
+          "分类 diff 键与删除语义：源侧事实（表/列/标准）随快照 diff 产生 deleted 分类；治理决策（贯标/关系/指标）永不自动删；已拍板 D5：deleted 仅进口径报告（import-report changes 增 deleted 计数），图中幽灵留待 rebuild 清理；级联影响报告/图侧墓碑建模移出至 backlog B6"
+        ]
+      },
+      {
+        "id": "A6",
+        "dir": "docs/tasks/A6-sql-dedup",
+        "title": "B′ 三处重复收敛（表达式归一 / 约束 / type 词汇单点）",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": ["src/govio/core/sql_builder.py", "src/govio/metadata/caliber.py", "src/govio/cli/sql.py", "tests/", "docs/tasks/A6-sql-dedup/"],
+        "deliverables": [
+          "表达式归一单点：caliber._canonical_expr 与 sql_builder._resolve_formula 的重复逻辑合一为共享 helper，两处调用（type_parser 收敛同性质）",
+          "约束单点：report_ym 强制过滤规则从 sql_builder._check_report_ym_required 硬编码提为共享常量（两处推断变一处）",
+          "type 词汇归一：MetricInfo.type（\"原子\"/\"派生\"）与 metric_schema.json（\"atomic\"/\"derived\"）在 parse 层统一",
+          "golden SQL 逐字节锁定 + 现有 caliber 用例全绿（纯去重，零行为变更）；零新契约面"
+        ]
+      },
+      {
+        "id": "A7",
+        "dir": "docs/tasks/A7-recommend-draft-fix",
+        "title": "行为纠正：meta recommend 不直写定稿边（只产初稿文件）",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 2,
+        "ownFiles": ["src/govio/metadata/recommend_entry.py", "src/govio/cli/std_recommend.py", "tests/", "docs/tasks/A7-recommend-draft-fix/"],
+        "deliverables": [
+          "删除危险行为：k-NN 推荐命中不再直写定稿边 COMPLIES_WITH.csv，只产初稿文件（recommendations_<schema>.csv，人审后经既有 COMPLIES_WITH 导入链路定稿）",
+          "初稿→审定→定稿语义落地仅此一半；meta review/candidates/审计机制移出至 backlog（人审流程今天由人工编辑 JSON + meta rel/compliance 导入已成立）",
+          "specs 同步（metadata.md recommend_entry、cli.md meta recommend 行为变更说明）"
+        ]
+      }
+    ]
+  },
   "backlog": [
     {
       "id": "B1",
@@ -934,9 +1047,15 @@
     },
     {
       "id": "B5",
-      "title": "Phase 4 首个功能项",
+      "title": "Phase 5（可信数据分析）首个功能项",
       "priority": "高（下一阶段主线）",
-      "why": "roadmap Phase 4 待办：环比/同比分析（时间偏移 JOIN）、派生指标递归展开（DERIVED_FROM 链拆 CTE）、维度枚举值自动补全、数据质量检核 4 项、Playbook 扩展 4 项。工程化基线已补齐，可回到功能演进。"
+      "why": "roadmap Phase 5（可信数据分析）待办：环比/同比分析（时间偏移 JOIN）、派生指标递归展开（DERIVED_FROM 链拆 CTE）、维度枚举值自动补全、数据质量检核 4 项、Playbook 扩展 4 项。架构精简（Phase 4 / round8 A1–A7）完成后回到功能演进。"
+    },
+    {
+      "id": "B6",
+      "title": "原方向 B 机制设计（已移出精简范围，留作后续功能选项）",
+      "priority": "低（触发式：痛点取证后再启）",
+      "why": "MetricIR/QueryPlan 分层、MetricResolver、B2 仓储权威源、delta 物化与 snapshot ID、生命周期图侧建模（valid_from/valid_to）、meta review 审定工作流机制（candidates 工作区+审计）、信任信号增强（聚合信任级/facts-only/observe load 内置门禁）。均为新增能力，精简范式下不做；若未来出现对应痛点（caliber unknown 归因、资产生成变慢、审定流程人工瓶颈），先取证再立项。讨论记录见 docs/plans/2026-12-07-architecture-optimization-discussion.md §2"
     }
   ]
 }

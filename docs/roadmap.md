@@ -2,7 +2,9 @@
 
 > 定位：govio 是**无 LLM、可插拔任意 Agent Runtime 的数据治理 skill + CLI**。
 > 本路线图按 T7 架构审视（[docs/tasks/T7-architecture-roadmap/design.md](tasks/T7-architecture-roadmap/design.md)）
-> 重排：先做工程精简与边界收敛（Phase 3），再做功能扩展（Phase 4/5）。
+> 重排：先做工程精简与边界收敛（Phase 3），再做架构精简（Phase 4，2026-12-07 讨论确认），最后功能扩展（Phase 5）。
+> 智能化增强不在本路线图：govio 立足 **skill + CLI** 模式为 Agent Runtime 提供治理数据支撑，
+> NL→查询优化与可信解释等智能化能力已由同级项目 govio-map（`D:\Work\gov-io\govio-map`）实现。
 
 ## Phase 1: 结构定义层 ✅ 已完成
 
@@ -142,7 +144,34 @@
 
 ---
 
-## Phase 4: 可信数据分析（下一阶段）
+## Phase 4: 架构精简——元数据内核与重复收敛（下一阶段主线，2026-12-07 确认）
+
+**目标：** 精简现有实现（删重复、收边界、降复杂度），不新增功能。按[架构优化讨论稿](plans/2026-12-07-architecture-optimization-discussion.md)落地方向 A「元数据内核」（领域存储 + 端口适配器替换「CSV 协议 + CLI 编排」）与 B′「三处重复收敛」（与 type_parser 收敛同性质）。原方向 B 的机制设计（MetricIR/delta 物化/审定机制/信任信号）已移出至 task-plan backlog。
+
+**已确认决策**（详见讨论稿 §4/附录）：
+
+- **图库后端裁剪**：去除 networkx，仅保留 FalkorDB（服务端）+ Ladybug（嵌入式）；`exec()` Python 查询面随之消失，查询收敛纯 Cypher
+- **CSV 降级为导出格式**（FalkorDB 数值 ID 的历史约束已随确定性字符串 ID 解除），内部协议换成 MetadataRepository + ChangeSet
+- **摄取波次 DAG**：Wave 1（Datasource/PT/Col/OWNS/HAS_COLUMN 原子批次）→ Standard（独立）→ 贯标（依赖 Col）→ 表关系/指标（依赖 PT/Col）；分类增量 + 删除墓碑 + 级联影响报告
+- **语义模型分层**：MetricDef IR（元数据域）+ QueryPlan（执行上下文域），cte_refs/filters 值为绑定不进语义内核
+- **「初稿→审定→定稿」**：机器推测权与人定稿权分离，`RELATES_TO`/`COMPLIES_WITH` 只经人员核验产生；本轮仅落行为纠正（`meta recommend` 不直写定稿边），审定机制进 backlog
+- **范围纪律**：只做净删除/收敛项；新增能力（即使合理）一律移出至 task-plan backlog，痛点取证后再启
+
+**实施任务**（[task-plan.json](task-plan.json) round8，A1–A8）：
+
+- [ ] **A1 架构安全网**（快赢，并行先行）：import-linter 依赖规则进 CI + ADR（首批 3 篇）+ skills↔CLI JSON 契约测试
+- [ ] **A2 networkx 后端裁剪**：两后端化，测试迁 Ladybug，breaking 清单与文档同步
+- [ ] **A3 graphmodel.py 单一 schema 源**：CSV 表头/校验规则/data-model.md 生成
+- [ ] **A4 MetadataRepository + ChangeSet**：CSV 影子落地 → 仓储化，merge.py 退役
+- [ ] **A5 摄取波次与分类增量**：Wave 依赖强制、分类 diff 键、deleted 诚实 diff
+- [ ] **A6 B′ 三处重复收敛**：表达式归一 / report_ym 约束 / type 词汇单点（纯去重，零新概念）
+- [ ] **A7 行为纠正**：`meta recommend` 不直写定稿边 `COMPLIES_WITH`，只产初稿文件
+
+**落地顺序**：批次 1（A1/A2/A6 并行）→ 批次 2（A3/A7 并行）→ 批次 3（A4→A5）。工程卫生快赢项（A1）是所有重构的安全网，不依赖其余任务即可先行。
+
+---
+
+## Phase 5: 可信数据分析
 
 ### SQL 组装增强
 **目标：** 覆盖更复杂的指标查询场景，提升 SQL 生成的准确率和表达力。
@@ -182,23 +211,9 @@
 
 ---
 
-## Phase 5: 智能化增强（规划中）
+## 智能化增强：由 govio-map 承载（不在本路线图）
 
-### 自然语言到查询的端到端优化
-**目标：** 减少 Agent 从自然语言到正确查询的步骤数和失败率。
-
-- [ ] 查询终止策略优化（精确 → 模糊 → 同义词，最多 3 次尝试）
-- [ ] 上下文记忆（跨轮次的查询意图跟踪，避免重复读取 schema）
-- [ ] 错误自修复（SQL 执行失败时自动分析错误原因并重试）
-- [ ] 指标消歧增强（同义词表、业务域上下文辅助消歧）
-
-### 可信解释（第二阶段）
-**目标：** 从"可信取数"演进到"可信解释"——异常解释、原因分析、策略建议。
-
-- [ ] 异常检测与自动归因（指标偏离时关联相关维度变化）
-- [ ] 业务事件关联（将数据异常与外部事件时间线对齐）
-- [ ] 假设验证框架（支持"如果 X 变化 Y%，指标 Z 会如何变化"的反事实分析）
-- [ ] 分析结论溯源（每个结论可追溯到具体的数据源、查询路径和时间窗口）
+> 原 Phase 6「智能化增强」（NL→查询的端到端优化：终止策略/上下文记忆/错误自修复/指标消歧；可信解释：异常归因/业务事件关联/反事实分析/结论溯源）已由 **govio-map** 项目（`D:\Work\gov-io\govio-map`）实现。govio 保持 skill + CLI 定位为 Agent Runtime 提供治理数据支撑，本路线图不再规划智能化功能；如有相关需求请在 govio-map 侧跟踪。
 
 ---
 
@@ -229,9 +244,9 @@
               ▼               ▼               ▼
 ┌──────────────────┐ ┌──────────────┐ ┌──────────────────┐
 │  图数据库后端      │ │  元数据源     │ │  数据源（observe） │
-│  NetworkX (GML)  │ │  TDS (KunDB) │ │  MySQL           │
-│  FalkorDB        │ │  DuckDB      │ │  PostgreSQL      │
-│  Ladybug (.lbdb) │ │  MySQL       │ │  Trino           │
+│  FalkorDB        │ │  TDS (KunDB) │ │  MySQL           │
+│  Ladybug (.lbdb) │ │  DuckDB      │ │  PostgreSQL      │
+│                  │ │  MySQL       │ │  Trino           │
 │                  │ │  PostgreSQL  │ │  DuckDB          │
 │                  │ │  Trino       │ │                  │
 └──────────────────┘ └──────────────┘ └──────────────────┘
