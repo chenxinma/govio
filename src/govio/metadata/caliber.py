@@ -665,8 +665,7 @@ def _compare_aggregation(
                 )
                 continue
             if expected.arg and not any(
-                canonical_expr(a.arg) == canonical_expr(expected.arg)
-                for a in same_sig
+                canonical_expr(a.arg) == canonical_expr(expected.arg) for a in same_sig
             ):
                 # COUNT(*) 的计数对象不可确认（可能是同一列）→ 存疑，不误报
                 if any(a.arg.strip() == "*" for a in same_sig):

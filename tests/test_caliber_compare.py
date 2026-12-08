@@ -79,7 +79,7 @@ def test_consistent_parameterized_period_no_window_expectation():
 # ---------------------------------------------------------------------------
 
 
-def testcanonical_expr_treats_display_wrappers_as_equivalent():
+def test_canonical_expr_treats_display_wrappers_as_equivalent():
     # 展示层包装（ROUND/CAST/::type）与表限定不影响口径语义
     assert canonical_expr("ROUND(SUM(f.amount), 2)") == canonical_expr("sum(amount)")
     assert canonical_expr("CAST(SUM(f.amount) AS DECIMAL(18,2))") == canonical_expr(
@@ -90,9 +90,9 @@ def testcanonical_expr_treats_display_wrappers_as_equivalent():
         "sum(amount)"
     )
     # 真正的表达式差异不被抹平
-    assert canonical_expr(
-        "SUM(f.amount * (1 - f.discount_pct/100))"
-    ) != canonical_expr("sum(amount)")
+    assert canonical_expr("SUM(f.amount * (1 - f.discount_pct/100))") != canonical_expr(
+        "sum(amount)"
+    )
     assert canonical_expr("SUM(price_per_box * boxes_shipped)") != canonical_expr(
         "sum(amount)"
     )
