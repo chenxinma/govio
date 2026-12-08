@@ -148,15 +148,3 @@ PTA1B2C3D4,COE5F6G7H8,值1,...
 
 - Node files: `{NodeType}.csv` (e.g., `PhysicalTable.csv`, `Datasource.csv`)
 - Edge files: `{EDGE_TYPE}.csv` (e.g., `HAS_COLUMN.csv`, `OWNS.csv`)
-
----
-
-## Graph Output
-
-`graph/networkx_loader.py`（原 `metadata/gen_networkx.py`）reads CSV files and produces a GML file (`ontology.gml`) containing a `nx.DiGraph` with all nodes and edges.
-
-```python
-build_graph(csv_dir: str, output_gml: str, incremental: bool = False)
-```
-
-When `incremental=True`, merges new CSV data into existing GML graph instead of full rebuild.

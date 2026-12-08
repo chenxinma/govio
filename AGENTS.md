@@ -21,7 +21,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 |---|---|
 | CLI 命令、子命令、参数 | `docs/specs/cli.md` |
 | 配置格式、配置迁移、加密 | `docs/specs/config.md` |
-| 图后端（NetworkX/FalkorDB/Ladybug）、CSV loader | `docs/specs/graph.md` |
+| 图后端（FalkorDB/Ladybug）、CSV loader | `docs/specs/graph.md` |
 | 元数据加载器（TDS/DuckDB/Trino）、推荐器、指标、node_id | `docs/specs/metadata.md` |
 | GraphFactory、AssetsGenerator、sql_builder | `docs/specs/core.md` |
 | ObserveStore、DatabaseManager、comparator、explorer、chart | `docs/specs/observe-data.md` |
@@ -278,7 +278,7 @@ path.read_text()
 
 ```
 src/govio/
-├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, NetworkXGraph, main, build_metric_sql)
+├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
 ├── fsutil.py                # 崩溃安全原子替换/读取（Windows 句柄竞争退避重试）
@@ -305,17 +305,15 @@ src/govio/
 ├── core/                    # Shared core logic
 │   ├── __init__.py
 │   ├── assets_generator.py  # schema.md, names, metrics_index.md generation
-│   ├── graph_factory.py     # GraphFactory (networkx/falkordb/ladybug)
+│   ├── graph_factory.py     # GraphFactory (falkordb/ladybug)
 │   └── sql_builder.py       # Metric SQL assembly (CTE, atomic/derived)
 ├── graph/                   # Graph database backends
-│   ├── __init__.py          # exports NetworkXGraph, FalkorDBGraph, LadybugGraph
-│   ├── networkx_graph.py
+│   ├── __init__.py          # exports FalkorDBGraph, LadybugGraph
 │   ├── falkordb_graph.py
 │   ├── falkordb_loader.py   # CSV bulk import/upsert to FalkorDB
 │   ├── ladybug_graph.py
 │   ├── ladybug_generation.py  # copy-on-write 代际指针（CURRENT 切换 + GC）
-│   ├── ladybug_loader.py    # CSV bulk import/upsert to Ladybug
-│   └── networkx_loader.py   # CSV → GML conversion (incremental support)
+│   └── ladybug_loader.py    # CSV bulk import/upsert to Ladybug
 ├── metadata/                # Metadata loading and processing
 │   ├── __init__.py
 │   ├── caliber.py           # 口径冲突检测（SQL 事实提取 + 指标声明比对）
@@ -407,11 +405,10 @@ db = os.getenv("KUNDB_URL", "")
 
 ### Graph Backends
 
-Govio supports three graph backends:
+Govio supports two graph backends:
 
 | Backend | Config Key | Query Language | File Format |
 |---|---|---|---|
-| NetworkX | `graph.networkx` | Python (exec) | `.gml` |
 | FalkorDB | `graph.falkordb` | Cypher | Redis-based |
 | Ladybug | `graph.ladybug` | Cypher | `.lbdb` (embedded) |
 

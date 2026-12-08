@@ -50,8 +50,7 @@ validate(config: dict[str, Any]) -> bool  # Raises ValueError on issues
 ### Validation Rules
 
 - `graph`: required section
-- `graph.backend`: required, `"networkx"`, `"falkordb"`, or `"ladybug"`
-- `graph.networkx.gml_path`: required if backend is networkx
+- `graph.backend`: required, `"falkordb"` or `"ladybug"`
 - `graph.falkordb.host/port/graph`: required if backend is falkordb
 - `graph.ladybug.db_path`: required if backend is ladybug
 - `datasources.*`: optional, each entry must have `url` key
@@ -64,7 +63,7 @@ Interactive setup wizard + non-interactive graph backend / datasource management
 
 ### Routing (dispatch in main.py)
 
-1. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph/--gml-path`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
+1. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
 2. `--add-datasource`/`--remove-datasource` without `--backend` → `onboard_datasource_cli` (unchanged)
 3. `--url/--password/--connect-args/--overwrite` without `--add-datasource` → error (unchanged)
 4. otherwise → interactive wizard `onboard()` (unchanged)
@@ -73,7 +72,7 @@ Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 con
 
 ### Interactive wizard behavior
 
-- No config: prompts for graph backend (networkx/falkordb/ladybug), then datasource add/delete/edit loop
+- No config: prompts for graph backend (falkordb/ladybug), then datasource add/delete/edit loop
 - Existing config with graph backend: offers "skip backend, edit datasources only"; otherwise asks before overwriting
 - Datasources-only config (created via `--add-datasource`): configures graph backend while preserving existing datasources
 
@@ -81,22 +80,20 @@ Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 con
 
 | Flag | Description |
 |---|---|
-| `--backend {ladybug,falkordb,networkx}` | Configure graph backend non-interactively (no questionary prompts, idempotent) |
+| `--backend {ladybug,falkordb}` | Configure graph backend non-interactively (no questionary prompts, idempotent) |
 | `--db-path PATH` | ladybug DB file (default `~/.govio/ontology.lbdb`; requires `--backend ladybug`) |
 | `--host HOST` | falkordb host (default `localhost`; requires `--backend falkordb`) |
 | `--port PORT` | falkordb port (default `6379`, digits only; requires `--backend falkordb`) |
 | `--graph NAME` | falkordb graph name (default `ontology`; requires `--backend falkordb`) |
-| `--gml-path PATH` | networkx GML file (required with `--backend networkx`, must exist) |
 
 Semantics: the `graph` section is **upserted** (existing `graph` overwritten), `datasources` is preserved untouched, and the whole run (graph + optional datasource add/remove) is a **single `save()`**. No confirmation prompts in non-interactive mode. The generated `graph` section is identical to `prompt_graph_config()` output.
 
-Errors print `错误: ...` to stderr and exit 1: flag/backend mismatch (`--host 需配合 --backend falkordb`), missing `--gml-path`, non-existent GML file, non-numeric port. Ruling (FRD §5): `--backend` combined with `--remove-datasource` is **allowed** — graph backend is configured first, then the datasource is removed, one `save()` total.
+Errors print `错误: ...` to stderr and exit 1: flag/backend mismatch (`--host 需配合 --backend falkordb`), non-numeric port. Ruling (FRD §5): `--backend` combined with `--remove-datasource` is **allowed** — graph backend is configured first, then the datasource is removed, one `save()` total.
 
 ```bash
 govio-cli onboard --backend ladybug
 govio-cli onboard --backend ladybug --db-path /data/ontology.lbdb
 govio-cli onboard --backend falkordb --host db.example --port 6379 --graph ontology
-govio-cli onboard --backend networkx --gml-path ./ontology.gml
 govio-cli onboard --backend ladybug --add-datasource mydb --url "duckdb:///x.db" --overwrite
 ```
 
@@ -132,7 +129,7 @@ _apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (n
 _apply_remove_datasource(config, name) -> None           # Mutate config dict (no save)
 add_datasource(name, url, connect_args=None, password=None, overwrite=False, config_manager=None) -> dict
 remove_datasource(name, config_manager=None) -> None
-build_graph_config(backend, db_path=None, host=None, port=None, graph_name=None, gml_path=None) -> dict
+build_graph_config(backend, db_path=None, host=None, port=None, graph_name=None) -> dict
 onboard_graph_cli(backend, db_path=None, ..., add_name=None, remove_name=None, url=None, ...) -> None
 prompt_graph_config() -> dict                        # Interactive graph backend section
 prompt_datasource_config(existing=None) -> dict | None
@@ -147,8 +144,7 @@ onboard() -> None                                    # Interactive wizard entry
 Knowledge graph query interface.
 
 ```python
-query(query_text: str | None) -> None    # Dispatches to networkx, falkordb, or ladybug
-cmd_networkx(code, gml_path) -> None     # exec() with graph in scope, expects `result` var
+query(query_text: str | None) -> None    # Dispatches to falkordb or ladybug
 cmd_falkordb(cypher, host, port, graph_name) -> None  # Validates MATCH, executes Cypher
 cmd_ladybug(cypher, db_path, ...) -> None  # Validates MATCH, executes Cypher via Ladybug
 output_result(data, columns=None) -> None  # 输出契约见下
@@ -161,11 +157,9 @@ _fail(message: str) -> NoReturn          # 报错文案双路输出（stdout 原
 - stdout 摘要行：`Result output: <path> rows: N columns: [...]`，columns 经 `ensure_ascii` 转义，整行 ASCII 安全（防 bash/PowerShell 控制台编码差异破坏中文 JSON）
 - 行数 ≤ `INLINE_LIMIT`（50）时 stdout 额外内联一行 JSON records（`ensure_ascii=True`，同样编码安全）
 - 空结果只输出 `Data not found.`，不写文件
-- networkx 后端（Python exec 的 `result`）无列名元信息，位置键 `"0"`/`"1"` 兑底
+- `columns=None` 时位置键 `"0"`/`"1"` 兜底（两个 Cypher cmd 恒传列名，CLI 侧不再触发）
 
 Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
-
-**Security**: `cmd_networkx` uses `exec()` for arbitrary Python code execution.
 
 ### 退出码契约（query）
 
@@ -173,9 +167,9 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 |---|---|---|
 | 查询成功（有结果） | 0 | stdout 结果摘要（+内联）+ 结果文件 |
 | 查询成功但结果为空 | 0 | `Data not found.`（空结果不是失败） |
-| 查询执行失败（Python exec 语法错/运行错） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
+| 查询执行失败（后端执行异常） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | Cypher 语句非法/执行错误（falkordb/ladybug） | 异常传播 | `query_with_columns()` 包装为 `ValueError: Generated Cypher Statement is not valid...` 向上传播（当前契约，不转 SystemExit） |
-| 连接失败（图库/数据库不可达、GML 不存在） | 1 | `连接图库失败: ...` / `GML file not found: ...`（stdout 原文）+ `❌ ...` → stderr |
+| 连接失败（图库/数据库不可达） | 1 | `连接图库失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | 参数缺失或非法（缺 `-c`、非 MATCH 查询、配置缺字段） | 1 | 报错文案（stdout 原文）+ `❌ ...` → stderr |
 | 未预期异常（兜底） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（不裸奔 traceback；ValueError 除外，见上行） |
 
@@ -344,17 +338,16 @@ govio-cli meta schema datasource
 ### Graph Management
 
 ```python
-_update_graph(output, graph_mode, assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool
-_clear_graph(assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
+_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False) -> bool
+_clear_graph(*, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
 _generate_assets(assets_dir) -> None                    # schema.md, names, metrics_index.md
 ```
 
 `meta graph` accepts `--assets-dir <path>` (default `.agents/skills/govio/assets`). The path is resolved to an absolute path and passed to all three helpers. `_generate_assets()` prints the absolute path on success.
 
-Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supports all three backends:
+Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supports two backends:
 - FalkorDB: upsert/import/delete
-- Ladybug: upsert/import/delete
-- NetworkX: incremental/rebuild GML/delete
+- Ladybug: upsert/import/delete（copy-on-write 代际 + CURRENT 指针）
 
 `meta graph` 在图数据更新失败时打印 `❌ graph 更新失败（未生成校验报告）` 并退出码 1（不再误报 ✅）。
 

@@ -1,6 +1,6 @@
 ---
 name: govio-query
-description: 数据治理查询能力。当需要查询元数据（应用、表、字段、数据标准）或指标数据（指标值、维度分析、趋势统计）时触发。通过 govio-cli query 命令执行，支持 Cypher（FalkorDB / Ladybug）和 Python（NetworkX）两类后端。
+description: 数据治理查询能力。当需要查询元数据（应用、表、字段、数据标准）或指标数据（指标值、维度分析、趋势统计）时触发。通过 govio-cli query 命令执行，后端为 FalkorDB / Ladybug（Cypher）。
 ---
 
 # Govio 查询
@@ -37,7 +37,6 @@ description: 数据治理查询能力。当需要查询元数据（应用、表�
 |------|---------|---------|
 | `falkordb` | Cypher | [reference-falkordb.md](reference-falkordb.md) |
 | `ladybug` | Cypher | [reference-ladybug.md](reference-ladybug.md) |
-| `networkx` | Python，操作 `g` 对象 | [reference-networkx.md](reference-networkx.md) |
 
 > FalkorDB 与 Ladybug 均使用 Cypher，查询写法基本一致；Ladybug 为本地嵌入式 `.lbdb` 文件，差异见 [reference-ladybug.md](reference-ladybug.md)。
 
@@ -56,14 +55,14 @@ description: 数据治理查询能力。当需要查询元数据（应用、表�
 
 ### 常用查询模板
 
-| 场景 | FalkorDB (Cypher) | NetworkX (Python) |
-|------|-------------------|--------------------|
-| 所有应用 | `MATCH (app:Application) RETURN app.name, app.app_name_en, app.business_domain LIMIT 300` | `apps = [d for _,d in g.G.nodes(data=True) if d.get("node_type")=="Application"]` |
-| 应用下的表 | `MATCH (app:Application {name: "AEP"})-[:USE]->(t:PhysicalTable) RETURN t.name, t.full_table_name LIMIT 300` | `tables = [g.G.nodes[v] for u,v,e in g.G.edges(data=True) if g.G.nodes[u].get("name")=="AEP" and e.get("edge_type")=="USE"]` |
-| 表的字段 | `MATCH (t:PhysicalTable {name: "T1"})-[:HAS_COLUMN]->(c:Col) RETURN c.column_name, c.dtype ORDER BY c.order_no LIMIT 300` | `cols = sorted([g.G.nodes[v] for u,v,e in g.G.edges(data=True) if g.G.nodes[u].get("name")=="T1" and e.get("edge_type")=="HAS_COLUMN"], key=lambda x: x.get("order_no",0))` |
-| 两应用同名表 | `MATCH (app1:Application {name: "A"})-[:USE]->(t1:PhysicalTable), (app2:Application {name: "B"})-[:USE]->(t2:PhysicalTable) WHERE t1.name = t2.name RETURN t1.name LIMIT 300` | 复杂查询参见 reference-networkx.md |
-| 聚合排序 | `MATCH (app:Application)-[:USE]->(t:PhysicalTable) RETURN app.name, count(t) AS cnt ORDER BY cnt DESC LIMIT 300` | `from collections import Counter; cnt = Counter(g.G.nodes[u].get("name") for u,v,e in g.G.edges(data=True) if g.G.nodes[u].get("node_type")=="Application" and e.get("edge_type")=="USE")` |
-| 按业务领域筛选 | `MATCH (app:Application {business_domain: "财务管理"}) RETURN app.name, app.app_name_en LIMIT 300` | `apps = [d for _,d in g.G.nodes(data=True) if d.get("node_type")=="Application" and d.get("business_domain")=="财务管理"]` |
+| 场景 | Cypher（FalkorDB / Ladybug） |
+|------|------------------------------|
+| 所有应用 | `MATCH (app:Application) RETURN app.name, app.app_name_en, app.business_domain LIMIT 300` |
+| 应用下的表 | `MATCH (app:Application {name: "AEP"})-[:USE]->(t:PhysicalTable) RETURN t.name, t.full_table_name LIMIT 300` |
+| 表的字段 | `MATCH (t:PhysicalTable {name: "T1"})-[:HAS_COLUMN]->(c:Col) RETURN c.column_name, c.dtype ORDER BY c.order_no LIMIT 300` |
+| 两应用同名表 | `MATCH (app1:Application {name: "A"})-[:USE]->(t1:PhysicalTable), (app2:Application {name: "B"})-[:USE]->(t2:PhysicalTable) WHERE t1.name = t2.name RETURN t1.name LIMIT 300` |
+| 聚合排序 | `MATCH (app:Application)-[:USE]->(t:PhysicalTable) RETURN app.name, count(t) AS cnt ORDER BY cnt DESC LIMIT 300` |
+| 按业务领域筛选 | `MATCH (app:Application {business_domain: "财务管理"}) RETURN app.name, app.app_name_en LIMIT 300` |
 
 ---
 
@@ -396,7 +395,6 @@ govio-cli observe load --name bill_data --datasource dw --sql "SELECT sales_unit
 
 当 prompt 包含中文系统名（如"报价单中心系统""薪税系统"），**必须先 Grep 确认标准英文代码**：
 
-- **networkx 后端**：Grep 搜索 `../govio/assets/names/node_names.md`
 - **falkordb / ladybug 后端**：Grep 搜索 `../govio/assets/names/` 下所有 `*.md` 文件，或先用 Glob 列出文件名定位（格式：`{应用名}_{缩写}.md`，如 `薪税生产系统_PAYPRO.md`）
 
 ## 查询终止策略
@@ -431,13 +429,9 @@ govio-cli observe load --name bill_data --datasource dw --sql "SELECT sales_unit
 ../govio/assets/            # 共享资源（位于父 govio skill 目录下）
 ├── schema.md               # 图模式（Step 0 必读，仅读一次）
 ├── metrics_index.md        # 指标索引
-├── ontology.gml            # GML 元模型数据（NetworkX 后端）
-└── names/                  # 名称映射
-     ├── node_names.md      #   (networkx) 全部节点名称汇总
-     └── *.md               #   (falkordb) 按应用分文件
+└── names/                  # 名称映射（按应用分文件，格式：`{应用名}_{缩写}.md`）
 
 本 Skill 目录下:
 ├── reference-falkordb.md   # FalkorDB Cypher 深度参考
-├── reference-ladybug.md    # Ladybug Cypher 深度参考
-└── reference-networkx.md   # NetworkX Python 深度参考
+└── reference-ladybug.md    # Ladybug Cypher 深度参考
 ```
