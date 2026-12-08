@@ -1,0 +1,19 @@
+{
+  "metrics": [
+    {
+      "code": "bill_income_amt",
+      "name": "当月账单收入",
+      "type": "原子",
+      "source_table": "dws.income_bill_monthly",
+      "actual_column": "income_amt",
+      "time_column": "report_ym"
+    }
+  ],
+  "dimensions": ["sales_unit", "sales_dept"],
+  "filters": {
+    "report_ym": "2026-05"
+  },
+  "order_by": "bill_income_amt DESC",
+  "limit": 10,
+  "cte_refs": {}
+}

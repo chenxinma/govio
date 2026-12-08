@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tests/golden/observe_envelope.schema.json",
+  "title": "govio-cli observe 系列输出形状族（{success, error?} 信封）",
+  "description": "stdout 一律 indent=2 的 JSON 对象；success: bool 必有；失败仅 success+error 两键；成功无 error。成功变体只锁字段名/类型（compare/explore/visualize-relations 的载荷内部形状不锁）。",
+  "$defs": {
+    "column_info_item": {
+      "type": "object",
+      "required": ["name", "dtype"],
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string" },
+        "dtype": { "type": "string" }
+      }
+    },
+    "schema_item": {
+      "type": "object",
+      "required": ["column", "dtype"],
+      "additionalProperties": true,
+      "properties": {
+        "column": { "type": "string" },
+        "dtype": { "type": "string" }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": ["success", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": false },
+        "error": { "type": "string", "minLength": 1 }
+      }
+    },
+    "load": {
+      "type": "object",
+      "required": ["success", "name", "rows", "columns", "column_info"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "name": { "type": "string" },
+        "rows": { "type": "integer" },
+        "columns": { "type": "integer" },
+        "column_info": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/column_info_item" }
+        },
+        "output_file": { "type": "string" },
+        "source_tables": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "show": {
+      "type": "object",
+      "required": ["success", "name", "rows", "columns", "schema", "sample"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "name": { "type": "string" },
+        "rows": { "type": "integer" },
+        "columns": { "type": "integer" },
+        "schema": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/schema_item" }
+        },
+        "sample": { "type": "array" }
+      }
+    },
+    "release": {
+      "type": "object",
+      "required": ["success"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "message": { "type": "string" },
+        "released": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "count": { "type": "integer" }
+      },
+      "anyOf": [
+        { "required": ["message"] },
+        { "required": ["released", "count"] }
+      ]
+    },
+    "chart": {
+      "type": "object",
+      "required": ["success", "output"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "output": { "type": "string" }
+      }
+    },
+    "compare": {
+      "type": "object",
+      "required": ["success", "schema", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "schema": { "type": "object" },
+        "data": { "type": "object" }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/failure" },
+    { "$ref": "#/$defs/load" },
+    { "$ref": "#/$defs/show" },
+    { "$ref": "#/$defs/release" },
+    { "$ref": "#/$defs/chart" },
+    { "$ref": "#/$defs/compare" }
+  ]
+}
