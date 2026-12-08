@@ -264,7 +264,12 @@ def test_make_csv_bytes_match_golden(tmp_path):
 
 
 def test_supersedes_edge_serialization_matches_golden(tmp_path):
-    """仓储 export 序列化层：SUPERSEDES（含 change_description 属性列）。"""
+    """仓储 export 序列化层：SUPERSEDES（含 change_description 属性列）。
+
+    A5 内核校验前置：Wave 1（PT/Col）+ 端点 Metric 节点随批提供；本 golden
+    只锁 SUPERSEDES.csv 字节（前置节点仅为通过校验，不进锁定范围，golden
+    文件集不动）。
+    """
     from govio.metadata.repository import MetadataRepository
 
     start, end = ":START_ID(Metric)", ":END_ID(Metric)"
@@ -278,7 +283,28 @@ def test_supersedes_edge_serialization_matches_golden(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     repo = MetadataRepository(tmp_path / "meta.sqlite3")
-    repo.apply(repo.diff({"SUPERSEDES": df}))
+    repo.apply(
+        repo.diff(
+            {
+                "PhysicalTable": pd.DataFrame(
+                    [{"node_id": "PT1", "full_table_name": "dm.orders", "name": "O"}]
+                ),
+                "Col": pd.DataFrame(
+                    [{"node_id": "CO1", "column": "dm.orders.id", "name": "ID"}]
+                ),
+                "Metric": pd.DataFrame(
+                    [
+                        {"node_id": "MEAAAAAAAA", "code": "m_a", "name": "A"},
+                        {"node_id": "MEBBBBBBBB", "code": "m_b", "name": "B"},
+                        {"node_id": "MECCCCCCCC", "code": "m_c", "name": "C"},
+                    ]
+                ),
+                "SUPERSEDES": df,
+            }
+        )
+    )
     repo.export_csv(out)
 
-    _assert_matches_golden(out, "supersedes")
+    actual = _normalize((out / "SUPERSEDES.csv").read_bytes())
+    wanted = _normalize((GOLDEN_DIR / "supersedes" / "SUPERSEDES.csv").read_bytes())
+    assert actual == wanted, "supersedes/SUPERSEDES.csv 与 golden 不一致（字节漂移）"

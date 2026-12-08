@@ -12,11 +12,14 @@
 import json
 
 import pandas as pd
+import pytest
 
 from govio.metadata.repository import (
     ChangeSet,
+    DanglingReferenceError,
     EntityChanges,
     MetadataRepository,
+    WaveViolationError,
     classify_rows,
     row_categories,
 )
@@ -35,8 +38,8 @@ def _col_frame(*rows: dict) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
-def test_classify_rows_keeps_three_key_report_caliber():
-    """classify_rows 收编后口径不动：三键计数。"""
+def test_classify_rows_keeps_input_row_categories():
+    """classify_rows 输入行口径不动：三键计数（deleted 属快照 diff，不在输入行分类）。"""
     existing = _pt_frame(
         {"full_table_name": "ds.s.a", "name": "A"},
         {"full_table_name": "ds.s.b", "name": "B"},
@@ -151,21 +154,27 @@ def test_second_round_changes_all_skipped_and_take_clears(tmp_path):
 
     repo.apply(repo.diff({"PhysicalTable": frame()}))
     first = repo.take_changes()
-    assert first["totals"] == {"added": 2, "updated": 0, "skipped": 0}
+    assert first["totals"] == {"added": 2, "updated": 0, "skipped": 0, "deleted": 0}
 
     repo.apply(repo.diff({"PhysicalTable": frame()}))
     second = repo.take_changes()
-    assert second["totals"] == {"added": 0, "updated": 0, "skipped": 2}
+    assert second["totals"] == {"added": 0, "updated": 0, "skipped": 2, "deleted": 0}
     assert second["nodes"]["PhysicalTable"] == {
         "added": 0,
         "updated": 0,
         "skipped": 2,
+        "deleted": 0,
     }
-    assert repo.take_changes()["totals"] == {"added": 0, "updated": 0, "skipped": 0}
+    assert repo.take_changes()["totals"] == {
+        "added": 0,
+        "updated": 0,
+        "skipped": 0,
+        "deleted": 0,
+    }
 
 
-def test_report_changes_excludes_deleted_bucket(tmp_path):
-    """report_changes 三键口径；deleted 只存在于 ChangeSet 分类。"""
+def test_report_changes_includes_deleted_count(tmp_path):
+    """report_changes 四键口径（A5 授权的形状扩展：changes 增 deleted 计数）。"""
     changes = ChangeSet(
         nodes={
             "PhysicalTable": EntityChanges(
@@ -177,14 +186,42 @@ def test_report_changes_excludes_deleted_bucket(tmp_path):
         edges={},
     )
     report = changes.report_changes()
-    assert report["totals"] == {"added": 1, "updated": 0, "skipped": 0}
-    assert set(report["nodes"]["PhysicalTable"]) == {"added", "updated", "skipped"}
+    assert report["totals"] == {"added": 1, "updated": 0, "skipped": 0, "deleted": 0}
+    assert set(report["nodes"]["PhysicalTable"]) == {
+        "added",
+        "updated",
+        "skipped",
+        "deleted",
+    }
     assert changes.nodes["PhysicalTable"].deleted.empty
+
+
+def _seed_wave1_and_metrics(repo):
+    """Wave 4 前置（PT/Col）+ Metric 端点节点（内核校验用例共用夹具）。"""
+    repo.apply(
+        repo.diff(
+            {
+                "PhysicalTable": _pt_frame(
+                    {"node_id": "PT1", "full_table_name": "ds.s.a", "name": "A"}
+                ),
+                "Col": _col_frame(
+                    {"node_id": "CO1", "column": "ds.s.a.x", "name": "X"}
+                ),
+                "Metric": pd.DataFrame(
+                    [
+                        {"node_id": "ME1", "code": "m1", "name": "M1"},
+                        {"node_id": "ME2", "code": "m2", "name": "M2"},
+                    ]
+                ),
+            }
+        )
+    )
 
 
 def test_edge_export_filters_all_empty_meta_columns(tmp_path):
     """边导出列序：去重键置首 + 非空元数据列（全空剔除，merge 同口径）。"""
     repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    _seed_wave1_and_metrics(repo)
     df = pd.DataFrame(
         {
             ":START_ID(Metric)": ["ME1"],
@@ -233,7 +270,12 @@ def test_adopt_csv_dir_rebuilds_state_without_changes(tmp_path):
     repo = MetadataRepository(tmp_path / "meta.sqlite3")
     repo.adopt_csv_dir(out)
 
-    assert repo.take_changes()["totals"] == {"added": 0, "updated": 0, "skipped": 0}
+    assert repo.take_changes()["totals"] == {
+        "added": 0,
+        "updated": 0,
+        "skipped": 0,
+        "deleted": 0,
+    }
     snap = repo.snapshot()
     assert snap["PhysicalTable.csv"].df[":ID(PhysicalTable)"].tolist() == ["PT1"]
 
@@ -297,8 +339,14 @@ def test_pending_changes_accumulate_per_entity(tmp_path):
         "added": 1,
         "updated": 1,
         "skipped": 0,
+        "deleted": 0,
     }
-    assert changes["totals"] == {"added": 1, "updated": 1, "skipped": 0}
+    assert changes["totals"] == {
+        "added": 1,
+        "updated": 1,
+        "skipped": 0,
+        "deleted": 0,
+    }
 
 
 def test_report_changes_json_roundtrip_matches_report_shape(tmp_path):
@@ -317,4 +365,407 @@ def test_report_changes_json_roundtrip_matches_report_shape(tmp_path):
         "added": 0,
         "updated": 0,
         "skipped": 0,
+        "deleted": 0,
     }
+
+
+# ---------------------------------------------------------------------------
+# 摄取波次校验（A5：Wave DAG 内核强制，apply 整批校验先行）
+# ---------------------------------------------------------------------------
+
+
+def test_wave_violation_metric_before_meta_reports_missing_wave(tmp_path):
+    """先 metric 后 meta：可读错误报缺哪个前置 Wave 的什么实体，不落库。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    metric = pd.DataFrame([{"node_id": "ME1", "code": "m1", "name": "M"}])
+
+    with pytest.raises(WaveViolationError) as exc:
+        repo.apply(repo.diff({"Metric": metric}))
+
+    msg = str(exc.value)
+    assert "Metric（Wave 4）" in msg
+    assert "Wave 1 的 PhysicalTable、Col" in msg
+    assert "meta meta" in msg
+    assert repo.node_frame("Metric") is None
+    assert repo.take_changes()["totals"]["added"] == 0
+
+
+def test_wave_violation_complies_with_before_col(tmp_path):
+    """COMPLIES_WITH 先于 Col：报缺 Wave 1 的 Col。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    edge = pd.DataFrame([{":START_ID(Col)": "CO1", ":END_ID(Standard)": "ST1"}])
+
+    with pytest.raises(WaveViolationError) as exc:
+        repo.apply(repo.diff({"COMPLIES_WITH": edge}))
+
+    msg = str(exc.value)
+    assert "COMPLIES_WITH（Wave 3）" in msg
+    assert "Wave 1 的 Col" in msg
+
+
+def test_wave_prerequisites_satisfied_within_same_batch(tmp_path):
+    """前置实体与依赖实体同批到达即合法（原子批共现）。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "PhysicalTable": _pt_frame(
+                    {"node_id": "PT1", "full_table_name": "ds.s.a", "name": "A"}
+                ),
+                "Col": _col_frame(
+                    {"node_id": "CO1", "column": "ds.s.a.x", "name": "X"}
+                ),
+                "RELATES_TO": pd.DataFrame(
+                    [
+                        {
+                            ":START_ID(PhysicalTable)": "PT1",
+                            ":END_ID(PhysicalTable)": "PT1",
+                            "relationship_type": "self",
+                        }
+                    ]
+                ),
+            }
+        )
+    )
+    assert len(repo.snapshot()["RELATES_TO.csv"].df) == 1
+
+
+def test_dangling_reference_rejected_with_readable_error(tmp_path):
+    """引用完整性升为内核校验：端点引用不存在的节点报可读错误。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    _seed_wave1_and_metrics(repo)
+    edge = pd.DataFrame(
+        [
+            {
+                ":START_ID(Metric)": "ME1",
+                ":END_ID(Metric)": "ME404",
+                "change_description": "x",
+            }
+        ]
+    )
+
+    with pytest.raises(DanglingReferenceError) as exc:
+        repo.apply(repo.diff({"SUPERSEDES": edge}))
+
+    msg = str(exc.value)
+    assert "SUPERSEDES" in msg
+    assert "ME404" in msg
+    assert "Metric 节点" in msg
+
+
+def test_wave1_batch_partial_failure_leaves_no_half_state(tmp_path):
+    """同批 Wave 1 部分失败不落半态（原子性：校验先行 + 写路径回滚）。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    batch = {
+        "PhysicalTable": _pt_frame(
+            {"node_id": "PT1", "full_table_name": "ds.s.a", "name": "A"}
+        ),
+        "Col": _col_frame({"node_id": "CO1", "column": "ds.s.a.x", "name": "X"}),
+        "Datasource": _pt_frame({"node_id": "DS1", "datasource_name": "ds"}),
+        "HAS_COLUMN": pd.DataFrame(
+            [
+                {":START_ID(PhysicalTable)": "PT1", ":END_ID(Col)": "CO1"},
+                {":START_ID(PhysicalTable)": "PT1", ":END_ID(Col)": "CO404"},
+            ]
+        ),
+        "OWNS": pd.DataFrame(
+            columns=[":START_ID(Datasource)", ":END_ID(PhysicalTable)"]
+        ),
+    }
+
+    with pytest.raises(DanglingReferenceError):
+        repo.apply(repo.diff(batch))
+
+    assert repo.snapshot() == {}
+    assert repo.take_changes()["totals"] == {
+        "added": 0,
+        "updated": 0,
+        "skipped": 0,
+        "deleted": 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 删除语义（A5：源侧事实快照 diff vs 治理决策永不自动删）
+# ---------------------------------------------------------------------------
+
+
+def test_source_fact_snapshot_diff_counts_deleted(tmp_path):
+    """源侧事实消失 → deleted 分类 + 状态移除 + 口径计数。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "PhysicalTable": _pt_frame(
+                    {"node_id": "PTA", "full_table_name": "ds.s.a", "name": "A"},
+                    {"node_id": "PTB", "full_table_name": "ds.s.b", "name": "B"},
+                )
+            }
+        )
+    )
+    repo.take_changes()
+
+    cs = repo.diff(
+        {
+            "PhysicalTable": _pt_frame(
+                {"node_id": "PTA", "full_table_name": "ds.s.a", "name": "A"}
+            )
+        }
+    )
+    assert cs.nodes["PhysicalTable"].counts() == {
+        "added": 0,
+        "updated": 0,
+        "skipped": 1,
+        "deleted": 1,
+    }
+    assert cs.nodes["PhysicalTable"].deleted["full_table_name"].tolist() == ["ds.s.b"]
+
+    repo.apply(cs)
+    snap = repo.snapshot()["PhysicalTable.csv"].df
+    assert snap["full_table_name"].tolist() == ["ds.s.a"]
+    assert repo.take_changes()["totals"]["deleted"] == 1
+
+
+def test_cross_datasource_snapshot_keeps_other_namespace(tmp_path):
+    """跨数据源快照互不干扰：未覆盖命名空间的行不判 deleted（多源多次 meta meta）。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "PhysicalTable": _pt_frame(
+                    {"node_id": "PT1", "full_table_name": "ds1.s.a", "name": "A"},
+                    {"node_id": "PT2", "full_table_name": "ds2.s.b", "name": "B"},
+                )
+            }
+        )
+    )
+
+    cs = repo.diff(
+        {
+            "PhysicalTable": _pt_frame(
+                {"node_id": "PT1", "full_table_name": "ds1.s.a", "name": "A"}
+            )
+        }
+    )
+    assert cs.nodes["PhysicalTable"].counts()["deleted"] == 0
+    repo.apply(cs)
+    assert len(repo.snapshot()["PhysicalTable.csv"].df) == 2
+
+
+def test_wave1_structural_edges_retire_with_source_facts(tmp_path):
+    """Wave 1 结构边（HAS_COLUMN/OWNS）随源侧事实同批退休，不留孤儿边。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+
+    def batch(tables, cols):
+        return {
+            "PhysicalTable": _pt_frame(*tables),
+            "Col": _col_frame(*cols),
+            "Datasource": _pt_frame({"node_id": "DS1", "datasource_name": "ds"}),
+            "HAS_COLUMN": pd.DataFrame(
+                [
+                    {
+                        ":START_ID(PhysicalTable)": t["node_id"],
+                        ":END_ID(Col)": c["node_id"],
+                    }
+                    for t, c in zip(tables, cols, strict=True)
+                ]
+            ),
+            "OWNS": pd.DataFrame(
+                [
+                    {
+                        ":START_ID(Datasource)": "DS1",
+                        ":END_ID(PhysicalTable)": t["node_id"],
+                    }
+                    for t in tables
+                ]
+            ),
+        }
+
+    repo.apply(
+        repo.diff(
+            batch(
+                [
+                    {"node_id": "PTA", "full_table_name": "ds.s.a", "name": "A"},
+                    {"node_id": "PTB", "full_table_name": "ds.s.b", "name": "B"},
+                ],
+                [
+                    {"node_id": "COA", "column": "ds.s.a.x", "name": "X"},
+                    {"node_id": "COB", "column": "ds.s.b.y", "name": "Y"},
+                ],
+            )
+        )
+    )
+    repo.take_changes()
+
+    cs = repo.diff(
+        batch(
+            [{"node_id": "PTA", "full_table_name": "ds.s.a", "name": "A"}],
+            [{"node_id": "COA", "column": "ds.s.a.x", "name": "X"}],
+        )
+    )
+    assert cs.edges["HAS_COLUMN"].counts()["deleted"] == 1
+    assert cs.edges["OWNS"].counts()["deleted"] == 1
+    repo.apply(cs)
+    assert len(repo.snapshot()["HAS_COLUMN.csv"].df) == 1
+    assert len(repo.snapshot()["OWNS.csv"].df) == 1
+
+
+def test_governance_decisions_never_auto_deleted(tmp_path):
+    """治理决策消失 → 不计 deleted 不自动删（贯标/关系/指标）。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    _seed_wave1_and_metrics(repo)
+    repo.apply(
+        repo.diff(
+            {
+                "RELATES_TO": pd.DataFrame(
+                    [
+                        {
+                            ":START_ID(PhysicalTable)": "PT1",
+                            ":END_ID(PhysicalTable)": "PT1",
+                            "relationship_type": "one",
+                        },
+                        {
+                            ":START_ID(PhysicalTable)": "PT1",
+                            ":END_ID(PhysicalTable)": "PT1",
+                            "relationship_type": "two",
+                        },
+                    ]
+                )
+            }
+        )
+    )
+    repo.take_changes()
+
+    cs = repo.diff(
+        {
+            "RELATES_TO": pd.DataFrame(
+                [
+                    {
+                        ":START_ID(PhysicalTable)": "PT1",
+                        ":END_ID(PhysicalTable)": "PT1",
+                        "relationship_type": "one",
+                    }
+                ]
+            ),
+            "Metric": pd.DataFrame([{"node_id": "ME1", "code": "m1", "name": "M1"}]),
+        }
+    )
+    assert cs.edges["RELATES_TO"].counts()["deleted"] == 0
+    assert cs.nodes["Metric"].counts()["deleted"] == 0
+
+    repo.apply(cs)
+    assert len(repo.snapshot()["RELATES_TO.csv"].df) == 2
+    assert len(repo.snapshot()["Metric.csv"].df) == 2
+    assert repo.take_changes()["totals"]["deleted"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 分类 diff 键语义补强（A5：消费 graphmodel diff_key / dynamic_attrs）
+# ---------------------------------------------------------------------------
+
+
+def test_relates_to_diff_key_includes_relationship_type(tmp_path):
+    """RELATES_TO 按 (source, target, relationship_type)：同端点不同类型不算更新。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    _seed_wave1_and_metrics(repo)
+    edges = pd.DataFrame(
+        [
+            {
+                ":START_ID(PhysicalTable)": "PT1",
+                ":END_ID(PhysicalTable)": "PT1",
+                "relationship_type": "one",
+                "description": "D1",
+            },
+            {
+                ":START_ID(PhysicalTable)": "PT1",
+                ":END_ID(PhysicalTable)": "PT1",
+                "relationship_type": "two",
+                "description": "D2",
+            },
+        ]
+    )
+    assert repo.diff({"RELATES_TO": edges}).edges["RELATES_TO"].counts()["added"] == 2
+    repo.apply(repo.diff({"RELATES_TO": edges}))
+
+    changed = edges.copy()
+    changed.loc[0, "description"] = "D1b"
+    cs = repo.diff({"RELATES_TO": changed})
+    assert cs.edges["RELATES_TO"].counts() == {
+        "added": 0,
+        "updated": 1,
+        "skipped": 1,
+        "deleted": 0,
+    }
+
+
+def test_complies_with_diff_key_is_column_and_standard(tmp_path):
+    """COMPLIES_WITH 按 (column, standard_id) 分类。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "Col": _col_frame(
+                    {"node_id": "CO1", "column": "ds.s.a.x", "name": "X"}
+                ),
+                "Standard": _pt_frame(
+                    {"node_id": "ST1", "standard_id": "s1", "name": "S1"}
+                ),
+                "COMPLIES_WITH": pd.DataFrame(
+                    [{":START_ID(Col)": "CO1", ":END_ID(Standard)": "ST1"}]
+                ),
+            }
+        )
+    )
+    repo.take_changes()
+
+    cs = repo.diff(
+        {
+            "COMPLIES_WITH": pd.DataFrame(
+                [{":START_ID(Col)": "CO1", ":END_ID(Standard)": "ST1"}]
+            )
+        }
+    )
+    assert cs.edges["COMPLIES_WITH"].counts() == {
+        "added": 0,
+        "updated": 0,
+        "skipped": 1,
+        "deleted": 0,
+    }
+
+
+def test_standard_diff_tolerates_pivot_column_drift():
+    """Standard 属性 diff 容忍 pivot 动态列漂移：列集增减不算更新，列值变化才算。"""
+    existing = pd.DataFrame([{"standard_id": "s1", "name": "N", "ref_code": "R1"}])
+    drifted = pd.DataFrame([{"standard_id": "s1", "name": "N", "unit_code": "U1"}])
+    changed = pd.DataFrame([{"standard_id": "s1", "name": "N2", "ref_code": "R1"}])
+
+    assert row_categories(
+        drifted, existing, ["standard_id"], tolerate_attr_drift=True
+    ) == ["skipped"]
+    assert row_categories(
+        changed, existing, ["standard_id"], tolerate_attr_drift=True
+    ) == ["updated"]
+    # 默认口径（非动态列实体）不动：列集变化即属性比对不等 → updated
+    assert row_categories(drifted, existing, ["standard_id"]) == ["updated"]
+
+
+def test_standard_snapshot_deleted_is_entity_wide(tmp_path):
+    """Standard 全量快照（standard_id 属性 diff）：已有 standard_id 不在输入 → deleted。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "Standard": _pt_frame(
+                    {"node_id": "ST1", "standard_id": "s1", "name": "N1"},
+                    {"node_id": "ST2", "standard_id": "s2", "name": "N2"},
+                )
+            }
+        )
+    )
+
+    cs = repo.diff(
+        {"Standard": _pt_frame({"node_id": "ST1", "standard_id": "s1", "name": "N1"})}
+    )
+    assert cs.nodes["Standard"].counts()["deleted"] == 1
+    repo.apply(cs)
+    assert repo.snapshot()["Standard.csv"].df["standard_id"].tolist() == ["s1"]
