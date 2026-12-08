@@ -10,8 +10,9 @@ from pathlib import Path
 import pandas as pd
 
 from govio.graphmodel import node_id_header
-from govio.metadata.import_report import classify_rows, record_merge_delta
+from govio.metadata.import_report import record_merge_delta
 from govio.metadata.node_id import assign_node_ids, write_node_csv
+from govio.metadata.repository import classify_rows
 
 
 def merge_node_csv(

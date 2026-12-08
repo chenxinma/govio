@@ -6,7 +6,8 @@
 
 增量统计口径与图后端无关：各导入子命令 merge CSV 时按业务键把本次输入与已有
 CSV 对比分类（新增 = 键不存在；更新 = 键存在但值变化；跳过 = 键存在且值相同），
-累计写入 `import-delta.json`；graph 同步成功后 fold 进报告并清零。
+分类逻辑在 `metadata.repository`（ChangeSet 收编），计数累计写入 `import-delta.json`；
+graph 同步成功后 fold 进报告并清零。
 """
 
 import json
@@ -14,8 +15,6 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-
-import pandas as pd
 
 from ..graphmodel import (
     edge_csv_files,
@@ -66,56 +65,8 @@ def _read_edge_csv(csv_dir: Path, filename: str):
 
 
 # ---------------------------------------------------------------------------
-# 增量统计（merge 时分类，graph 同步后 fold）
+# 增量统计（分类逻辑收编 metadata.repository，merge 时累计、graph 同步后 fold）
 # ---------------------------------------------------------------------------
-
-
-def classify_rows(
-    new_df: pd.DataFrame,
-    existing_df: pd.DataFrame | None,
-    key_cols: list[str],
-) -> dict[str, int]:
-    """按 key_cols 把本次输入的行与已有数据对比分类。
-
-    分类只依据本次输入的行：键不在已有数据中为新增；键存在且全部属性值
-    相同为跳过；键存在但任一属性值不同为更新。属性值按字符串比较
-    （NaN 视为空串）。
-
-    Args:
-        new_df: 本次输入（含 key 列）
-        existing_df: 已有数据（None 或空表示全新导入）
-        key_cols: 业务键列（须全部存在于 new_df，否则整批按新增计）
-
-    Returns:
-        {"added": n, "updated": n, "skipped": n}
-    """
-    counts = dict.fromkeys(CHANGE_KEYS, 0)
-    if new_df is None or new_df.empty:
-        return counts
-    keys = [c for c in key_cols if c in new_df.columns]
-    if not keys or existing_df is None or existing_df.empty:
-        counts["added"] = len(new_df)
-        return counts
-
-    cols = list(dict.fromkeys([*keys, *new_df.columns, *existing_df.columns]))
-    # 先转 object 再填空串：float64 列直接 fillna("") 会触发 pandas 弃用告警
-    new = new_df.reindex(columns=cols).astype("object").fillna("").astype(str)
-    existing = existing_df.reindex(columns=cols).astype("object").fillna("").astype(str)
-    key_idx = [cols.index(c) for c in keys]
-    attr_idx = [i for i in range(len(cols)) if i not in key_idx]
-
-    seen: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for row in existing.itertuples(index=False, name=None):
-        seen[tuple(row[i] for i in key_idx)] = tuple(row[i] for i in attr_idx)
-    for row in new.itertuples(index=False, name=None):
-        key = tuple(row[i] for i in key_idx)
-        if key not in seen:
-            counts["added"] += 1
-        elif seen[key] == tuple(row[i] for i in attr_idx):
-            counts["skipped"] += 1
-        else:
-            counts["updated"] += 1
-    return counts
 
 
 def record_merge_delta(

@@ -1,7 +1,8 @@
 """import_report 单元测试。
 
 覆盖：
-1. classify_rows 的新增/更新/跳过分类（含 NaN 归一）
+1. classify_rows 的新增/更新/跳过分类（含 NaN 归一；分类逻辑已收编
+   metadata.repository，此处锁口径不变）
 2. import-delta.json 的累计与取走清零
 3. 导入计数、三项校验（重复 node_id / 必填缺失 / 孤儿边）
 4. 报告组装与落盘（单次写入，内容契约）
@@ -15,13 +16,13 @@ from govio.metadata.import_report import (
     DELTA_FILE,
     REPORT_FILE,
     build_import_report,
-    classify_rows,
     collect_import_counts,
     record_merge_delta,
     run_validation_checks,
     take_merge_delta,
     write_import_report,
 )
+from govio.metadata.repository import classify_rows
 
 # ---------------------------------------------------------------------------
 # classify_rows
