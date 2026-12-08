@@ -69,6 +69,15 @@ round8 brief §A6：表达式归一单点、约束单点（report_ym 强制过�
    （unknown → 无差异）；`test_caliber_*` 现有用例零改动全绿（现有用例 SQL 均无 report_ym 过滤）。
    若 review 裁定违反全局约束③（CLI 输出逐字节不变），回落方案 A：删掉 `_compare_time_scope` 中
    `_has_mandatory_time_filter` 分支即恢复原输出，声明抽取（子项 2 主体）不受影响。
+   **整合者裁定（合并时落地）**：**回落方案 A 已执行**。理由：① 全局约束③为简报硬底线，A6 不在
+   D1 breaking 清单（仅 A2/A7 攫 0.9.0），该接线属未声明的行为变更；② 语义上把「存疑 unknown」
+   变「无差异」削弱 caliber 不误报哲学（`report_ym = 202401` 月度过滤不等于 N 天时间窗，无法
+   验证时诚实信号是 unknown）；③ brief 前提「caliber 的 time_scope 推断可去重」实测不成立
+   （caliber 原无 report_ym 语义），共享声明单点化在 `sql_builder._check_report_ym_required`
+   与 `MetricInfo.time_column` 两处已成立。已删除 `_TIME_RANGE_OPS`/`_has_mandatory_time_filter`
+   与 caliber 的 `MUST_FILTER_TIME_COLUMNS` import，caliber 输出恢复逐字节原状。
+   「caliber time_scope 与 report_ym 声明语义对齐」作为行为修复候选记入待整合者同步，由 owner
+   决定是否未来作为 breaking 项发版。
 3. **MetricInfo/QueryRequest 为死代码**（仓库内无调用方）；按 brief 保留并修 MetricInfo.type
    （现构造即归一：`type="原子"` → `.type == "atomic"`），QueryRequest 未动。
 
