@@ -1,7 +1,9 @@
 """数据标准推荐入口（老路径 CLI）
 
 按 Datasource.filter.schemas 圈定分析范围，用 StandardRecommender 对未贯标列
-做 k-NN 推荐，产出 COMPLIES_WITH.csv（Col -> Standard 贯标边）。调用方：
+做 k-NN 推荐，产出**推荐初稿** recommendations_<schema>.csv（Col -> Standard
+贯标建议）。初稿不是定稿边：不再直写 COMPLIES_WITH.csv，人审后手工整理定稿
+（指引见 `govio.cli.std_recommend` 的提示语），经 `meta graph` 导入。调用方：
 `govio-cli meta recommend` 与 `govio.cli.std_recommend.std_recommend`。
 导出编排见 `export.py`。
 """
@@ -11,8 +13,33 @@ from pathlib import Path
 import pandas as pd
 
 from .database import TDSLoader
+from .node_id import make_id
 from .recommender import create_recommender
 from .standard import StandardLoader
+
+
+def _recommendation_draft(confirm: pd.DataFrame) -> pd.DataFrame:
+    """给确认推荐行置首加定稿同构的节点 ID 两列
+
+    :START_ID(Col) / :END_ID(Standard) 与 COMPLIES_WITH.csv 表头逐字同构，由
+    `node_id.make_id` 按 `meta meta` 赋 ID 的同口径业务键（column /
+    recommended_standard_id）确定性生成，与 Col.csv / Standard.csv 的 :ID(...) 必然
+    一致；人工定稿只需保留这两列即得 COMPLIES_WITH.csv。
+
+    Args:
+        confirm: recommendation_score > 0 且业务键非空的推荐行（batch_recommend 输出形状）
+
+    Returns:
+        pd.DataFrame: 前两列为 :START_ID(Col) / :END_ID(Standard) 的初稿表
+    """
+    draft = confirm.copy()
+    draft.insert(0, ":START_ID(Col)", [make_id("Col", key) for key in draft["column"]])
+    draft.insert(
+        1,
+        ":END_ID(Standard)",
+        [make_id("Standard", key) for key in draft["recommended_standard_id"]],
+    )
+    return draft
 
 
 def data_standard_recommend(
@@ -21,9 +48,11 @@ def data_standard_recommend(
     workspace_uuid: str,
     schemas: list[str],
     datasource_name: str,
-    csv_dir: Path | None = None,
 ):
-    """数据标准推荐：按 schema 圈定分析范围，产出 COMPLIES_WITH.csv
+    """数据标准推荐：按 schema 圈定分析范围，产出推荐初稿 recommendations_<schema>.csv
+
+    初稿仅供人工审阅，不直写定稿边 COMPLIES_WITH.csv（breaking，随 0.9.0）；
+    定稿流程见 `docs/tasks/A7-recommend-draft-fix/design.md` §3。
 
     Args:
         output: 推荐结果输出目录
@@ -31,9 +60,7 @@ def data_standard_recommend(
         workspace_uuid: 工作区 UUID
         schemas: 分析范围（来自 Datasource.filter.schemas）
         datasource_name: 数据源名（全限定标识前缀）
-        csv_dir: 已导入的 CSV 目录（读取 Col.csv / Standard.csv），缺省取 output
     """
-    csv_dir = csv_dir or output
     ds_map = dict.fromkeys(schemas, datasource_name)
 
     std_loader = StandardLoader(db, workspace_uuid, ds_map)
@@ -55,8 +82,6 @@ def data_standard_recommend(
         top_n=3,  # 返回Top 3推荐
     )
 
-    df = pd.DataFrame()
-
     for schema in schemas:
         db_loader = TDSLoader(db, workspace_uuid, [schema], ds_map)
         all_columns = db_loader.Col  # 所有列
@@ -64,29 +89,20 @@ def data_standard_recommend(
 
         # 批量推荐
         recommendations = recommender.batch_recommend(all_columns)
-        _recommendations_confirm = recommendations[
-            recommendations["recommendation_score"] > 0
-        ]
+        confirm = recommendations[recommendations["recommendation_score"] > 0].copy()
 
-        df = pd.concat([df, _recommendations_confirm])
+        # 业务键缺失的行无法生成节点 ID，不入初稿（不静默、不中断）
+        key_ok = confirm["column"].fillna("").astype(str).str.strip().ne("") & confirm[
+            "recommended_standard_id"
+        ].fillna("").astype(str).str.strip().ne("")
+        if not key_ok.all():
+            print(
+                f"⚠ 跳过 {int((~key_ok).sum())} 条业务键缺失的推荐行"
+                "（column / recommended_standard_id 为空）"
+            )
+            confirm = confirm[key_ok]
 
-        # 保存结果
-        # _recommendations_confirm.to_csv(output / f'_recommendations_{schema}.csv', index=False)
-
-    if (csv_dir / "Col.csv").exists() and (csv_dir / "Standard.csv").exists():
-        df = df[["column", "recommended_standard_id"]]
-        df_col = pd.read_csv(csv_dir / "Col.csv")[[":ID(Col)", "column"]]
-        df_std = pd.read_csv(csv_dir / "Standard.csv")[[":ID(Standard)", "standard_id"]]
-
-        df_colStdId = pd.merge(df, df_col, on="column", how="inner")
-        df_complies_with = pd.merge(
-            df_colStdId,
-            df_std,
-            left_on="recommended_standard_id",
-            right_on="standard_id",
-            how="inner",
+        # 落初稿（人审后手工整理为 COMPLIES_WITH.csv 定稿）
+        _recommendation_draft(confirm).to_csv(
+            output / f"recommendations_{schema}.csv", index=False, encoding="utf-8"
         )
-        # COMPLIES_WITH
-        df_complies_with[[":ID(Col)", ":ID(Standard)"]].rename(
-            columns={":ID(Col)": ":START_ID(Col)", ":ID(Standard)": ":END_ID(Standard)"}
-        ).to_csv(output / "COMPLIES_WITH.csv", index=False)

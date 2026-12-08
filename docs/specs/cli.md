@@ -226,7 +226,7 @@ Exception: `import-schema` reads `config.datasources` to resolve the DuckDB file
 | `meta rel` | Import table relationships (RELATES_TO edges) |
 | `meta metric` | Import metric/dimension definitions (Metric, Dimension + 5 edge types) |
 | `meta graph` | Graph database management (update/rebuild/clear + assets) |
-| `meta recommend` | Data standard recommendation (schema scope from `--datasource`) |
+| `meta recommend` | Data standard recommendation (schema scope from `--datasource`); produces draft `recommendations_<schema>.csv` for human review, not final edges |
 | `meta schema` | Print input JSON Schema (metric / relationship / datasource) |
 | `meta import-schema` | Import metadata from a configured DuckDB datasource to graph (shortcut for meta + graph) |
 
@@ -338,6 +338,8 @@ govio-cli meta schema datasource
 ### `recommend` Subcommand
 
 `meta recommend` 用 `--datasource NAME` 替代原 `--app-map`：schema 分析范围从该 `Datasource` 的 `filter.schemas` 解析，解析顺序为 `--datasources-file` → `--csv-dir/Datasource.csv`。
+
+**行为变更（breaking，随 0.9.0）**：`meta recommend` 不再直写定稿边 `COMPLIES_WITH.csv`，改为每 schema 产出**推荐初稿** `recommendations_<schema>.csv`（前两列 `:START_ID(Col)` / `:END_ID(Standard)` 与 COMPLIES_WITH 同构 + 审阅辅助列，格式见 `metadata.md` recommend_entry 节）。成功后 stdout 打印初稿位置与定稿指引；定稿链路 = 人工审阅初稿 → 保留确认行前两列另存 `COMPLIES_WITH.csv` 落 `meta graph` 的 `--output` → 既有导入链路（零新命令，`meta review`/candidates 在 backlog）。`--apply-directly` 逃生阀从未引入（拍板不保留）。CLI 旗标与退出码契约不变。
 
 ### Graph Management
 
@@ -482,7 +484,9 @@ Output（stdout 单行 JSON，ensure_ascii 转义）：
 std_recommend(output_dir, kundb, workspace_uuid, datasource_name, schemas, csv_dir) -> None
 ```
 
-All parameters are explicit function arguments. `schemas` 由 `meta recommend` 从 `Datasource.filter.schemas` 解析后传入，调用 `data_standard_recommend()`。Called by `meta recommend` CLI subcommand.
+All parameters are explicit function arguments. `schemas` 由 `meta recommend` 从 `Datasource.filter.schemas` 解析后传入，调用 `data_standard_recommend()`（`csv_dir` 仅用于目录校验/参数回显，不再下传）。Called by `meta recommend` CLI subcommand.
+
+成功分支打印初稿位置（逐 schema 的 `recommendations_<schema>.csv`）与定稿指引（人审 → `COMPLIES_WITH.csv` → `meta graph`）；不再打印「✓ 关系文件已生成」（即使目录有陈旧 `COMPLIES_WITH.csv` 也不误报）。失败分支（`❌ 推荐失败: ...` → stderr + exit 1）不变。
 
 ---
 
