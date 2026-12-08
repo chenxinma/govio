@@ -11,7 +11,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 
 | Module | Spec | Description |
 |---|---|---|
-| `govio.graph` | [graph.md](graph.md) | Graph backends (NetworkX, FalkorDB, Ladybug), CSV loaders (bulk import + NetworkX CSV→GML), Ladybug 代际指针（copy-on-write + CURRENT 切换） |
+| `govio.graph` | [graph.md](graph.md) | Graph backends (FalkorDB, Ladybug), CSV loaders (bulk import), Ladybug 代际指针（copy-on-write + CURRENT 切换） |
 | `govio.metadata` | [metadata.md](metadata.md) | Metadata loading (TDS/DuckDB/MySQL/PostgreSQL/Trino loaders), recommendation, metric definition caliber conflict check, node ID generation, import validation report |
 | `govio.core` | [core.md](core.md) | Graph factory, asset generation, SQL builder |
 | `govio.cli` | [cli.md](cli.md) | CLI entry points and subcommands |
@@ -43,7 +43,7 @@ Govio ships with AI assistant skills under `skills/`:
 |---|---|
 | pandas | Core data manipulation |
 | sqlalchemy | Database abstraction (TDS, MySQL) |
-| networkx | Local graph backend |
+| networkx | 关系图可视化（observe visualizer；非图库后端） |
 | falkordb | FalkorDB graph client |
 | falkordb-bulk-loader | Bulk CSV import to FalkorDB |
 | ladybug | Embedded local graph database (.lbdb files) |

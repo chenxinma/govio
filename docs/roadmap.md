@@ -160,7 +160,7 @@
 **实施任务**（[task-plan.json](task-plan.json) round8，A1–A8）：
 
 - [ ] **A1 架构安全网**（快赢，并行先行）：import-linter 依赖规则进 CI + ADR（首批 3 篇）+ skills↔CLI JSON 契约测试
-- [ ] **A2 networkx 后端裁剪**：两后端化，测试迁 Ladybug，breaking 清单与文档同步
+- [x] **A2 networkx 后端裁剪**：两后端化，测试迁 Ladybug，breaking 清单与文档同步（2026-12-09 完成，四门禁全绿；networkx 库依赖保留给 observe visualizer）
 - [ ] **A3 graphmodel.py 单一 schema 源**：CSV 表头/校验规则/data-model.md 生成
 - [ ] **A4 MetadataRepository + ChangeSet**：CSV 影子落地 → 仓储化，merge.py 退役
 - [ ] **A5 摄取波次与分类增量**：Wave 依赖强制、分类 diff 键、deleted 诚实 diff
