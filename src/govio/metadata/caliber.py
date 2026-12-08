@@ -26,6 +26,9 @@ import sqlparse
 import sqlparse.sql as S
 from sqlparse import tokens as T
 
+from govio.exprnorm import CAST_SUFFIX_RE, canonical_expr
+from govio.metric_rules import MUST_FILTER_TIME_COLUMNS
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -278,7 +281,7 @@ _QUOTE_CHARS = ("'", '"', "`")
 class DimPredicate:
     """SQL 侧一个维度限定三元组
 
-    column: `_canonical_expr` 口径的列名；op: 归一算子；
+    column: `canonical_expr` 口径的列名；op: 归一算子；
     values: 字面量取值集合（不可枚举时为空集）；positive: 是否「限定到取值」。
     """
 
@@ -368,7 +371,7 @@ def _literal_values(rhs: str) -> frozenset[str]:
     body = rhs.strip()
     if body.startswith("(") and body.endswith(")"):
         body = body[1:-1]
-    body = _CAST_SUFFIX_RE.sub("", body).strip()
+    body = CAST_SUFFIX_RE.sub("", body).strip()
     if not body or not _LITERAL_ONLY_RE.match(body):
         return frozenset()
     values: set[str] = set()
@@ -390,7 +393,7 @@ def _parse_predicate(seg: str) -> DimPredicate | None:
     op = _OP_CANON.get(op_raw)
     if op is None:
         return None
-    column = _canonical_expr(m.group("lhs"))
+    column = canonical_expr(m.group("lhs"))
     if not column:
         return None
     values = _literal_values(m.group("rhs")) if op in _VALUE_OPS else frozenset()
@@ -459,7 +462,7 @@ def _group_by_columns(stmt: Any) -> set[str]:
         names: set[str] = set()
         excluded: set[str] = set()
         _collect(tok, [], names, excluded)
-        out |= {_canonical_expr(n) for n in names - excluded if n.strip()}
+        out |= {canonical_expr(n) for n in names - excluded if n.strip()}
     return out
 
 
@@ -612,63 +615,6 @@ def _agg_signature(call: AggCall) -> tuple[str, bool]:
     return (call.func, call.distinct)
 
 
-# 展示层包装（不影响口径语义）：ROUND(x, n) / CAST(x AS t) / x::t
-_DISPLAY_WRAP_RE = re.compile(
-    r"^\s*(ROUND|CAST)\s*\((.*)\)\s*(?:::\s*[A-Za-z][A-Za-z0-9_ (),]*)?\s*$",
-    re.IGNORECASE | re.DOTALL,
-)
-_QUALIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\.\s*")
-# 尾随类型强转（PostgreSQL `expr::numeric`），不影响口径语义
-_CAST_SUFFIX_RE = re.compile(r"::\s*[A-Za-z_][A-Za-z0-9_ (),\[\]]*$")
-
-
-def _strip_display_wrapper(expr: str) -> str:
-    """剥掉展示层包装：ROUND(x, 2) / CAST(x AS DECIMAL(18,2)) / x::int → x"""
-    e = expr.strip()
-    while True:
-        m = _DISPLAY_WRAP_RE.match(e)
-        if not m:
-            return e
-        inner = m.group(2)
-        func = (m.group(1) or "").upper()
-        if func == "ROUND":
-            # 去 ROUND 的第二参数（精度），只留待舍入表达式
-            depth, cut = 0, None
-            for i, ch in enumerate(inner):
-                if ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                elif ch == "," and depth == 0:
-                    cut = i
-                    break
-            if cut is not None:
-                inner = inner[:cut]
-        else:  # CAST(x AS type) → x
-            parts = re.split(r"\s+AS\s+", inner, maxsplit=1, flags=re.IGNORECASE)
-            if len(parts) == 2:
-                inner = parts[0]
-        e = inner.strip()
-
-
-def _canonical_expr(expr: str) -> str:
-    """表达式规范化（用于「不同写法实质相同」的判定）：
-    剥展示包装 → 去表/库限定 → 压空白 → 小写。
-
-    `ROUND(SUM(f.amount), 2)` 与 `sum(amount)` 归一后相同；
-    `SUM(f.amount * (1 - f.discount_pct/100))` 归一后不同（口径被修饰）。
-    只做字面层归一（不做代数化简，避免误报）。
-    """
-    e = _strip_display_wrapper(expr)
-    e = _QUALIFIER_RE.sub("", e)
-    e = re.sub(r"\s+", "", e)
-    e = e.lower()
-    # `sum(amount)::numeric` 与 `sum(amount)` 同为展示层强转
-    while _CAST_SUFFIX_RE.search(e):
-        e = _CAST_SUFFIX_RE.sub("", e)
-    return e
-
-
 def _compare_aggregation(
     metric: CaliberMetric, facts: SqlFacts
 ) -> list[tuple[dict[str, Any], bool]]:
@@ -678,7 +624,7 @@ def _compare_aggregation(
     1. 聚合结构不一致（函数名/DISTINCT 不同）；
     2. **聚合参数表达式不一致**（同函数名但参数被修饰，如指标要 `sum(amount)`，
        SQL 给 `SUM(amount*(1-discount_pct/100))`）——旧实现只比 (func, distinct)，
-       这类「列在但表达式被扭曲」漏判。参数按 `_canonical_expr` 归一后比对，
+       这类「列在但表达式被扭曲」漏判。参数按 `canonical_expr` 归一后比对，
        因此 `SUM(f.amount)`、`ROUND(SUM(amount),2)`、`sum(amount)` 视为同一口径。
     """
     explicit, prose = _expected_aggs(metric)
@@ -719,8 +665,7 @@ def _compare_aggregation(
                 )
                 continue
             if expected.arg and not any(
-                _canonical_expr(a.arg) == _canonical_expr(expected.arg)
-                for a in same_sig
+                canonical_expr(a.arg) == canonical_expr(expected.arg) for a in same_sig
             ):
                 # COUNT(*) 的计数对象不可确认（可能是同一列）→ 存疑，不误报
                 if any(a.arg.strip() == "*" for a in same_sig):
@@ -808,18 +753,34 @@ def _compare_filter(
     return diffs
 
 
+# 对时间列的范围限定算子（等值/集合/范围）：命中即视为显式时间范围过滤
+_TIME_RANGE_OPS = frozenset({"=", "IN", "BETWEEN", ">", ">=", "<", "<="})
+
+
+def _has_mandatory_time_filter(facts: SqlFacts) -> bool:
+    """SQL 是否对强制过滤时间列（metric_rules.MUST_FILTER_TIME_COLUMNS）存在显式范围过滤"""
+    return any(
+        p.column in MUST_FILTER_TIME_COLUMNS and p.op in _TIME_RANGE_OPS
+        for p in facts.dim_predicates
+    )
+
+
 def _compare_time_scope(
     metric: CaliberMetric, facts: SqlFacts
 ) -> list[tuple[dict[str, Any], bool]]:
     """时间窗比对：仅比对定义中明确的窗口（「统计周期内」等参数化表述不比对）。
 
-    双侧都有明确窗口而不相交 → 确定 conflict；SQL 侧无窗口 → 存疑 unknown。
+    双侧都有明确窗口而不相交 → 确定 conflict；SQL 侧无窗口 → 存疑 unknown——
+    但 SQL 对强制过滤时间列（MUST_FILTER_TIME_COLUMNS，与 sql build 强制校验
+    读同一声明）有显式范围过滤时即已限定时间范围，不产差异。
     """
     expected = _expected_windows(metric)
     if not expected:
         return []
     expected_desc = f"时间窗 {sorted(expected)} 天"
     if not facts.window_days:
+        if _has_mandatory_time_filter(facts):
+            return []
         return [
             (
                 _diff(

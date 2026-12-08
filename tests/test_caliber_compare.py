@@ -9,10 +9,10 @@ from types import SimpleNamespace
 
 import networkx as nx
 
+from govio.exprnorm import canonical_expr
 from govio.metadata.caliber import (
     CaliberMetric,
     MetricColumn,
-    _canonical_expr,
     check_caliber,
     compare_metric,
     extract_sql_facts,
@@ -81,19 +81,19 @@ def test_consistent_parameterized_period_no_window_expectation():
 
 def test_canonical_expr_treats_display_wrappers_as_equivalent():
     # 展示层包装（ROUND/CAST/::type）与表限定不影响口径语义
-    assert _canonical_expr("ROUND(SUM(f.amount), 2)") == _canonical_expr("sum(amount)")
-    assert _canonical_expr("CAST(SUM(f.amount) AS DECIMAL(18,2))") == _canonical_expr(
+    assert canonical_expr("ROUND(SUM(f.amount), 2)") == canonical_expr("sum(amount)")
+    assert canonical_expr("CAST(SUM(f.amount) AS DECIMAL(18,2))") == canonical_expr(
         "sum(amount)"
     )
-    assert _canonical_expr("SUM(f.amount)::numeric") == _canonical_expr("sum(amount)")
-    assert _canonical_expr("SUM(chocolate.fact_sales.amount)") == _canonical_expr(
+    assert canonical_expr("SUM(f.amount)::numeric") == canonical_expr("sum(amount)")
+    assert canonical_expr("SUM(chocolate.fact_sales.amount)") == canonical_expr(
         "sum(amount)"
     )
     # 真正的表达式差异不被抹平
-    assert _canonical_expr(
-        "SUM(f.amount * (1 - f.discount_pct/100))"
-    ) != _canonical_expr("sum(amount)")
-    assert _canonical_expr("SUM(price_per_box * boxes_shipped)") != _canonical_expr(
+    assert canonical_expr("SUM(f.amount * (1 - f.discount_pct/100))") != canonical_expr(
+        "sum(amount)"
+    )
+    assert canonical_expr("SUM(price_per_box * boxes_shipped)") != canonical_expr(
         "sum(amount)"
     )
 

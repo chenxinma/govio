@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from govio.core.sql_builder import build_metric_sql
+from govio.core.sql_builder import MetricInfo, build_metric_sql
 
 
 def test_single_atomic_metric_with_dimensions():
@@ -181,6 +181,63 @@ def test_empty_metrics_raises():
     """空 metrics：抛 ValueError"""
     with pytest.raises(ValueError, match="至少需要一个指标"):
         build_metric_sql(metrics=[])
+
+
+# ---------- type 词汇归一（parse 层双向映射，A6） ----------
+
+
+def test_metric_type_english_vocabulary_accepted():
+    """英文 type（atomic/derived）与中文产出逐字节一致"""
+    filters = {"report_ym": "2026-05"}
+    zh = build_metric_sql(
+        metrics=[
+            {
+                "code": "bill_income_amt",
+                "name": "当月账单收入",
+                "type": "原子",
+                "source_table": "dws.income_bill_monthly",
+            }
+        ],
+        filters=filters,
+    )
+    en = build_metric_sql(
+        metrics=[
+            {
+                "code": "bill_income_amt",
+                "name": "当月账单收入",
+                "type": "atomic",
+                "source_table": "dws.income_bill_monthly",
+            }
+        ],
+        filters=filters,
+    )
+    assert en == zh
+
+    zh_d = build_metric_sql(
+        metrics=[
+            {"code": "a", "name": "甲", "type": "原子", "source_table": "dws.t1"},
+            {"code": "b", "name": "乙", "type": "原子", "source_table": "dws.t1"},
+            {"code": "c", "name": "丙", "type": "派生", "formula": "a / b"},
+        ],
+        filters=filters,
+    )
+    en_d = build_metric_sql(
+        metrics=[
+            {"code": "a", "name": "甲", "type": "atomic", "source_table": "dws.t1"},
+            {"code": "b", "name": "乙", "type": "atomic", "source_table": "dws.t1"},
+            {"code": "c", "name": "丙", "type": "derived", "formula": "a / b"},
+        ],
+        filters=filters,
+    )
+    assert en_d == zh_d
+
+
+def test_metric_info_type_normalized_at_parse():
+    """MetricInfo 构造即 parse：中英文都收，内部统一为 metric_schema 词表"""
+    assert MetricInfo(code="m", name="甲", type="原子").type == "atomic"
+    assert MetricInfo(code="m", name="甲", type="派生").type == "derived"
+    assert MetricInfo(code="m", name="甲", type="atomic").type == "atomic"
+    assert MetricInfo(code="m", name="甲", type="derived").type == "derived"
 
 
 # ---------- CLI 集成测试 ----------
