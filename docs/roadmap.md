@@ -163,7 +163,9 @@
 - [x] **A2 networkx 后端裁剪**：两后端化，测试迁 Ladybug，breaking 清单与文档同步（2026-12-09 完成，四门禁全绿；networkx 库依赖保留给 observe visualizer）
 - [x] **A3 graphmodel.py 单一 schema 源**：CSV 表头/校验规则/data-model.md 生成（2026-12-09 完成，CSV 产物逐字节一致，CI --check 防漂移）
 - [x] **A4 MetadataRepository + ChangeSet**：CSV 影子落地 → 仓储化，merge.py 退役（2026-12-09 完成，SQLite 载体，strangler fig 四步，逐字节兼容 + 幂等回归全绿）
-- [ ] **A5 摄取波次与分类增量**：Wave 依赖强制、分类 diff 键、deleted 诚实 diff
+- [x] **A5 摄取波次与分类增量**：Wave 依赖强制、分类 diff 键、deleted 诚实 diff（2026-12-09 完成，Wave 违规可读错误 + Wave1 原子性 + deleted 仅进口径报告）
+
+> round8（A1–A7）已于 2026-12-09 全部完成，合并于 `feature/round8-architecture`；breaking 清单（A2+A7）见 `docs/tasks/A2-remove-networkx-backend/release-notes-0.9.0-draft.md`，0.9.0 发版（版本升版 + release notes 归档 + GitHub Release/PyPI）由 owner 按 `docs/release.md` 执行。
 - [x] **A6 B′ 三处重复收敛**：表达式归一 / report_ym 约束 / type 词汇单点（纯去重，零新概念）（2026-12-09 完成；caliber time_scope 接线经裁定回落，输出零变更）
 - [x] **A7 行为纠正**：`meta recommend` 不直写定稿边 `COMPLIES_WITH`，只产初稿文件（2026-12-09 完成，breaking 随 0.9.0 发版）
 

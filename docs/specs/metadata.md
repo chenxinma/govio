@@ -574,6 +574,8 @@ adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 ```
 
 - ChangeSet 一等公民：`EntityChanges`（added/updated/skipped/deleted 四分类）+ `report_changes()`；分类口径与下文 `changes` 口径一致
+- `apply` 内核强制摄取波次（Wave 1 原子批次 Datasource/PT/Col/OWNS/HAS_COLUMN → Standard → COMPLIES_WITH 依赖 Col → RELATES_TO/指标依赖 PT/Col）与边引用完整性：违规抛 `WaveViolationError`/`ReferenceIntegrityError` 可读错误；Wave 1 同批部分失败不落半态
+- `diff` 的 deleted 语义二分：源侧事实（表/列/标准）随范围内快照 diff 产生 deleted；治理决策（贯标/关系/指标）永不自动删；deleted 仅进口径报告（changes 四键），图中幽灵留 `--mode rebuild` 清理
 - 原 `merge.py` 与 `import-delta.json` 机制已随仓储化退役
 
 ---

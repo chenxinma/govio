@@ -311,7 +311,7 @@ export_csv(output) -> list[Path]  # 导出 CSV（loader 消费的文件来源；
 take_changes() -> dict            # 取用并清零分类计数，供下文「校验报告」的 changes 使用
 ```
 
-分类口径（新增/更新/跳过）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
+分类口径（新增/更新/跳过/删除）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
 
 ### `schema` Subcommand
 
@@ -385,12 +385,13 @@ CSV 兼容性（0.8.1 缺陷修复）：
 | 字段 | 内容 |
 |---|---|
 | `import_counts` | 各节点/边类型导入行数（`nodes` / `edges`） |
-| `changes` | 本次新增/更新/跳过数（`nodes` / `edges` 按类型 + `totals`） |
+| `changes` | 本次新增/更新/跳过/删除数（`nodes` / `edges` 按类型 + `totals`） |
 | `checks` | 三项校验：`duplicate_node_ids` / `missing_required` / `orphan_edges`，每项含 `status`/`count`/`examples`（样例最多 5 条） |
 | `summary` | `status`（pass/fail）与计数汇总 |
 | 其它 | `report_version` / `generated_at` / `csv_dir` / `mode` / `backend` |
 
-- `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零
+- `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零；`deleted` 仅源侧事实（表/列/标准随快照消失）计数，治理决策（贯标/关系/指标）永不自动删，图中幽灵留 `--mode rebuild` 清理
+- 摄取波次与引用完整性为仓储内核强制校验（round8 A5）：违规抛可读错误（`摄取波次违规: …`（缺哪个前置 Wave 的什么实体）/ `引用完整性违规: …`，stderr + 退出码 1）；Wave 1 原子批次部分失败不落半态
 - 图更新失败时**不写报告**（不留半截），`meta graph` / `meta import-schema` 退出码 1
 - stdout 保留原有 ✓/行数体验，追加 `✓ 校验报告已写入: <path>（校验结果: pass/fail）`
 - 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`

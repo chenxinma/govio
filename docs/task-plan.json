@@ -1123,7 +1123,7 @@
         "id": "A5",
         "dir": "docs/tasks/A5-ingest-waves-lifecycle",
         "title": "摄取波次 DAG 与分类增量（deleted 诚实 diff）",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [
           "A4"
         ],
@@ -1138,7 +1138,21 @@
         "deliverables": [
           "Wave 1–4 依赖强制（引用完整性升为仓储层约束，替代文档纪律）；Wave 1 原子批次（部分应用不产生孤儿列）",
           "分类 diff 键与删除语义：源侧事实（表/列/标准）随快照 diff 产生 deleted 分类；治理决策（贯标/关系/指标）永不自动删；已拍板 D5：deleted 仅进口径报告（import-report changes 增 deleted 计数），图中幽灵留待 rebuild 清理；级联影响报告/图侧墓碑建模移出至 backlog B6"
-        ]
+        ],
+        "summary": "Wave 1–4 依赖强制升为仓储内核校验（apply 整批校验先行+失败回滚=原子性，违规报缺哪个前置 Wave 的什么实体）；分类键语义补强（Standard 容忍 pivot 动态列漂移）；删除语义二分——源侧事实范围内快照 diff 产生 deleted、治理决策永不自动删，deleted 仅进 import-report changes 四键口径（D5 方案 A），图中幽灵留 --mode rebuild 清理。709 passed / 18 skipped，四门禁全绿。",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_repository.py",
+          "tests/test_meta_idempotent.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A5-ingest-waves-lifecycle/FRD.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/design.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/progress.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/status.json"
+        ],
+        "completedAt": "2026-12-09"
       },
       {
         "id": "A6",
@@ -1254,6 +1268,12 @@
       "title": "falkordb bulk 路径补导 COMPLIES_WITH 贯标边",
       "priority": "中",
       "why": "A3 整合时发现的存量怪例（非 A3 引入）：falkordb_loader.import_csv_to_falkordb（bulk 全量）的关系清单历来不含 COMPLIES_WITH，即 bulk 路径不导入贯标边，与 ladybug 路径不一致。是否为存量缺陷需 owner 判断后立项。"
+    },
+    {
+      "id": "B8",
+      "title": "波次/删除语义声明上收 graphmodel 元模型单点",
+      "priority": "低",
+      "why": "A5 整合建议：WAVE_ENTITIES/WAVE_PREREQS 与 SOURCE_FACT_ENTITIES（删除语义二分）现声明在 repository.py，与 A3「元模型唯一定义点」范式不一致；建议上收 src/govio/graphmodel.py 的 A.3 表一并管理。非缺陷，纯单点化收敛。"
     }
   ]
 }

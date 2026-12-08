@@ -174,7 +174,7 @@ meta → std → compliance → rel → metric → graph
 `meta graph` / `meta import-schema` 成功后自动在 `--output` 目录落盘 `import-report.json`（`--report <path>` 可指定别处）：
 
 - **import_counts**：各节点/边类型导入行数
-- **changes**：本次新增/更新/跳过数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据）
+- **changes**：本次新增/更新/跳过/删除数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理）
 - **checks**：`duplicate_node_ids` / `missing_required` / `orphan_edges` 三项校验；`status: fail` 时看 `examples` 定位
 - **summary**：`status`（pass/fail）汇总
 
