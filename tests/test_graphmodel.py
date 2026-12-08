@@ -318,3 +318,76 @@ def test_render_is_importable_without_govio_dependencies():
         elif isinstance(node, ast.ImportFrom) and node.module:
             roots.add(node.module.split(".")[0])
     assert roots <= {"argparse", "difflib", "sys", "dataclasses", "pathlib", "pandas"}
+
+
+# ---------------------------------------------------------------------------
+# 单点传播（验收 1：新增属性只改 graphmodel.py 一处即全链路生效）
+# ---------------------------------------------------------------------------
+
+
+def test_new_attr_propagates_from_single_declaration(tmp_path, monkeypatch):
+    """向元模型注入一个新属性声明后，文档/必填校验/数值口径全链路生效。"""
+    from dataclasses import replace
+
+    from govio.metadata.import_report import run_validation_checks
+
+    col_spec = next(s for s in NODE_SPECS if s.node_type == "Col")
+    extended = replace(
+        col_spec,
+        attrs=(
+            *col_spec.attrs,
+            graphmodel.Attr("comment"),
+            graphmodel.Attr("rank", "int"),
+        ),
+        required=(*col_spec.required, "comment"),
+    )
+    monkeypatch.setattr(
+        graphmodel,
+        "NODE_SPECS",
+        tuple(extended if s.node_type == "Col" else s for s in NODE_SPECS),
+    )
+
+    # (a) data-model.md 的 Key Attributes 随声明更新
+    assert (
+        "| Col | `column`, `column_name`, `name`, `full_table_name`, `data_type`, "
+        "`dtype`, `size`, `precision`, `scale`, `order_no`, `comment`, `rank` |"
+    ) in render_data_model()
+    # (b) 必填校验随声明生效（comment 为空报 missing_required）
+    pd.DataFrame(
+        {
+            ":ID(Col)": ["CO1"],
+            "column": ["ds.s.t.c"],
+            "name": ["C"],
+            "comment": [""],
+        }
+    ).to_csv(tmp_path / "Col.csv", index=False)
+    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    assert checks["missing_required"]["status"] == "fail"
+    assert any("comment 为空" in e for e in checks["missing_required"]["examples"])
+    # (c) int 类型声明进入数值属性口径（loader INT64 / CSV 整数文本）
+    assert "rank" in integer_attr_names()
+
+
+def test_serde_passes_through_new_attr_columns(tmp_path):
+    """序列化/解析对属性列开放：新增列自动进出 CSV（无需改解析器/序列化器）。"""
+    from govio.metadata.node_id import assign_node_ids, write_node_csv
+
+    df = pd.DataFrame(
+        {"full_table_name": ["dm.t"], "name": ["T"], "comment": ["新列值"]}
+    )
+    assign_node_ids(df, "PhysicalTable", "full_table_name")
+    write_node_csv(df, tmp_path / "PhysicalTable.csv", "PhysicalTable")
+    parsed = parse_node_csv(tmp_path / "PhysicalTable.csv")
+    assert "comment" in parsed.prop_cols
+    assert parsed.df["comment"].tolist() == ["新列值"]
+
+
+def test_required_check_tolerates_missing_column(tmp_path):
+    """必填属性缺列不报（历史裁剪 CSV 兼容），仅列存在时检非空。"""
+    from govio.metadata.import_report import run_validation_checks
+
+    pd.DataFrame({":ID(Col)": ["CO1"], "column": ["ds.s.t.c"]}).to_csv(
+        tmp_path / "Col.csv", index=False
+    )
+    checks = {c["name"]: c for c in run_validation_checks(tmp_path)}
+    assert checks["missing_required"]["status"] == "pass"
