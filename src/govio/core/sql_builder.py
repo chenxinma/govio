@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from govio.exprnorm import resolve_formula_refs
+from govio.metric_rules import DEFAULT_TIME_COLUMN, MUST_FILTER_TIME_COLUMNS
 
 
 @dataclass
@@ -23,7 +24,7 @@ class MetricInfo:
     source_table: str | None = None
     formula: str | None = None
     dimensions: list[str] = field(default_factory=list)
-    time_column: str = "report_ym"
+    time_column: str = DEFAULT_TIME_COLUMN
 
 
 @dataclass
@@ -100,7 +101,7 @@ def build_metric_sql(
                 else:
                     select_parts.append(f"    {metric_col} AS {m['code']}")
 
-            where_parts = _build_where_conditions(filters, table_metrics)
+            where_parts = _build_where_conditions(filters)
 
             sql = f"{cte_name} AS (\n"
             sql += "  SELECT\n"
@@ -187,10 +188,10 @@ def _check_report_ym_required(
     dimensions: list[str],
     filters: dict[str, str],
 ) -> None:
-    """校验 report_ym 必须条件"""
+    """校验强制过滤时间列必须条件（metric_rules.MUST_FILTER_TIME_COLUMNS）"""
     for m in metrics:
-        time_col = m.get("time_column", "report_ym")
-        need_check = time_col == "report_ym" or time_col in dimensions
+        time_col = m.get("time_column", DEFAULT_TIME_COLUMN)
+        need_check = time_col in MUST_FILTER_TIME_COLUMNS or time_col in dimensions
         if need_check:
             value = filters.get(time_col, "").strip()
             if not value:
@@ -201,18 +202,9 @@ def _check_report_ym_required(
                 )
 
 
-def _build_where_conditions(
-    filters: dict[str, str],
-    metrics: list[dict],
-) -> list[str]:
+def _build_where_conditions(filters: dict[str, str]) -> list[str]:
     """构建 WHERE 条件"""
-    conditions = []
-    for key, value in filters.items():
-        if key in ("report_ym", "ym", "forecast_ym"):
-            conditions.append(f"{key} = '{value}'")
-        else:
-            conditions.append(f"{key} = '{value}'")
-    return conditions
+    return [f"{key} = '{value}'" for key, value in filters.items()]
 
 
 def _find_source_cte(

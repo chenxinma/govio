@@ -24,7 +24,8 @@
   （`time_col == "report_ym"` 字面量 ×2）读该声明。
 - `caliber` 侧（time_scope 期望接线）：`_compare_time_scope` 在「定义有时间窗期望、SQL 未见
   INTERVAL 式时间窗」分支增加同源判定——SQL 对 `MUST_FILTER_TIME_COLUMNS` 列存在显式过滤
-  （既有 `facts.dim_predicates` 中 column 命中且 op 为 `=/IN/BETWEEN` 正向限定）时视为已显式限定
+  （既有 `facts.dim_predicates` 中 column 命中且 op 为等值/集合/范围类算子
+  （`= / IN / BETWEEN / > / >= / < / <=`））时视为已显式限定
   时间范围，不再产出「SQL 未见明确时间窗限定」未知项。语义：`sql build` 契约里 report_ym 过滤就是
   时间范围控制（filters 示例 `{"report_ym": "202605"}`），caliber 原先只认 INTERVAL 窗口是另一套
   推断；接线后两处读同一声明。

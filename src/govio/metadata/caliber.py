@@ -27,6 +27,8 @@ import sqlparse.sql as S
 from sqlparse import tokens as T
 
 from govio.exprnorm import CAST_SUFFIX_RE, canonical_expr
+from govio.metric_rules import MUST_FILTER_TIME_COLUMNS
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -752,18 +754,34 @@ def _compare_filter(
     return diffs
 
 
+# 对时间列的范围限定算子（等值/集合/范围）：命中即视为显式时间范围过滤
+_TIME_RANGE_OPS = frozenset({"=", "IN", "BETWEEN", ">", ">=", "<", "<="})
+
+
+def _has_mandatory_time_filter(facts: SqlFacts) -> bool:
+    """SQL 是否对强制过滤时间列（metric_rules.MUST_FILTER_TIME_COLUMNS）存在显式范围过滤"""
+    return any(
+        p.column in MUST_FILTER_TIME_COLUMNS and p.op in _TIME_RANGE_OPS
+        for p in facts.dim_predicates
+    )
+
+
 def _compare_time_scope(
     metric: CaliberMetric, facts: SqlFacts
 ) -> list[tuple[dict[str, Any], bool]]:
     """时间窗比对：仅比对定义中明确的窗口（「统计周期内」等参数化表述不比对）。
 
-    双侧都有明确窗口而不相交 → 确定 conflict；SQL 侧无窗口 → 存疑 unknown。
+    双侧都有明确窗口而不相交 → 确定 conflict；SQL 侧无窗口 → 存疑 unknown——
+    但 SQL 对强制过滤时间列（MUST_FILTER_TIME_COLUMNS，与 sql build 强制校验
+    读同一声明）有显式范围过滤时即已限定时间范围，不产差异。
     """
     expected = _expected_windows(metric)
     if not expected:
         return []
     expected_desc = f"时间窗 {sorted(expected)} 天"
     if not facts.window_days:
+        if _has_mandatory_time_filter(facts):
+            return []
         return [
             (
                 _diff(
