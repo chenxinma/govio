@@ -1,8 +1,8 @@
 """导出步骤（step_*）—— 每种元数据域的「读源 → 赋 ID → 合并落盘」管线
 
-每个步骤只做一件事：读取上游数据、生成确定性 node_id、通过 `merge` 幂等写入
-CSV，并打印用户可读的进度。CLI 参数校验与退出码在 `commands.py`，
-本模块以「返回 None/False 表示失败」的方式把退出决策交给调用方。
+每个步骤只做一件事：读取上游数据、生成确定性 node_id、通过仓储 `diff`/`apply`
+幂等落库并 `export_csv` 导出 CSV，并打印用户可读的进度。CLI 参数校验与退出码在
+`commands.py`，本模块以「返回 None/False 表示失败」的方式把退出决策交给调用方。
 """
 
 import sys
@@ -25,7 +25,6 @@ from govio.metadata.standard import StandardLoader
 
 from .common import _build_metadata_loader, _describe_duckdb_schemas
 from .constants import SOURCE_LABELS
-from .merge import _load_csv_with_node_ids, merge_edge_csv, merge_node_csv
 
 
 def step_meta_export(
@@ -133,8 +132,10 @@ def step_meta_export(
     assign_node_ids(df_columns, "Col", "column")
     assign_node_ids(df_datasources, "Datasource", "datasource_name")
 
-    # 影子落地（A4 步骤 1）：CSV 仍由 merge 写（口径不变），同时写仓储
+    # A4 步骤 3：仓储为状态真源（先收编目录现状，兼容手工/旧产物），
+    # CSV 由 export_csv 导出（falkordb-bulk-loader 需要文件）
     repo = repo or MetadataRepository()
+    repo.adopt_csv_dir(output)
     repo.apply(
         repo.diff(
             {
@@ -145,45 +146,30 @@ def step_meta_export(
         )
     )
 
-    # Merge + write node CSVs
-    pt_path = output / "PhysicalTable.csv"
-    col_path = output / "Col.csv"
-    ds_path = output / "Datasource.csv"
-    df_tables = merge_node_csv(df_tables, pt_path, "PhysicalTable", "full_table_name")
-    df_columns = merge_node_csv(df_columns, col_path, "Col", "column")
-    df_datasources = merge_node_csv(
-        df_datasources, ds_path, "Datasource", "datasource_name"
-    )
-
-    # HAS_COLUMN edge
+    # HAS_COLUMN / OWNS 边（与旧行为同构：基于合并后的累计表集构建）
+    state_tables = repo.node_frame("PhysicalTable")
+    state_columns = repo.node_frame("Col")
+    state_datasources = repo.node_frame("Datasource")
     df_has_column = pd.merge(
-        df_tables[["full_table_name", "node_id"]].rename(
+        state_tables[["full_table_name", "node_id"]].rename(
             columns={"node_id": ":START_ID(PhysicalTable)"}
         ),
-        df_columns[["full_table_name", "node_id"]].rename(
+        state_columns[["full_table_name", "node_id"]].rename(
             columns={"node_id": ":END_ID(Col)"}
         ),
         on="full_table_name",
         how="inner",
     )[[":START_ID(PhysicalTable)", ":END_ID(Col)"]]
 
-    hc_path = output / "HAS_COLUMN.csv"
-    merge_edge_csv(df_has_column, hc_path, [":START_ID(PhysicalTable)", ":END_ID(Col)"])
-
-    # OWNS edge
-    df_owns = build_owns_edges(df_datasources, df_tables, ds_map)
+    df_owns = build_owns_edges(state_datasources, state_tables, ds_map)
     repo.apply(repo.diff({"HAS_COLUMN": df_has_column, "OWNS": df_owns}))
-    merge_edge_csv(
-        df_owns,
-        output / "OWNS.csv",
-        [":START_ID(Datasource)", ":END_ID(PhysicalTable)"],
-    )
+    repo.export_csv(output)
 
     print(
-        f"✓ 元数据已导出: {len(df_datasources)} 个数据源, "
-        f"{len(df_tables)} 张表, {len(df_columns)} 个字段"
+        f"✓ 元数据已导出: {len(state_datasources)} 个数据源, "
+        f"{len(state_tables)} 张表, {len(state_columns)} 个字段"
     )
-    return df_tables, df_columns
+    return state_tables, state_columns
 
 
 def step_rel_export(
@@ -194,14 +180,13 @@ def step_rel_export(
     """步骤：导出表关系（RELATES_TO 边）。"""
     output.mkdir(parents=True, exist_ok=True)
 
-    pt_path = output / "PhysicalTable.csv"
-    col_path = output / "Col.csv"
-    if not pt_path.exists() or not col_path.exists():
+    repo = repo or MetadataRepository()
+    repo.adopt_csv_dir(output)
+    df_tables = repo.node_frame("PhysicalTable")
+    df_columns = repo.node_frame("Col")
+    if df_tables is None or df_columns is None:
         print("❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta")
         return
-
-    df_tables = _load_csv_with_node_ids(pt_path, "PhysicalTable", "full_table_name")
-    df_columns = _load_csv_with_node_ids(col_path, "Col", "column")
 
     table_idx_to_id = df_tables["node_id"].tolist()
 
@@ -223,14 +208,8 @@ def step_rel_export(
                 table_idx_to_id[i] for i in df_relates_to[":END_ID(PhysicalTable)"]
             ]
 
-        rel_path = output / "RELATES_TO.csv"
-        repo = repo or MetadataRepository()
         repo.apply(repo.diff({"RELATES_TO": df_relates_to}))
-        merge_edge_csv(
-            df_relates_to,
-            rel_path,
-            [":START_ID(PhysicalTable)", ":END_ID(PhysicalTable)", "relationship_type"],
-        )
+        repo.export_csv(output)
         print(
             f"✓ RELATES_TO 已导出: {len(df_relates_to)} 个关系 来自[{relationship_file}]"
         )
@@ -251,12 +230,12 @@ def step_std_export(
     df_stds = std_loader.Standard.reset_index(drop=True)
     assign_node_ids(df_stds, "Standard", "standard_id")
 
-    std_path = output / "Standard.csv"
     repo = repo or MetadataRepository()
+    repo.adopt_csv_dir(output)
     repo.apply(repo.diff({"Standard": df_stds}))
-    merge_node_csv(df_stds, std_path, "Standard", "standard_id")
+    repo.export_csv(output)
 
-    print(f"✓ 数据标准已导出: {len(df_stds)} 个标准")
+    print(f"✓ 数据标准已导出: {len(repo.node_frame('Standard'))} 个标准")
 
 
 def step_compliance_export(
@@ -269,17 +248,16 @@ def step_compliance_export(
     """步骤：从 TDS 导出已有标准-字段关联（COMPLIES_WITH 边）。"""
     output.mkdir(parents=True, exist_ok=True)
 
-    col_path = output / "Col.csv"
-    std_path = output / "Standard.csv"
-    if not col_path.exists():
+    repo = repo or MetadataRepository()
+    repo.adopt_csv_dir(output)
+    df_columns = repo.node_frame("Col")
+    if df_columns is None:
         print("❌ 需要先导入元数据（Col.csv），请先运行 meta meta")
         return
-    if not std_path.exists():
+    df_stds = repo.node_frame("Standard")
+    if df_stds is None:
         print("❌ 需要先导入数据标准（Standard.csv），请先运行 meta std")
         return
-
-    df_columns = _load_csv_with_node_ids(col_path, "Col", "column")
-    df_stds = _load_csv_with_node_ids(std_path, "Standard", "standard_id")
 
     try:
         ds_loader = DatasourceLoader(datasource_file)
@@ -312,10 +290,8 @@ def step_compliance_export(
         print("⚠ 无匹配的标准-字段关联（可能需要先导入相关元数据和标准）")
         return
 
-    comp_path = output / "COMPLIES_WITH.csv"
-    repo = repo or MetadataRepository()
     repo.apply(repo.diff({"COMPLIES_WITH": df_complies}))
-    merge_edge_csv(df_complies, comp_path, [":START_ID(Col)", ":END_ID(Standard)"])
+    repo.export_csv(output)
 
     print(f"✓ COMPLIES_WITH 已导出: {len(df_complies)} 条关联")
 
@@ -332,17 +308,16 @@ def step_metric_export(
     """
     output.mkdir(parents=True, exist_ok=True)
 
-    pt_path = output / "PhysicalTable.csv"
-    col_path = output / "Col.csv"
-    if not pt_path.exists() or not col_path.exists():
+    repo = repo or MetadataRepository()
+    repo.adopt_csv_dir(output)
+    df_tables = repo.node_frame("PhysicalTable")
+    df_columns = repo.node_frame("Col")
+    if df_tables is None or df_columns is None:
         print(
             "❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta",
             file=sys.stderr,
         )
         return False
-
-    df_tables = _load_csv_with_node_ids(pt_path, "PhysicalTable", "full_table_name")
-    df_columns = _load_csv_with_node_ids(col_path, "Col", "column")
 
     table_idx_to_id = df_tables["node_id"].tolist()
     col_idx_to_id = df_columns["node_id"].tolist()
@@ -355,18 +330,13 @@ def step_metric_export(
         assign_node_ids(df_metrics, "Metric", "code")
         assign_node_ids(df_dimensions, "Dimension", "code")
 
-        # 影子落地（A4 步骤 1）
-        repo = repo or MetadataRepository()
         repo.apply(repo.diff({"Metric": df_metrics, "Dimension": df_dimensions}))
-
-        # Merge node CSVs
-        df_metrics = merge_node_csv(df_metrics, output / "Metric.csv", "Metric", "code")
-        df_dimensions = merge_node_csv(
-            df_dimensions, output / "Dimension.csv", "Dimension", "code"
-        )
 
         metric_idx_to_id = df_metrics["node_id"].tolist()
         dim_idx_to_id = df_dimensions["node_id"].tolist()
+
+        # 5 种指标系边（非空才入账，与旧 merge 调用守卫同口径）
+        edge_frames: dict[str, pd.DataFrame] = {}
 
         # USES_TABLE 边
         uses_table = metric_loader.uses_table_edges.copy()
@@ -377,12 +347,7 @@ def step_metric_export(
             uses_table[":END_ID(PhysicalTable)"] = [
                 table_idx_to_id[i] for i in uses_table[":END_ID(PhysicalTable)"]
             ]
-            repo.apply(repo.diff({"USES_TABLE": uses_table}))
-            merge_edge_csv(
-                uses_table,
-                output / "USES_TABLE.csv",
-                [":START_ID(Metric)", ":END_ID(PhysicalTable)"],
-            )
+            edge_frames["USES_TABLE"] = uses_table
 
         # REFERS_COLUMN 边
         refers_col = metric_loader.refers_column_edges.copy()
@@ -393,12 +358,7 @@ def step_metric_export(
             refers_col[":END_ID(Col)"] = [
                 col_idx_to_id[i] for i in refers_col[":END_ID(Col)"]
             ]
-            repo.apply(repo.diff({"REFERS_COLUMN": refers_col}))
-            merge_edge_csv(
-                refers_col,
-                output / "REFERS_COLUMN.csv",
-                [":START_ID(Metric)", ":END_ID(Col)"],
-            )
+            edge_frames["REFERS_COLUMN"] = refers_col
 
         # DERIVED_FROM 边
         derived_from = metric_loader.derived_from_edges.copy()
@@ -409,12 +369,7 @@ def step_metric_export(
             derived_from[":END_ID(Metric)"] = [
                 metric_idx_to_id[i] for i in derived_from[":END_ID(Metric)"]
             ]
-            repo.apply(repo.diff({"DERIVED_FROM": derived_from}))
-            merge_edge_csv(
-                derived_from,
-                output / "DERIVED_FROM.csv",
-                [":START_ID(Metric)", ":END_ID(Metric)"],
-            )
+            edge_frames["DERIVED_FROM"] = derived_from
 
         # DIMENSION_USED 边
         dim_used = metric_loader.dimension_used_edges.copy()
@@ -425,12 +380,7 @@ def step_metric_export(
             dim_used[":END_ID(Dimension)"] = [
                 dim_idx_to_id[i] for i in dim_used[":END_ID(Dimension)"]
             ]
-            repo.apply(repo.diff({"DIMENSION_USED": dim_used}))
-            merge_edge_csv(
-                dim_used,
-                output / "DIMENSION_USED.csv",
-                [":START_ID(Metric)", ":END_ID(Dimension)"],
-            )
+            edge_frames["DIMENSION_USED"] = dim_used
 
         # SUPERSEDES 边
         supersedes = metric_loader.supersedes_edges.copy()
@@ -441,15 +391,15 @@ def step_metric_export(
             supersedes[":END_ID(Metric)"] = [
                 metric_idx_to_id[i] for i in supersedes[":END_ID(Metric)"]
             ]
-            repo.apply(repo.diff({"SUPERSEDES": supersedes}))
-            merge_edge_csv(
-                supersedes,
-                output / "SUPERSEDES.csv",
-                [":START_ID(Metric)", ":END_ID(Metric)"],
-            )
+            edge_frames["SUPERSEDES"] = supersedes
+
+        if edge_frames:
+            repo.apply(repo.diff(edge_frames))
+        repo.export_csv(output)
 
         print(
-            f"✓ 指标数据已导出: {len(df_metrics)} 个指标, {len(df_dimensions)} 个维度"
+            f"✓ 指标数据已导出: {len(repo.node_frame('Metric'))} 个指标, "
+            f"{len(repo.node_frame('Dimension'))} 个维度"
         )
     except Exception as e:
         print(f"❌ 无法加载指标定义文件: {e}", file=sys.stderr)
