@@ -1,0 +1,17 @@
+{
+  "task": "A5",
+  "status": "done",
+  "summary": "Wave 1–4 依赖强制升为仓储内核校验（apply 整批校验先行+失败回滚=原子性，违规报缺哪个前置 Wave 的什么实体）；分类键语义补强（Standard 容忍 pivot 动态列漂移）；删除语义二分——源侧事实范围内快照 diff 产生 deleted、治理决策永不自动删，deleted 仅进 import-report changes 四键口径（D5 方案 A），图中幽灵留 --mode rebuild 清理。709 passed / 18 skipped，四门禁全绿。",
+  "files": [
+    "src/govio/metadata/repository.py",
+    "src/govio/cli/meta/steps.py",
+    "tests/test_repository.py",
+    "tests/test_meta_idempotent.py",
+    "tests/test_graphmodel_golden.py",
+    "tests/test_meta_rel_graph_compat.py",
+    "docs/tasks/A5-ingest-waves-lifecycle/FRD.md",
+    "docs/tasks/A5-ingest-waves-lifecycle/design.md",
+    "docs/tasks/A5-ingest-waves-lifecycle/progress.md",
+    "docs/tasks/A5-ingest-waves-lifecycle/status.json"
+  ]
+}
