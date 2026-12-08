@@ -290,7 +290,9 @@ class TestCliDatasource:
         """已有图后端配置时添加数据源不会破坏原配置"""
         from govio.cli.onboard import add_datasource
 
-        cm.save({"graph": {"backend": "ladybug", "ladybug": {"db_path": "/tmp/x.lbdb"}}})
+        cm.save(
+            {"graph": {"backend": "ladybug", "ladybug": {"db_path": "/tmp/x.lbdb"}}}
+        )
         add_datasource("ds1", "duckdb:///tmp/data.duckdb")
 
         saved = cm.load()

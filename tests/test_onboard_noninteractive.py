@@ -89,6 +89,7 @@ class TestGraphCliDefaults:
             "falkordb": {"host": "h", "port": 1234, "graph": "g"},
         }
 
+
 class TestGraphCliIdempotent:
     """FRD §7-3：graph 段 upsert 覆盖、datasources 保留不变"""
 

@@ -12,9 +12,7 @@ def test_config_manager_save_and_load():
         manager = ConfigManager(config_path)
 
         # 新格式配置不会被迁移
-        config = {
-            "graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}}
-        }
+        config = {"graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}}}
 
         manager.save(config)
         assert config_path.exists()

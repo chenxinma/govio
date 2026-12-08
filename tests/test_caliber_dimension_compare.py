@@ -563,7 +563,15 @@ def test_pd2_dimension_aspect_does_not_dilute_correct_caliber():
 
 def test_read_metric_caliber_loads_dimension_declarations():
     metric_rows = [
-        ["ME00000001", "m_revenue", "销售额", "sum(amount)", None, "仅统计中国的销售额", None]
+        [
+            "ME00000001",
+            "m_revenue",
+            "销售额",
+            "sum(amount)",
+            None,
+            "仅统计中国的销售额",
+            None,
+        ]
     ]
     col_rows = [
         ["ME00000001", "m_revenue", "amount", "ds.main.fact.amount", "measure"],
@@ -575,7 +583,9 @@ def test_read_metric_caliber_loads_dimension_declarations():
             "dimension_ref",
         ],
     ]
-    dim_rows = [["ME00000001", "m_revenue", "country", "国家", "中国、美国、德国", "filter"]]
+    dim_rows = [
+        ["ME00000001", "m_revenue", "country", "国家", "中国、美国、德国", "filter"]
+    ]
 
     class StubGraph:
         def query(self, query: str, params: dict | None = None):
