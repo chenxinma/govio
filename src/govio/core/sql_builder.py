@@ -11,20 +11,33 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from govio.exprnorm import resolve_formula_refs
-from govio.metric_rules import DEFAULT_TIME_COLUMN, MUST_FILTER_TIME_COLUMNS
+from govio.metric_rules import (
+    DEFAULT_TIME_COLUMN,
+    METRIC_TYPE_ATOMIC,
+    METRIC_TYPE_DERIVED,
+    MUST_FILTER_TIME_COLUMNS,
+    parse_metric_type,
+)
 
 
 @dataclass
 class MetricInfo:
-    """指标元数据"""
+    """指标元数据
+
+    type 在 parse 层互相接受中英文（原子/atomic、派生/derived），
+    构造后内部统一为 metric_schema 词表（atomic/derived）。
+    """
 
     code: str
     name: str
-    type: Literal["原子", "派生"]
+    type: Literal["atomic", "derived", "原子", "派生"]
     source_table: str | None = None
     formula: str | None = None
     dimensions: list[str] = field(default_factory=list)
     time_column: str = DEFAULT_TIME_COLUMN
+
+    def __post_init__(self) -> None:
+        self.type = parse_metric_type(self.type)
 
 
 @dataclass
@@ -50,6 +63,7 @@ def build_metric_sql(
 
     Args:
         metrics: 指标列表，每个指标包含 code, name, type, source_table, formula, time_column, actual_column
+            （type 词表：原子/atomic、派生/derived，parse 层归一为 atomic/derived）
         dimensions: 分组维度字段列表，如 ["sales_unit", "sales_dept"]
         filters: 过滤条件，如 {"report_ym": "202605", "sales_unit": "华东区"}
         order_by: 排序字段，如 "metric_value DESC"
@@ -68,8 +82,12 @@ def build_metric_sql(
 
     _check_report_ym_required(metrics, dimensions, filters)
 
-    atomic_metrics = [m for m in metrics if m.get("type") == "原子"]
-    derived_metrics = [m for m in metrics if m.get("type") == "派生"]
+    atomic_metrics = [
+        m for m in metrics if parse_metric_type(m.get("type")) == METRIC_TYPE_ATOMIC
+    ]
+    derived_metrics = [
+        m for m in metrics if parse_metric_type(m.get("type")) == METRIC_TYPE_DERIVED
+    ]
 
     if not atomic_metrics and not derived_metrics:
         raise ValueError("指标类型必须为'原子'或'派生'")
@@ -231,7 +249,7 @@ def _get_cte_name(
     tables: dict[str, list[dict]],
 ) -> str:
     """获取指标对应的 CTE 名称"""
-    if metric["type"] == "原子":
+    if parse_metric_type(metric["type"]) == METRIC_TYPE_ATOMIC:
         table = metric.get("source_table", "")
         return f"atomic_{table.split('.')[-1]}"
     return f"derived_{metric['code']}"
