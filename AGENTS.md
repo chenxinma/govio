@@ -300,7 +300,7 @@ src/govio/
 │   ├── observe.py           # observe command group
 │   ├── onboard.py           # interactive setup wizard
 │   ├── query.py             # knowledge graph query
-│   ├── sql.py               # sql build command
+│   ├── sql.py               # sql build / caliber 命令
 │   └── std_recommend.py     # data standard recommendation
 ├── core/                    # Shared core logic
 │   ├── __init__.py
@@ -318,14 +318,18 @@ src/govio/
 │   └── networkx_loader.py   # CSV → GML conversion (incremental support)
 ├── metadata/                # Metadata loading and processing
 │   ├── __init__.py
+│   ├── caliber.py           # 口径冲突检测（SQL 事实提取 + 指标声明比对）
 │   ├── database.py          # TDSLoader (base: MetadataLoader)
 │   ├── datasource.py        # DatasourceLoader (datasource.json declaration)
 │   ├── datasource_schema.json  # Datasource declaration JSON Schema
 │   ├── duckdb_loader.py     # DuckDBLoader
 │   ├── export.py            # make_csv（TDS 元数据导出编排）
+│   ├── import_report.py     # 导入校验报告与 import-delta 增量统计
 │   ├── metric.py            # MetricLoader
 │   ├── metric_schema.json   # Metric definition JSON Schema
+│   ├── mysql_loader.py      # MysqlLoader
 │   ├── node_id.py           # Deterministic 10-char string ID generation
+│   ├── postgres_loader.py   # PostgresLoader
 │   ├── recommend_entry.py   # data_standard_recommend（推荐入口）
 │   ├── recommender.py       # StandardRecommender (k-NN)
 │   ├── relationship.py      # RelationshipLoader
