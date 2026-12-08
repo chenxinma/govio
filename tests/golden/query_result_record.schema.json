@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tests/golden/query_result_record.schema.json",
+  "title": "govio-cli query 结果 JSONL 单行记录形状",
+  "description": "结果文件为 UTF-8 JSONL（一行一 JSON 对象）：键=列名，值为 JSON 标量或 null；行数=摘要行 rows，每行键集=摘要行 columns。不锁列名本身。",
+  "type": "object",
+  "additionalProperties": {
+    "type": ["string", "number", "boolean", "null"]
+  }
+}
