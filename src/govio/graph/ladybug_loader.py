@@ -27,37 +27,25 @@ import ladybug as lb
 import pandas as pd
 
 from ..errors import translate_lock_error
+from ..graphmodel import (
+    edge_csv_files,
+    integer_attr_names,
+    node_csv_files,
+    parse_edge_csv,
+    parse_node_csv,
+)
 
 # 数值型属性列（TDS 导入的 Col/Standard 属性），入图保持 INT64，
-# 否则 ORDER BY / 数值比较按字符串语义（"10" < "2"）
-_NUMERIC_COLS = {"size", "precision", "scale", "order_no"}
+# 否则 ORDER BY / 数值比较按字符串语义（"10" < "2"）。从元模型 int 属性声明派生。
+_NUMERIC_COLS = integer_attr_names()
 
 _DEFAULT_BUFFER_POOL = 256 * 1024 * 1024
 _DEFAULT_MAX_DB = 1 * 1024 * 1024 * 1024
 _BATCH_SIZE = 500
 
-# 与 falkordb_loader 一致的 CSV -> 节点标签映射
-_NODE_CSVS = {
-    "PhysicalTable.csv": "PhysicalTable",
-    "Col.csv": "Col",
-    "Datasource.csv": "Datasource",
-    "Standard.csv": "Standard",
-    "Metric.csv": "Metric",
-    "Dimension.csv": "Dimension",
-}
-
-# 与 falkordb_loader 一致的 CSV -> 关系类型映射
-_EDGE_CSVS = {
-    "HAS_COLUMN.csv": "HAS_COLUMN",
-    "OWNS.csv": "OWNS",
-    "COMPLIES_WITH.csv": "COMPLIES_WITH",
-    "RELATES_TO.csv": "RELATES_TO",
-    "USES_TABLE.csv": "USES_TABLE",
-    "REFERS_COLUMN.csv": "REFERS_COLUMN",
-    "DERIVED_FROM.csv": "DERIVED_FROM",
-    "DIMENSION_USED.csv": "DIMENSION_USED",
-    "SUPERSEDES.csv": "SUPERSEDES",
-}
+# CSV -> 节点标签 / 关系类型映射（元模型派生，与 falkordb_loader 一致）
+_NODE_CSVS = node_csv_files()
+_EDGE_CSVS = edge_csv_files()
 
 
 def _bt(name: str) -> str:
@@ -68,12 +56,6 @@ def _bt(name: str) -> str:
 def _lit(name: str) -> str:
     """单引号字符串字面量（TABLE_INFO 参数），内部单引号转义。"""
     return "'" + name.replace("'", "''") + "'"
-
-
-def _is_all_empty(series: pd.Series) -> bool:
-    """列值全为空（NaN 或空白字符串）判断。"""
-    filled = series.fillna("").astype(str).str.strip()
-    return bool(filled.eq("").all())
 
 
 def _connect(
@@ -105,59 +87,29 @@ def _connect(
 def _node_spec(filepath: Path) -> tuple[str, list[str], pd.DataFrame]:
     """解析节点 CSV：返回 (label, 属性列, df)。
 
-    首列 `:ID(Label)` 改名为 `id`（作为主键），其余列为属性。
-    `:ID(...)` 列不在首位时重排兜底；缺失时给出可读错误。
+    表头容错（`:ID(...)` 列名识别、位置重排、可读报错）由
+    `graphmodel.parse_node_csv` 单点处理；这里只做 Ladybug 装载适配：
+    ID 列改名 `id`（主键）、int 属性列转数值。
     """
-    df = pd.read_csv(filepath, dtype=str).fillna("")
-    cols = list(df.columns)
-    id_cols = [c for c in cols if c.startswith(":ID(") and c.endswith(")")]
-    if not id_cols:
-        raise ValueError(
-            f"节点表表头不符合规范: {filepath.name} 应以 :ID(NodeType) 开头，"
-            f"实际列: {cols}；请重新运行 meta 各导出步骤生成规范 CSV"
-        )
-    id_col = id_cols[0]
-    label = id_col.removeprefix(":ID(").removesuffix(")")
-    prop_cols = [c for c in cols if c != id_col]
-    df = df[[id_col, *prop_cols]].rename(columns={id_col: "id"})
+    parsed = parse_node_csv(filepath)
+    prop_cols = list(parsed.prop_cols)
+    df = parsed.df.rename(columns={parsed.id_col: "id"})
     for col in prop_cols:
         if col in _NUMERIC_COLS:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype("int64")
-    return label, prop_cols, df
+    return parsed.node_type, prop_cols, df
 
 
 def _edge_spec(filepath: Path) -> tuple[str, str, list[str], pd.DataFrame]:
     """解析边 CSV：返回 (src_label, dst_label, 属性列, df)。
 
-    端点列 `:START_ID(Src)` / `:END_ID(Dst)` 改名 `from` / `to`，其余为属性。
-    端点列不在最前时重排兕底（历史产物可能带 source,target 等杂散列）；
-    全空杂散列直接丢弃并告警；找不到端点列时给出可读错误，
-    不再透出 Ladybug Binder 裸异常。
+    表头容错（端点列名识别、位置重排、全空杂散列丢弃并告警、可读报错）由
+    `graphmodel.parse_edge_csv` 单点处理；这里只做端点列改名 `from` / `to`。
     """
-    df = pd.read_csv(filepath, dtype=str).fillna("")
-    cols = list(df.columns)
-    start_cols = [c for c in cols if c.startswith(":START_ID(") and c.endswith(")")]
-    end_cols = [c for c in cols if c.startswith(":END_ID(") and c.endswith(")")]
-    if not start_cols or not end_cols:
-        raise ValueError(
-            f"边表表头不符合规范: {filepath.name} 应以 :START_ID(...)、:END_ID(...) 开头，"
-            f"实际列: {cols}；请重新运行 meta rel/meta meta 生成规范 CSV，"
-            "或手动把端点列移到表头最前"
-        )
-    start_col, end_col = start_cols[0], end_cols[0]
-    prop_cols = [c for c in cols if c not in (start_col, end_col)]
-    stray = [c for c in prop_cols if _is_all_empty(df[c])]
-    if stray:
-        print(
-            f"⚠ {filepath.name}: 杂散/空列 {stray} 已丢弃（边表属性列不允许全空杂散列）",
-            file=sys.stderr,
-        )
-        prop_cols = [c for c in prop_cols if c not in stray]
-    df = df[[start_col, end_col, *prop_cols]]
-    src = start_col.removeprefix(":START_ID(").removesuffix(")")
-    dst = end_col.removeprefix(":END_ID(").removesuffix(")")
-    df = df.rename(columns={start_col: "from", end_col: "to"})
-    return src, dst, prop_cols, df
+    parsed = parse_edge_csv(filepath)
+    prop_cols = list(parsed.prop_cols)
+    df = parsed.df.rename(columns={parsed.start_col: "from", parsed.end_col: "to"})
+    return parsed.source_type, parsed.target_type, prop_cols, df
 
 
 def _node_ddl(label: str, prop_cols: list[str]) -> str:
