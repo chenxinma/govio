@@ -297,7 +297,7 @@ class ChangeSet:
     edges: dict[str, EntityChanges]
 
     def report_changes(self) -> dict[str, dict]:
-        """import-report.json 的 `changes` 结构（三键口径，不含 deleted）。"""
+        """import-report.json 的 `changes` 结构（四键口径：added/updated/skipped/deleted）。"""
         changes: dict[str, dict] = {
             "nodes": {},
             "edges": {},
@@ -610,18 +610,33 @@ class MetadataRepository:
         ]
         return pd.DataFrame(data, columns=["node_id", *columns])
 
+    def peek_changes(self) -> dict[str, dict]:
+        """只读增量累计，返回报告用 changes 结构（四键，含 totals），不清零。
+
+        易失败动作（写报告）前用 peek，成功后用 take_changes 清零，
+        失败时增量计数不丢（PR#29 评审）。
+        """
+        rows = self._conn.execute(
+            "SELECT kind, entity, category, count FROM pending_changes ORDER BY rowid"
+        ).fetchall()
+        return self._collect_changes(rows)
+
     def take_changes(self) -> dict[str, dict]:
-        """取走并清零增量累计，返回报告用 changes 结构（三键，含 totals）。"""
-        changes: dict[str, dict] = {
-            "nodes": {},
-            "edges": {},
-            "totals": dict.fromkeys(REPORT_CHANGE_KEYS, 0),
-        }
+        """取走并清零增量累计，返回报告用 changes 结构（四键，含 totals）。"""
         rows = self._conn.execute(
             "SELECT kind, entity, category, count FROM pending_changes ORDER BY rowid"
         ).fetchall()
         self._conn.execute("DELETE FROM pending_changes")
         self._conn.commit()
+        return self._collect_changes(rows)
+
+    @staticmethod
+    def _collect_changes(rows: list) -> dict[str, dict]:
+        changes: dict[str, dict] = {
+            "nodes": {},
+            "edges": {},
+            "totals": dict.fromkeys(REPORT_CHANGE_KEYS, 0),
+        }
         for kind, entity, category, count in rows:
             if category not in REPORT_CHANGE_KEYS:
                 continue
@@ -725,7 +740,11 @@ class MetadataRepository:
             for entity in group:
                 if group[entity].rows.empty:
                     continue
-                wave = WAVE_ENTITIES[entity]
+                wave = WAVE_ENTITIES.get(entity)
+                if wave is None:
+                    raise IngestViolationError(
+                        f"实体 {entity} 未声明摄取波次（WAVE_ENTITIES 需与 graphmodel 同步）"
+                    )
                 missing = [
                     p
                     for p in WAVE_PREREQS[wave]

@@ -18,6 +18,7 @@ from govio.metadata.repository import (
     ChangeSet,
     DanglingReferenceError,
     EntityChanges,
+    IngestViolationError,
     MetadataRepository,
     WaveViolationError,
     classify_rows,
@@ -769,3 +770,48 @@ def test_standard_snapshot_deleted_is_entity_wide(tmp_path):
     assert cs.nodes["Standard"].counts()["deleted"] == 1
     repo.apply(cs)
     assert repo.snapshot()["Standard.csv"].df["standard_id"].tolist() == ["s1"]
+
+
+def test_peek_changes_does_not_clear(tmp_path):
+    """peek_changes 只读不清零，take_changes 取走清零（PR#29 评审 #2 支撑语义）。"""
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    repo.apply(
+        repo.diff(
+            {
+                "Standard": _pt_frame(
+                    {"node_id": "ST1", "standard_id": "s1", "name": "N"}
+                )
+            }
+        )
+    )
+    peek1 = repo.peek_changes()
+    peek2 = repo.peek_changes()
+    assert peek1 == peek2
+    assert peek1["totals"]["added"] == 1
+    assert repo.take_changes() == peek1
+    after = repo.peek_changes()
+    assert after["totals"]["added"] == 0
+    assert after["totals"]["deleted"] == 0
+
+
+def test_wave_table_covers_all_graphmodel_entities():
+    """防漂移（PR#29 评审 #3）：graphmodel 新增实体必须同步声明摄取波次。"""
+    from govio.graphmodel import EDGE_SPECS, NODE_SPECS
+    from govio.metadata.repository import WAVE_ENTITIES
+
+    declared = {s.node_type for s in NODE_SPECS} | {s.edge_type for s in EDGE_SPECS}
+    assert set(WAVE_ENTITIES) == declared
+
+
+def test_wave_check_unknown_entity_readable_error(tmp_path, monkeypatch):
+    """WAVE_ENTITIES 缺实体时抛可读错误而非 KeyError（PR#29 评审 #3）。"""
+    from govio.metadata.repository import WAVE_ENTITIES
+
+    repo = MetadataRepository(tmp_path / "meta.sqlite3")
+    cs = repo.diff({"Standard": _pt_frame({"node_id": "ST1", "standard_id": "s1"})})
+    monkeypatch.setattr(
+        "govio.metadata.repository.WAVE_ENTITIES",
+        {k: v for k, v in WAVE_ENTITIES.items() if k != "Standard"},
+    )
+    with pytest.raises(IngestViolationError, match="未声明摄取波次"):
+        repo.apply(cs)

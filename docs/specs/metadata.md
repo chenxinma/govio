@@ -569,6 +569,7 @@ apply(changeset, record_changes=True) -> None
 snapshot() -> dict                 # 当前状态快照
 node_frame(node_type) -> DataFrame | None
 export_csv(output) -> list[Path]   # 导出 CSV（列序按元模型规范化，供 loader 消费）
+peek_changes() -> dict             # 只读分类计数（不清零，供易失败动作前置读取）
 take_changes() -> dict             # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
 adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 ```

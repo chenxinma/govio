@@ -13,6 +13,7 @@
 import json
 
 import pandas as pd
+import pytest
 
 from govio.metadata.import_report import (
     REPORT_FILE,
@@ -21,7 +22,7 @@ from govio.metadata.import_report import (
     run_validation_checks,
     write_import_report,
 )
-from govio.metadata.repository import classify_rows, read_csv_dir
+from govio.metadata.repository import MetadataRepository, classify_rows, read_csv_dir
 
 # ---------------------------------------------------------------------------
 # classify_rows（收编 metadata.repository，口径锁定）
@@ -245,3 +246,35 @@ def test_write_import_report_roundtrip(tmp_path):
     assert path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data == report
+
+
+def test_write_import_report_failure_keeps_changes(tmp_path, monkeypatch):
+    """写报告失败不丢增量计数（PR#29 评审 #2）：peek→写→成功后才清零。"""
+    from govio.cli.meta import graph_ops
+
+    df_std = pd.DataFrame([{"node_id": "ST1", "standard_id": "s1", "name": "N"}])
+    with MetadataRepository() as repo:
+        repo.apply(repo.diff({"Standard": df_std}))
+        repo.export_csv(tmp_path)
+
+    real_write = graph_ops.write_import_report
+
+    def _boom(report, path):
+        raise OSError("disk full")
+
+    class _NoConfig:
+        def load(self):
+            return {}
+
+    monkeypatch.setattr(graph_ops, "write_import_report", _boom)
+    monkeypatch.setattr(graph_ops, "ConfigManager", _NoConfig)
+    with pytest.raises(OSError):
+        graph_ops._write_import_report(tmp_path, "update", None)
+
+    with MetadataRepository() as repo:
+        assert repo.peek_changes()["totals"]["added"] == 1
+
+    monkeypatch.setattr(graph_ops, "write_import_report", real_write)
+    graph_ops._write_import_report(tmp_path, "update", None)
+    with MetadataRepository() as repo:
+        assert repo.peek_changes()["totals"]["added"] == 0

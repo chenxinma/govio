@@ -235,6 +235,15 @@ def step_std_export(
 
     std_loader = StandardLoader(kundb, workspace_uuid)
     df_stds = std_loader.Standard.reset_index(drop=True)
+
+    # 空结果守卫：TDS 返回空更像源故障而非「删光」，早退不产生 deleted（PR#29 评审）
+    if df_stds.empty:
+        print(
+            "❌ TDS 未返回任何数据标准（未写入任何 CSV，既有 Standard 状态保持不变）",
+            file=sys.stderr,
+        )
+        return
+
     assign_node_ids(df_stds, "Standard", "standard_id")
 
     repo = repo or MetadataRepository()

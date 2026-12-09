@@ -157,8 +157,9 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
 
     默认写入 <output>/import-report.json，`--report` 可指定别处。
     报告数据源为元数据仓储（A4 步骤 2）：先收编 --output 目录现状（手工/旧产物
-    目录与仓储丢失重建的同一通道），再从 snapshot 出计数/校验、take_changes
-    出增量（取走清零，import-delta.json 机制已退役）。
+    目录与仓储丢失重建的同一通道），再从 snapshot 出计数/校验、peek_changes
+    只读增量，写报告成功后 take_changes 清零（失败不丢计数；import-delta.json
+    机制已退役）。
 
     Args:
         output: 导入任务的 CSV 目录
@@ -167,14 +168,16 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
     """
     graph_config = ConfigManager().load()
     backend = (graph_config.get("graph") or {}).get("backend") or "none"
-    repo = MetadataRepository()
-    repo.adopt_csv_dir(output)
-    changes = repo.take_changes()
-    report = build_import_report(
-        repo.snapshot(), output, mode=graph_mode, backend=backend, changes=changes
-    )
-    path = Path(report_arg) if report_arg else output / REPORT_FILE
-    write_import_report(report, path)
+    with MetadataRepository() as repo:
+        repo.adopt_csv_dir(output)
+        # 先 peek 后清零：写报告失败时增量计数不丢（PR#29 评审）
+        changes = repo.peek_changes()
+        report = build_import_report(
+            repo.snapshot(), output, mode=graph_mode, backend=backend, changes=changes
+        )
+        path = Path(report_arg) if report_arg else output / REPORT_FILE
+        write_import_report(report, path)
+        repo.take_changes()
     print(f"\n✓ 校验报告已写入: {path}（校验结果: {report['summary']['status']}）")
 
 
