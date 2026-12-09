@@ -1,8 +1,8 @@
 # govio 0.9.0 release notes（草稿）
 
-> **状态**：草稿（A2 产出，与 A7 breaking 攒一次发版，决策 D1）。0.9.0 发版由 owner 按
+> **状态**：已发布（v0.9.0 @ 2026-12-09，[GitHub Release](https://github.com/chenxinma/govio/releases/tag/v0.9.0)；发版实测记录见 `docs/release.md` v0.9.0 节；A2 产出，与 A7 breaking 攒一次发版，决策 D1）。0.9.0 发版由 owner 按
 > `docs/release.md` 执行：升版（pyproject/uv.lock/install/packaging 统一）、tag、四资产、
-> GitHub Release、PyPI。发版时按 release.md §5 补齐：资产 SHA256 表、`compare/v0.8.2...v0.9.0`
+> GitHub Release、PyPI。发版时已按 release.md §5 补齐：资产 SHA256 表、`compare/v0.8.2...v0.9.0`
 > 链接、安装步骤；本文的 breaking 清单与兼容性声明直接汇入 Release notes。
 
 ## 主线变更

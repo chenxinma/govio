@@ -43,7 +43,7 @@ uv build
 uv run package_skills.py       # → dist/govio-skills.zip
 ```
 
-**校验 `govio-skills.zip` 条目数 = 22**，且：
+**校验 `govio-skills.zip` 条目数与 skills 目录内容一致（v0.9.0 为 **21** = v0.8.x 的 22 − A2 删除的 `govio-query/reference-networkx.md`；skills 内容变更时同步更新此基准），且：
 
 - 含 `skills/govio-observe/assets/visualize-relations-schema.json`（skill 自带资源，`.gitignore` 已加例外放行）
 - 不含 `skills/govio/assets/**`（派生数据，由 `govio-cli meta graph` 生成，永不入包）
@@ -57,7 +57,17 @@ unzip -v dist/govio-skills.zip | awk 'NR>3 && $8!="" {print $7, $8}' | sort > /t
 # 与主工作树的同款输出 diff，应完全一致（zip 容器时间戳不同属正常）
 ```
 
-> 历史坑：干净检出曾只有 **21** 条目 —— `.gitignore` 的宽泛 `assets/` 规则吞掉了上面那个 schema 文件，只有存在本地残留的开发机才打出 22 条目。分发类结论必须在干净检出里验证。
+> 历史坑：干净检出曾只有 **21** 条目 —— `.gitignore` 的宽泛 `assets/` 规则吞掉了上面那个 schema 文件，只有存在本地残留的开发机才打出 22 条目。分发类结论必须在干净检出里验证。（注：v0.9.0 的 21 条目是另一回事——skills 内容变更导致，schema 文件在包内。）
+
+## v0.9.0 实测记录（参照）
+
+- tag `v0.9.0` @ `aadef16`（轻量 tag）；Release 为 **Latest**，`isDraft=false`、`isPrerelease=false`
+- 四资产 SHA256：`govio-skills.zip` `c2c98004…`（60,322 B / **21 条目** = 22 − A2 删除的 `govio-query/reference-networkx.md`）、`chocolate.zip` `9b965c35…`（5,802,728 B，与 v0.8.x 相同）、`govio-0.9.0-py3-none-any.whl` `ef3b097e…`（176,537 B）、`govio-0.9.0.tar.gz` `70aa2abc…`（4,056,055 B）
+- 下载回验（经代理）：四资产哈希均与本地构建一致，`unzip -t chocolate.zip` 无错
+- 构建：延续 v0.8.2 教训——whl/sdist/skills.zip 均在**干净检出**构建（`git clone --branch v0.9.0`）；注意 Windows 下 `python` 可能是 Store 桩（静默 exit 49 不产出），`package_skills.py` 用 venv 解释器执行
+- 测试基线：**714 passed / 18 skipped**（较 v0.8.2 的 634+18 新增 80）
+- 范围 `v0.8.2...v0.9.0`：round8 A1–A7 架构精简（PR #29）——networkx 后端裁剪 + `meta recommend` 初稿化（两个 breaking 攬一次发版，决策 D1）、graphmodel 单一 schema 源、MetadataRepository + ChangeSet 仓储化（merge.py / import-delta.json 退役）、摄取波次内核强制 + deleted 诚实 diff、B′ 三处重复收敛、import-linter / ADR / golden 契约安全网；另含 PR 评审修复与 Windows 句柄竞争 flake 修复
+- 备注：PyPI 待 owner `uv publish dist/govio-0.9.0*`；发布前 `uv tool install govio` 仍装旧版，Release notes 已附 wheel 过渡安装命令
 
 ## 4. 四个 Release 资产（缺一不可）
 
