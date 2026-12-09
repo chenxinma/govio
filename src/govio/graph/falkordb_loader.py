@@ -6,8 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pandas as pd
 from falkordb import FalkorDB
+
+from ..graphmodel import (
+    edge_csv_files,
+    node_csv_files,
+    parse_edge_csv,
+    parse_node_csv,
+)
 
 
 def delete_falkordb_graph(host: str, port: int, graph_name: str) -> None:
@@ -89,26 +95,9 @@ def import_csv_to_falkordb(
 
 _BATCH_SIZE = 500
 
-_NODE_CSVS = {
-    "PhysicalTable.csv": "PhysicalTable",
-    "Col.csv": "Col",
-    "Datasource.csv": "Datasource",
-    "Standard.csv": "Standard",
-    "Metric.csv": "Metric",
-    "Dimension.csv": "Dimension",
-}
-
-_EDGE_CSVS = {
-    "HAS_COLUMN.csv": "HAS_COLUMN",
-    "OWNS.csv": "OWNS",
-    "COMPLIES_WITH.csv": "COMPLIES_WITH",
-    "RELATES_TO.csv": "RELATES_TO",
-    "USES_TABLE.csv": "USES_TABLE",
-    "REFERS_COLUMN.csv": "REFERS_COLUMN",
-    "DERIVED_FROM.csv": "DERIVED_FROM",
-    "DIMENSION_USED.csv": "DIMENSION_USED",
-    "SUPERSEDES.csv": "SUPERSEDES",
-}
+# CSV -> 节点标签 / 关系类型映射（元模型派生，与 ladybug_loader 一致）
+_NODE_CSVS = node_csv_files()
+_EDGE_CSVS = edge_csv_files()
 
 
 def _build_node_merge_query(label: str, prop_cols: list[str]) -> str:
@@ -157,9 +146,13 @@ def upsert_csv_to_falkordb(
         filepath = csv_path / filename
         if not filepath.exists():
             continue
-        df = pd.read_csv(filepath, dtype=str).fillna("")
-        cols = list(df.columns)
-        prop_cols = cols
+        try:
+            parsed = parse_node_csv(filepath)
+        except ValueError:
+            # 表头无可识别 ID 列：与旧版静默跳过一致（FRD §3 容错统一差异说明）
+            continue
+        df = parsed.df
+        prop_cols = list(df.columns)
         query = _build_node_merge_query(label, prop_cols)
         print(f"  {filename}: {query}")
         total = 0
@@ -173,13 +166,15 @@ def upsert_csv_to_falkordb(
         filepath = csv_path / filename
         if not filepath.exists():
             continue
-        df = pd.read_csv(filepath, dtype=str).fillna("")
-        cols = list(df.columns)
-        if len(cols) < 2 or not cols[0].startswith(":START_ID("):
+        try:
+            parsed = parse_edge_csv(filepath)
+        except ValueError:
+            # 表头无可识别端点列：与旧版静默跳过一致（FRD §3 容错统一差异说明）
             continue
-        src_label = cols[0].removeprefix(":START_ID(").removesuffix(")")
-        dst_label = cols[1].removeprefix(":END_ID(").removesuffix(")")
-        prop_cols = cols[2:]
+        df = parsed.df
+        src_label = parsed.source_type
+        dst_label = parsed.target_type
+        prop_cols = list(parsed.prop_cols)
         query = _build_edge_merge_query(src_label, dst_label, rel_type, prop_cols)
         print(f"  {filename}: {query}")
         total = 0

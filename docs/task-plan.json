@@ -907,6 +907,325 @@
       }
     ]
   },
+  "round8": {
+    "goal": "架构演进（2026-12-07 讨论稿确认）：方向 A 元数据内核（领域存储 + 端口适配器替换「CSV 协议 + CLI 编排」）+ 方向 B 语义内核与增量物化（MetricIR/QueryPlan 分层、「初稿→核验→定稿」治理工作流、delta 物化与元数据生命周期）。设计全文见 docs/plans/2026-12-07-architecture-optimization-discussion.md",
+    "rulings": {
+      "图库后端裁剪": "去除 networkx，仅保留 FalkorDB + Ladybug；cmd_networkx 的 exec() 查询面随之消失（src/ 唯一 exec 调用点），查询收敛纯 Cypher；networkx 库依赖保留（observe visualizer）",
+      "CSV 协议退役": "CSV 是 FalkorDB 数值 ID 时代凑齐再导入的暂存协议，约束已随确定性字符串 ID 解除；降级为导出格式，内部协议换 MetadataRepository + ChangeSet",
+      "摄取波次": "Wave 1（Datasource/PT/Col/OWNS/HAS_COLUMN 原子批次）→ Standard（独立）→ COMPLIES_WITH（依赖 Col）→ RELATES_TO/指标（依赖 PT/Col）；分类增量 + 删除墓碑（源侧事实可墓碑，治理决策永不自动删）",
+      "语义模型分层": "MetricDef IR（元数据域）+ QueryPlan（执行上下文域），cte_refs/filters 值为绑定不进语义内核；关系型 SQL 与 Cypher 是两个编译目标不共用 IR",
+      "初稿→核验→定稿": "机器推测权与人定稿权分离；RELATES_TO/COMPLIES_WITH 只经人员核验产生（meta review）；meta recommend 直写贯标边行为变更，--apply-directly 逃生阀过渡",
+      "范围纪律（后补定）": "本轮目的为精简现有实现而非堆砌功能：MetricIR/QueryPlan 分层、MetricResolver、delta 物化、meta review 机制、信任信号增强（聚合信任级/facts-only/observe 门禁）、生命周期图侧建模全部移出实施范围（backlog）；仅保留 B′ 三处重复收敛与 recommend 行为纠正"
+    },
+    "execution": "范围纪律：精简范式——只做净删除/收敛项，不做新增能力（原 B 的机制设计已移出至 backlog）。批次 1（A1/A2/A6 并行）：安全网、networkx 裁剪、SQL 去重；批次 2（A3/A7 并行）：schema 单一源、行为纠正；批次 3（A4→A5 串行）：仓储化与分类增量。每任务 subagent 实现 + 父代理验收回写本计划；A1 是所有重构的安全网，不依赖其余任务即可先行；跨任务共享文档（docs/roadmap.md、docs/specs/README.md）由整合者统一维护",
+    "tasks": [
+      {
+        "id": "A1",
+        "dir": "docs/tasks/A1-architecture-guardrails",
+        "title": "架构安全网：import-linter 依赖规则 + ADR + skills↔CLI 契约测试",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "pyproject.toml",
+          ".github/workflows/ci.yml",
+          "docs/adr/",
+          "tests/test_skill_cli_contract.py",
+          "docs/tasks/A1-architecture-guardrails/"
+        ],
+        "deliverables": [
+          "import-linter 进 CI 门禁：tools→core 单向、core/graph/metadata ↛ cli、observe_data.core ↛ tools（把 AGENTS.md 约定变机器强制）",
+          "ADR 模板 + 首批 3 篇：CSV 协议→导出格式、Ladybug copy-on-write 代际、查询面 exec 移除",
+          "skills↔CLI JSON 输出契约 contract test（success/error 字段形状、stdout/stderr 双路、退出码），防技能解析面无回归保障"
+        ],
+        "summary": "架构安全网三护栏落地：import-linter 五组合约进 CI 第四门禁（5 kept/0 broken）、docs/adr/ 模板+ADR-001~003 成稿、tests/test_skill_cli_contract.py 25 例形状契约 golden 测试（sql build/caliber、observe 信封族、query 摘要行+JSONL，全部离线可跑）；反向验证两处改坏即红、还原全绿；四门禁全绿（ruff check / ruff format --check / pytest 665 passed 18 skipped / lint-imports）；uv.lock+uv.lock.pypi 双源纪律收尾。src/govio 零改动。",
+        "files": [
+          "docs/adr/TEMPLATE.md",
+          "docs/adr/ADR-001-csv-protocol-as-export-format.md",
+          "docs/adr/ADR-002-ladybug-copy-on-write-generations.md",
+          "docs/adr/ADR-003-query-pure-cypher.md",
+          ".github/workflows/ci.yml",
+          "pyproject.toml",
+          "tests/test_skill_cli_contract.py",
+          "tests/golden/inputs/query_build_basic.json",
+          "tests/golden/sql_build_basic.sql",
+          "tests/golden/sql_caliber_results.schema.json",
+          "tests/golden/observe_envelope.schema.json",
+          "tests/golden/query_summary_line.pattern",
+          "tests/golden/query_result_record.schema.json",
+          "docs/tasks/A1-architecture-guardrails/FRD.md",
+          "docs/tasks/A1-architecture-guardrails/design.md",
+          "docs/tasks/A1-architecture-guardrails/progress.md",
+          "docs/tasks/A1-architecture-guardrails/status.json",
+          "uv.lock",
+          "uv.lock.pypi"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A2",
+        "dir": "docs/tasks/A2-remove-networkx-backend",
+        "title": "图库后端裁剪：去除 networkx，仅保留 FalkorDB + Ladybug",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "src/govio/graph/",
+          "src/govio/core/",
+          "src/govio/cli/",
+          "src/govio/metadata/caliber.py",
+          "src/govio/__init__.py",
+          "tests/",
+          "skills/",
+          "docs/specs/",
+          "docs/tasks/A2-remove-networkx-backend/"
+        ],
+        "deliverables": [
+          "删 graph/networkx_graph.py、graph/networkx_loader.py、skills/govio-query/reference-networkx.md；GraphFactory/AssetsGenerator/caliber/query/onboard/config/graph_ops 各减一分支",
+          "exec() 查询面消失（cmd_networkx），query 退出码契约同步；data-model.md「Graph Output」GML 小节废弃",
+          "15+ 测试文件（含 tests/regression/）迁移 Ladybug 嵌入式后端；breaking 清单（onboard --gml-path、query Python 模式、NetworkXGraph 导出、graph.networkx 配置段）进 release notes；存量 networkx 配置实现上不做迁移/引导（自然报错，用户重置由 owner 线下引导，D2）",
+          "文档同步：graph.md / config.md / cli.md / data-model.md / AGENTS.md 树 / specs README"
+        ],
+        "summary": "networkx 图后端裁剪完成：删除 networkx_graph/networkx_loader 与 cmd_networkx（src/ 唯一 exec 点），FalkorDB+Ladybug 双后端化；16 个测试文件迁 Ladybug（15 个 networkx 专属用例随行为删除）；specs/AGENTS/skills 同步；A2+A7 breaking 九项落 release notes 草稿；四门禁全绿（659 passed/18 skipped，lint-imports 5 kept）",
+        "files": [
+          "src/govio/graph/networkx_graph.py",
+          "src/govio/graph/networkx_loader.py",
+          "src/govio/graph/__init__.py",
+          "src/govio/__init__.py",
+          "src/govio/core/graph_factory.py",
+          "src/govio/core/assets_generator.py",
+          "src/govio/cli/query.py",
+          "src/govio/cli/main.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/config.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/metadata/caliber.py",
+          "src/govio/metadata/import_report.py",
+          "skills/govio-query/reference-networkx.md",
+          "skills/govio-query/SKILL.md",
+          "skills/govio/SKILL.md",
+          "docs/specs/graph.md",
+          "docs/specs/config.md",
+          "docs/specs/cli.md",
+          "docs/specs/data-model.md",
+          "docs/specs/core.md",
+          "docs/specs/metadata.md",
+          "AGENTS.md",
+          "tests/test_graph_factory.py",
+          "tests/test_lazy_imports.py",
+          "tests/test_config_manager.py",
+          "tests/test_assets_generator.py",
+          "tests/test_import_report.py",
+          "tests/test_exit_codes.py",
+          "tests/test_meta_idempotent.py",
+          "tests/test_caliber_cli.py",
+          "tests/test_caliber_compare.py",
+          "tests/test_caliber_dimension_compare.py",
+          "tests/test_skill_cli_contract.py",
+          "tests/test_onboard.py",
+          "tests/test_onboard_noninteractive.py",
+          "tests/regression/conftest.py",
+          "tests/regression/test_query_cli.py",
+          "tests/regression/README.md",
+          "docs/tasks/A2-remove-networkx-backend/FRD.md",
+          "docs/tasks/A2-remove-networkx-backend/design.md",
+          "docs/tasks/A2-remove-networkx-backend/release-notes-0.9.0-draft.md",
+          "docs/tasks/A2-remove-networkx-backend/progress.md",
+          "docs/tasks/A2-remove-networkx-backend/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A3",
+        "dir": "docs/tasks/A3-graphmodel-single-source",
+        "title": "graphmodel.py 单一 schema 源（元模型）",
+        "status": "done",
+        "dependsOn": [
+          "A1"
+        ],
+        "batch": 2,
+        "ownFiles": [
+          "src/govio/graphmodel.py",
+          "src/govio/metadata/node_id.py",
+          "src/govio/cli/meta/",
+          "src/govio/graph/",
+          "src/govio/metadata/import_report.py",
+          "tests/",
+          "docs/tasks/A3-graphmodel-single-source/"
+        ],
+        "deliverables": [
+          "节点/边类型、属性、业务键、CSV 表头、必填校验单点声明；生成 CSV 序列化/反序列化 + 导入校验规则（duplicate/missing/orphan）+ data-model.md",
+          "write_node_csv / import_report / loader 表头容错改由元模型驱动（行为不变，golden 测试锁定）",
+          "AGENTS.md 目录注释生成为可选项（待决策点 3：同步规则改生成产物路线）"
+        ],
+        "summary": "graphmodel.py 元模型单点声明（6 节点 9 边/表头/必填/A.3 diff_key）落地，CSV 解析器收编两个 loader 表头容错，import_report 校验数据驱动，write_node_csv/NODE_PREFIXES 同源；CSV golden 迁移前后逐字节一致，data-model.md 生成物入仓 + CI --check 防漂移，四门禁全绿（682 passed）",
+        "files": [
+          "src/govio/graphmodel.py",
+          "src/govio/metadata/node_id.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/merge.py",
+          "src/govio/graph/ladybug_loader.py",
+          "src/govio/graph/falkordb_loader.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/golden/graphmodel/",
+          ".github/workflows/ci.yml",
+          "docs/specs/metadata.md",
+          "docs/tasks/A3-graphmodel-single-source/FRD.md",
+          "docs/tasks/A3-graphmodel-single-source/design.md",
+          "docs/tasks/A3-graphmodel-single-source/progress.md"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A4",
+        "dir": "docs/tasks/A4-metadata-repository",
+        "title": "MetadataRepository + ChangeSet（仓储化）",
+        "status": "done",
+        "dependsOn": [
+          "A3"
+        ],
+        "batch": 3,
+        "ownFiles": [
+          "src/govio/metadata/repository.py",
+          "src/govio/cli/meta/",
+          "src/govio/metadata/import_report.py",
+          "tests/",
+          "docs/tasks/A4-metadata-repository/"
+        ],
+        "deliverables": [
+          "嵌入式仓储（已拍板 D3：~/.govio/ 下，SQLite 或 DuckDB 载体择一）：apply(ChangeSet) / snapshot() / diff() / export_csv()；CSV 降级为导出格式（falkordb-bulk-loader 互操作保留）",
+          "ChangeSet 一等公民（added/updated/skipped/deleted），收编 merge.py 业务键分类，merge.py 退役",
+          "import-report 改从仓储读，changes 口径与 CLI 输出契约不变（run-manifest 溯源已移出至 backlog B6）"
+        ],
+        "summary": "MetadataRepository+ChangeSet 仓储化完成：SQLite 仓储（apply/snapshot/diff/export_csv）承载元数据状态，CSV 降为导出格式；strangler fig 四步提交（影子落地→import-report 改读仓储→loader 消费 ChangeSet→merge.py 删除），import-delta.json 退役；694 passed/18 skipped，四门禁全绿，golden/报告口径/CLI 契约/幂等逐项验证",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/__init__.py",
+          "src/govio/cli/meta/merge.py",
+          "tests/conftest.py",
+          "tests/test_repository.py",
+          "tests/test_import_report.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A4-metadata-repository/FRD.md",
+          "docs/tasks/A4-metadata-repository/design.md",
+          "docs/tasks/A4-metadata-repository/progress.md"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A5",
+        "dir": "docs/tasks/A5-ingest-waves-lifecycle",
+        "title": "摄取波次 DAG 与分类增量（deleted 诚实 diff）",
+        "status": "done",
+        "dependsOn": [
+          "A4"
+        ],
+        "batch": 3,
+        "ownFiles": [
+          "src/govio/metadata/repository.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/",
+          "tests/",
+          "docs/tasks/A5-ingest-waves-lifecycle/"
+        ],
+        "deliverables": [
+          "Wave 1–4 依赖强制（引用完整性升为仓储层约束，替代文档纪律）；Wave 1 原子批次（部分应用不产生孤儿列）",
+          "分类 diff 键与删除语义：源侧事实（表/列/标准）随快照 diff 产生 deleted 分类；治理决策（贯标/关系/指标）永不自动删；已拍板 D5：deleted 仅进口径报告（import-report changes 增 deleted 计数），图中幽灵留待 rebuild 清理；级联影响报告/图侧墓碑建模移出至 backlog B6"
+        ],
+        "summary": "Wave 1–4 依赖强制升为仓储内核校验（apply 整批校验先行+失败回滚=原子性，违规报缺哪个前置 Wave 的什么实体）；分类键语义补强（Standard 容忍 pivot 动态列漂移）；删除语义二分——源侧事实范围内快照 diff 产生 deleted、治理决策永不自动删，deleted 仅进 import-report changes 四键口径（D5 方案 A），图中幽灵留 --mode rebuild 清理。709 passed / 18 skipped，四门禁全绿。",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_repository.py",
+          "tests/test_meta_idempotent.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A5-ingest-waves-lifecycle/FRD.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/design.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/progress.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A6",
+        "dir": "docs/tasks/A6-sql-dedup",
+        "title": "B′ 三处重复收敛（表达式归一 / 约束 / type 词汇单点）",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "src/govio/core/sql_builder.py",
+          "src/govio/metadata/caliber.py",
+          "src/govio/cli/sql.py",
+          "tests/",
+          "docs/tasks/A6-sql-dedup/"
+        ],
+        "deliverables": [
+          "表达式归一单点：caliber._canonical_expr 与 sql_builder._resolve_formula 的重复逻辑合一为共享 helper，两处调用（type_parser 收敛同性质）",
+          "约束单点：report_ym 强制过滤规则从 sql_builder._check_report_ym_required 硬编码提为共享常量（两处推断变一处）",
+          "type 词汇归一：MetricInfo.type（\"原子\"/\"派生\"）与 metric_schema.json（\"atomic\"/\"derived\"）在 parse 层统一",
+          "golden SQL 逐字节锁定 + 现有 caliber 用例全绿（纯去重，零行为变更）；零新契约面"
+        ],
+        "summary": "B′ 三处重复收敛完成：表达式归一单点（exprnorm）、约束单点（metric_rules 声明，sql build 与 MetricInfo.time_column 同源）、type 词汇 parse 层双向映射；golden SQL 逐字节锁定全程绿，test_caliber_* 断言零改动全绿。偏差：src/ 净行数 +91（目标文件口径 −37）——两函数实测无逐字重复代码可删，去重收益为单点化。整合者裁定：caliber time_scope 接线违反全局约束③（非 breaking 任务输出须逐字节不变），已按回落方案 A 移除（caliber 恢复原输出）；caliber 与 report_ym 声明的语义对齐属行为变更，留待 owner 决定是否作为未来 breaking 修复。",
+        "files": [
+          "src/govio/exprnorm.py",
+          "src/govio/metric_rules.py",
+          "src/govio/core/sql_builder.py",
+          "src/govio/metadata/caliber.py",
+          "tests/test_sql_builder_golden.py",
+          "tests/test_sql_builder.py",
+          "tests/test_caliber_compare.py",
+          "tests/test_caliber_dimension_compare.py",
+          "docs/tasks/A6-sql-dedup/FRD.md",
+          "docs/tasks/A6-sql-dedup/design.md",
+          "docs/tasks/A6-sql-dedup/progress.md",
+          "docs/tasks/A6-sql-dedup/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      {
+        "id": "A7",
+        "dir": "docs/tasks/A7-recommend-draft-fix",
+        "title": "行为纠正：meta recommend 不直写定稿边（只产初稿文件）",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 2,
+        "ownFiles": [
+          "src/govio/metadata/recommend_entry.py",
+          "src/govio/cli/std_recommend.py",
+          "tests/",
+          "docs/tasks/A7-recommend-draft-fix/"
+        ],
+        "deliverables": [
+          "删除危险行为：k-NN 推荐命中不再直写定稿边 COMPLIES_WITH.csv，只产初稿文件（recommendations_<schema>.csv，人审后经既有 COMPLIES_WITH 导入链路定稿）",
+          "初稿→审定→定稿语义落地仅此一半；meta review/candidates/审计机制移出至 backlog（人审流程今天由人工编辑 JSON + meta rel/compliance 导入已成立）",
+          "specs 同步（metadata.md recommend_entry、cli.md meta recommend 行为变更说明）"
+        ],
+        "summary": "meta recommend 停止直写定稿边 COMPLIES_WITH.csv：data_standard_recommend 每 schema 落推荐初稿 recommendations_<schema>.csv（前两列 :START_ID(Col)/:END_ID(Standard) 与 COMPLIES_WITH 同构、由 node_id.make_id 按 meta meta 同口径业务键确定性生成，其余 11 列为推荐器输出原形状含得分与 Top-N 候选），删 csv_dir 参数与旧 merge 直写块；std_recommend 结尾提示语改为初稿位置+定稿指引（人审→COMPLIES_WITH.csv→meta graph，零新命令）；--apply-directly 经全仓检索确认代码中从未存在，按 D 拍板不引入不保留；业务键缺失行剔除并打印条数。新增 6 用例（tests/test_recommend_draft.py）覆盖初稿形状/行口径/空初稿/提示语/陈旧文件不误报，全量 640 passed/18 skipped、ruff check+format 全绿；metadata.md/cli.md/skills-govio-meta 流程链路同步。breaking 随 0.9.0 发版（D1）。",
+        "files": [
+          "src/govio/metadata/recommend_entry.py",
+          "src/govio/cli/std_recommend.py",
+          "tests/test_recommend_draft.py",
+          "docs/specs/metadata.md",
+          "docs/specs/cli.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/A7-recommend-draft-fix/FRD.md",
+          "docs/tasks/A7-recommend-draft-fix/design.md",
+          "docs/tasks/A7-recommend-draft-fix/progress.md",
+          "docs/tasks/A7-recommend-draft-fix/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      }
+    ]
+  },
   "backlog": [
     {
       "id": "B1",
@@ -934,9 +1253,27 @@
     },
     {
       "id": "B5",
-      "title": "Phase 4 首个功能项",
+      "title": "Phase 5（可信数据分析）首个功能项",
       "priority": "高（下一阶段主线）",
-      "why": "roadmap Phase 4 待办：环比/同比分析（时间偏移 JOIN）、派生指标递归展开（DERIVED_FROM 链拆 CTE）、维度枚举值自动补全、数据质量检核 4 项、Playbook 扩展 4 项。工程化基线已补齐，可回到功能演进。"
+      "why": "roadmap Phase 5（可信数据分析）待办：环比/同比分析（时间偏移 JOIN）、派生指标递归展开（DERIVED_FROM 链拆 CTE）、维度枚举值自动补全、数据质量检核 4 项、Playbook 扩展 4 项。架构精简（Phase 4 / round8 A1–A7）完成后回到功能演进。"
+    },
+    {
+      "id": "B6",
+      "title": "原方向 B 机制设计（已移出精简范围，留作后续功能选项）",
+      "priority": "低（触发式：痛点取证后再启）",
+      "why": "MetricIR/QueryPlan 分层、MetricResolver、B2 仓储权威源、delta 物化与 snapshot ID、生命周期图侧建模（valid_from/valid_to）、meta review 审定工作流机制（candidates 工作区+审计）、信任信号增强（聚合信任级/facts-only/observe load 内置门禁）。均为新增能力，精简范式下不做；若未来出现对应痛点（caliber unknown 归因、资产生成变慢、审定流程人工瓶颈），先取证再立项。讨论记录见 docs/plans/2026-12-07-architecture-optimization-discussion.md §2"
+    },
+    {
+      "id": "B7",
+      "title": "falkordb bulk 路径补导 COMPLIES_WITH 贯标边",
+      "priority": "中",
+      "why": "A3 整合时发现的存量怪例（非 A3 引入）：falkordb_loader.import_csv_to_falkordb（bulk 全量）的关系清单历来不含 COMPLIES_WITH，即 bulk 路径不导入贯标边，与 ladybug 路径不一致。是否为存量缺陷需 owner 判断后立项。"
+    },
+    {
+      "id": "B8",
+      "title": "波次/删除语义声明上收 graphmodel 元模型单点",
+      "priority": "低",
+      "why": "A5 整合建议：WAVE_ENTITIES/WAVE_PREREQS 与 SOURCE_FACT_ENTITIES（删除语义二分）现声明在 repository.py，与 A3「元模型唯一定义点」范式不一致；建议上收 src/govio/graphmodel.py 的 A.3 表一并管理。非缺陷，纯单点化收敛。"
     }
   ]
 }

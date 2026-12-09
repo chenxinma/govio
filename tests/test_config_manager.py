@@ -12,9 +12,7 @@ def test_config_manager_save_and_load():
         manager = ConfigManager(config_path)
 
         # 新格式配置不会被迁移
-        config = {
-            "graph": {"backend": "networkx", "networkx": {"gml_path": "test.gml"}}
-        }
+        config = {"graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}}}
 
         manager.save(config)
         assert config_path.exists()
@@ -30,24 +28,24 @@ def test_config_manager_exists():
 
         assert not manager.exists()
 
-        config = {"backend": "networkx", "networkx": {"gml_path": "test.gml"}}
+        config = {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}}
         manager.save(config)
 
         assert manager.exists()
 
 
-def test_config_manager_validate_networkx():
+def test_config_manager_validate_ladybug():
     with tempfile.TemporaryDirectory() as tmpdir:
         config_path = Path(tmpdir) / "config.yaml"
         manager = ConfigManager(config_path)
 
         valid_config = {
-            "graph": {"backend": "networkx", "networkx": {"gml_path": "test.gml"}}
+            "graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}}
         }
 
         assert manager.validate(valid_config) is True
 
-        invalid_config = {"graph": {"backend": "networkx", "networkx": {}}}
+        invalid_config = {"graph": {"backend": "ladybug", "ladybug": {}}}
 
         with pytest.raises(ValueError):
             manager.validate(invalid_config)
@@ -114,7 +112,7 @@ def test_new_config_not_migrated():
 
         new_config = {
             "metadata": {"kundb": "mysql://host/db", "csv_dir": "/tmp/csv"},
-            "graph": {"backend": "networkx", "networkx": {"gml_path": "test.gml"}},
+            "graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}},
         }
         manager.save(new_config)
 
@@ -129,12 +127,12 @@ def test_validate_new_structure():
         manager = ConfigManager(config_path)
 
         valid_config = {
-            "graph": {"backend": "networkx", "networkx": {"gml_path": "test.gml"}},
+            "graph": {"backend": "ladybug", "ladybug": {"db_path": "test.lbdb"}},
         }
         assert manager.validate(valid_config) is True
 
         invalid_config = {
-            "graph": {"backend": "networkx"},  # 缺少 networkx 配置
+            "graph": {"backend": "ladybug"},  # 缺少 ladybug 配置
         }
         with pytest.raises(ValueError):
             manager.validate(invalid_config)

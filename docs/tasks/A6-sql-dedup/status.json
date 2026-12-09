@@ -1,0 +1,19 @@
+{
+  "task": "A6",
+  "status": "done",
+  "summary": "B′ 三处重复收敛完成：表达式归一单点（exprnorm）、约束单点（metric_rules 声明，sql build 与 MetricInfo.time_column 同源）、type 词汇 parse 层双向映射；golden SQL 逐字节锁定全程绿，test_caliber_* 断言零改动全绿。偏差：src/ 净行数 +91（目标文件口径 −37）——两函数实测无逐字重复代码可删，去重收益为单点化。整合者裁定：caliber time_scope 接线违反全局约束③（非 breaking 任务输出须逐字节不变），已按回落方案 A 移除（caliber 恢复原输出）；caliber 与 report_ym 声明的语义对齐属行为变更，留待 owner 决定是否作为未来 breaking 修复。",
+  "files": [
+    "src/govio/exprnorm.py",
+    "src/govio/metric_rules.py",
+    "src/govio/core/sql_builder.py",
+    "src/govio/metadata/caliber.py",
+    "tests/test_sql_builder_golden.py",
+    "tests/test_sql_builder.py",
+    "tests/test_caliber_compare.py",
+    "tests/test_caliber_dimension_compare.py",
+    "docs/tasks/A6-sql-dedup/FRD.md",
+    "docs/tasks/A6-sql-dedup/design.md",
+    "docs/tasks/A6-sql-dedup/progress.md",
+    "docs/tasks/A6-sql-dedup/status.json"
+  ]
+}

@@ -358,6 +358,10 @@ Generates deterministic 10-character string IDs for graph nodes.
 | Metric | `ME` | `code` |
 | Dimension | `DI` | `code` |
 
+前缀与 CSV 表头格式（`:ID(NodeType)`）由 `govio.graphmodel` 元模型单点声明派生
+（`NODE_PREFIXES = graphmodel.node_prefixes()`，`write_node_csv` 表头取
+`graphmodel.node_id_header()`）；`make_id` / `assign_node_ids` 生成逻辑不变。
+
 ### Functions
 
 ```python
@@ -522,8 +526,8 @@ read_metric_caliber(graph, ref) -> CaliberMetric | None  # code 或节点 ID
 - 输出契约（map 侧消费）：三态取值 `consistent`/`conflict`/`unknown` 与 `differences` 条目
   键 `aspect/expected/found/detail` 不变，`aspect` 集合未新增。
 
-- `read_metric_caliber` 接收调用方注入的图对象（GraphFactory 产物）：NetworkXGraph
-  走 `.G`，FalkorDBGraph/LadybugGraph 走 `.query`；本模块不建连。
+- `read_metric_caliber` 接收调用方注入的图对象（GraphFactory 产物）：FalkorDBGraph/LadybugGraph
+  走 `.query`（Cypher）；本模块不建连。
 
 ---
 ## Relationship Schema (`relationship_schema.json`)
@@ -554,19 +558,36 @@ JSON Schema (draft-07) for datasource declaration files（文件路径 `src/govi
 
 ---
 
+## repository.py
+
+元数据仓储（round8 A4）：以嵌入式 SQLite（`~/.govio/meta.sqlite3`，路径可注入）为载体，CSV 降为导出格式。
+
+```python
+MetadataRepository(path=None)      # 按数据源全限定标识隔离；支持上下文管理器
+diff(frames) -> ChangeSet           # 与仓储现状按业务键分类（分类键消费 graphmodel A.3 声明）
+apply(changeset, record_changes=True) -> None
+snapshot() -> dict                 # 当前状态快照
+node_frame(node_type) -> DataFrame | None
+export_csv(output) -> list[Path]   # 导出 CSV（列序按元模型规范化，供 loader 消费）
+peek_changes() -> dict             # 只读分类计数（不清零，供易失败动作前置读取）
+take_changes() -> dict             # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
+```
+
+- ChangeSet 一等公民：`EntityChanges`（added/updated/skipped/deleted 四分类）+ `report_changes()`；分类口径与下文 `changes` 口径一致
+- `apply` 内核强制摄取波次（Wave 1 原子批次 Datasource/PT/Col/OWNS/HAS_COLUMN → Standard → COMPLIES_WITH 依赖 Col → RELATES_TO/指标依赖 PT/Col）与边引用完整性：违规抛 `WaveViolationError`/`ReferenceIntegrityError` 可读错误；Wave 1 同批部分失败不落半态
+- `diff` 的 deleted 语义二分：源侧事实（表/列/标准）随范围内快照 diff 产生 deleted；治理决策（贯标/关系/指标）永不自动删；deleted 仅进口径报告（changes 四键），图中幽灵留 `--mode rebuild` 清理
+- 原 `merge.py` 与 `import-delta.json` 机制已随仓储化退役
+
+---
+
 ## import_report.py
 
 导入校验报告与增量统计（`meta graph` / `meta import-schema` 的报告产出，与图后端无关）。
 
 ```python
-classify_rows(new_df, existing_df, key_cols) -> dict[str, int]
-# 按业务键把本次输入与已有数据分类：{"added", "updated", "skipped"}
-
-record_merge_delta(csv_dir, category, name, delta) -> None
-# 把一次 merge 的分类计数累计进 <csv_dir>/import-delta.json（category: "nodes" / "edges"）
-
-take_merge_delta(csv_dir) -> dict[str, dict]
-# 读取并清零增量累计，返回 changes 结构（nodes/edges 按类型 + totals）
+# 增量分类已迁 metadata/repository.py（MetadataRepository / ChangeSet / classify_rows），
+# 原 merge.py + import-delta.json 机制退役；changes 由仓储 take_changes() 提供
 
 collect_import_counts(csv_dir) -> dict[str, dict[str, int]]
 # 各节点/边类型导入行数（只统计表头符合约定的固定文件名 CSV）
@@ -580,8 +601,8 @@ write_import_report(report, path) -> Path  # 整体序列化后单次写入，�
 ```
 
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)
-- 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；graph 同步成功后 fold 进报告并清零 `import-delta.json`
-- 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或 name（有 name 列时）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
+- 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；由 `metadata.repository.ChangeSet` 承载，`take_changes()` 取用并清零（`import-delta.json` 机制已退役）
+- 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或必填属性（必填集由 `graphmodel.required_attrs` 元模型声明驱动：业务键 + `name`，属性列存在时检非空、缺列不报）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
 
 ---
 
@@ -600,13 +621,15 @@ make_csv(output, db, workspace_uuid, datasource_file,
 
 ## recommend_entry.py
 
-数据标准推荐入口（老路径 CLI，另一类职责：调用推荐器产出贯标边）。被 `govio-cli meta recommend`（经 `cli/std_recommend.py`）调用。
+数据标准推荐入口（老路径 CLI，另一类职责：调用推荐器产出**推荐初稿**）。被 `govio-cli meta recommend`（经 `cli/std_recommend.py`）调用。
 
 ```python
 data_standard_recommend(output, db, workspace_uuid, schemas: list[str],
-                        datasource_name: str, csv_dir: Path | None = None) -> None
+                        datasource_name: str) -> None
 ```
 
-`schemas` 由调用方从 `Datasource.filter.schemas` 解析后传入；`csv_dir` 为已导入 CSV 目录（读取 `Col.csv` / `Standard.csv`，缺省取 `output`），命中时产出 `COMPLIES_WITH.csv`。
+`schemas` 由调用方从 `Datasource.filter.schemas` 解析后传入。每 schema 落一份推荐初稿 `recommendations_<schema>.csv`（UTF-8、`index=False`，恒落盘、至少有表头），**不直写定稿边 `COMPLIES_WITH.csv`**（breaking，随 0.9.0；原 `csv_dir` 参数随直写一并移除）。
+
+初稿行口径：`recommendation_score > 0` 且业务键（`column` / `recommended_standard_id`）非空，缺失行剔除并在 stdout 打印条数。初稿 13 列：前两列 `:START_ID(Col)` / `:END_ID(Standard)` 与 `COMPLIES_WITH.csv` 表头逐字同构，由 `node_id.make_id` 按 `meta meta` 赋 ID 的同口径业务键确定性生成（与 `Col.csv` / `Standard.csv` 的 `:ID(...)` 必然一致）；其余 11 列为 `batch_recommend` 输出原形状（业务键、注释、类型、推荐标准名、得分、Top-N 候选 JSON）。人工定稿 = 审阅后保留确认行前两列 → 另存 `COMPLIES_WITH.csv` → `meta graph` 导入（指引文案见 `cli/std_recommend.py`）。
 
 `data_standard_recommend` uses custom weights: `table=0.25, name=0.35, comment=0.25, type=0.05, numeric=0.10`.

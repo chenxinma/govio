@@ -11,7 +11,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 
 | Module | Spec | Description |
 |---|---|---|
-| `govio.graph` | [graph.md](graph.md) | Graph backends (NetworkX, FalkorDB, Ladybug), CSV loaders (bulk import + NetworkX CSV→GML), Ladybug 代际指针（copy-on-write + CURRENT 切换） |
+| `govio.graph` | [graph.md](graph.md) | Graph backends (FalkorDB, Ladybug), CSV loaders (bulk import), Ladybug 代际指针（copy-on-write + CURRENT 切换） |
 | `govio.metadata` | [metadata.md](metadata.md) | Metadata loading (TDS/DuckDB/MySQL/PostgreSQL/Trino loaders), recommendation, metric definition caliber conflict check, node ID generation, import validation report |
 | `govio.core` | [core.md](core.md) | Graph factory, asset generation, SQL builder |
 | `govio.cli` | [cli.md](cli.md) | CLI entry points and subcommands |
@@ -20,7 +20,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 | `govio.errors` | (inline) | 并发锁错误分类与退出码契约（GovioLockError=5 / GovioLockFatal=6） |
 | `govio.locks` | (inline) | 跨平台进程级 advisory 锁（Windows msvcrt / POSIX fcntl，持锁者身份记录） |
 | `govio.fsutil` | (inline) | 崩溃安全原子替换与读取（Windows 句柄竞争退避重试） |
-| Data Model | [data-model.md](data-model.md) | Node types, edge types, CSV conventions |
+| Data Model | [data-model.md](data-model.md) | Node types, edge types, CSV conventions（由 `src/govio/graphmodel.py` 元模型生成，CI `--check` 防漂移） |
 | Configuration | [config.md](config.md) | Config file format, datasource definitions, meta config |
 | Packaging | [install.md](../install.md) | 分发打包（`packaging/` 包源 + `scripts/` 打包脚本）：skills zip（`package_skills.py`）、pi 扩展（`scripts/package_pi_extension.py`）、DeepSeek Harness 插件（`scripts/package_harness_plugin.py`）；排除规则与版本注入由 `scripts/_packaging_common.py` 统一实现，三支脚本复用；仅 `skills/govio/assets/` 是派生数据（`.gitignore` 忽略 + 打包排除），`skills/govio-observe/assets/` 属 skill 自带资源（`.gitignore` 例外放行、随包分发） |
 
@@ -43,7 +43,7 @@ Govio ships with AI assistant skills under `skills/`:
 |---|---|
 | pandas | Core data manipulation |
 | sqlalchemy | Database abstraction (TDS, MySQL) |
-| networkx | Local graph backend |
+| networkx | 关系图可视化（observe visualizer；非图库后端） |
 | falkordb | FalkorDB graph client |
 | falkordb-bulk-loader | Bulk CSV import to FalkorDB |
 | ladybug | Embedded local graph database (.lbdb files) |

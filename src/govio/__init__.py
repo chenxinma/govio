@@ -6,7 +6,6 @@ from typing import Any
 __all__ = [
     "FalkorDBGraph",
     "LadybugGraph",
-    "NetworkXGraph",
     "build_metric_sql",
     "main",
 ]
@@ -14,7 +13,6 @@ __all__ = [
 _LAZY_ATTRS = {
     "FalkorDBGraph": ".graph.falkordb_graph",
     "LadybugGraph": ".graph.ladybug_graph",
-    "NetworkXGraph": ".graph.networkx_graph",
     "main": ".cli",
     "build_metric_sql": ".core.sql_builder",
 }

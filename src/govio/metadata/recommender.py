@@ -79,10 +79,10 @@ class StandardRecommender:
         """从 full_table_name 中提取 table_name 部分
 
         Args:
-            full_table_name: 完整表名，格式为 schema.table_name
+            full_table_name: 表全限定标识 `<datasource>.<schema>.<table>`
 
         Returns:
-            table_name 部分
+            table_name 部分（标识最后一段，忽略数据源/schema 前缀）
         """
         if not full_table_name:
             return ""

@@ -1,0 +1,26 @@
+{
+  "task": "A1",
+  "status": "done",
+  "summary": "架构安全网三护栏落地：import-linter 五组合约进 CI 第四门禁（5 kept/0 broken）、docs/adr/ 模板+ADR-001~003 成稿、tests/test_skill_cli_contract.py 25 例形状契约 golden 测试（sql build/caliber、observe 信封族、query 摘要行+JSONL，全部离线可跑）；反向验证两处改坏即红、还原全绿；四门禁全绿（ruff check / ruff format --check / pytest 665 passed 18 skipped / lint-imports）；uv.lock+uv.lock.pypi 双源纪律收尾。src/govio 零改动。",
+  "files": [
+    "docs/adr/TEMPLATE.md",
+    "docs/adr/ADR-001-csv-protocol-as-export-format.md",
+    "docs/adr/ADR-002-ladybug-copy-on-write-generations.md",
+    "docs/adr/ADR-003-query-pure-cypher.md",
+    ".github/workflows/ci.yml",
+    "pyproject.toml",
+    "tests/test_skill_cli_contract.py",
+    "tests/golden/inputs/query_build_basic.json",
+    "tests/golden/sql_build_basic.sql",
+    "tests/golden/sql_caliber_results.schema.json",
+    "tests/golden/observe_envelope.schema.json",
+    "tests/golden/query_summary_line.pattern",
+    "tests/golden/query_result_record.schema.json",
+    "docs/tasks/A1-architecture-guardrails/FRD.md",
+    "docs/tasks/A1-architecture-guardrails/design.md",
+    "docs/tasks/A1-architecture-guardrails/progress.md",
+    "docs/tasks/A1-architecture-guardrails/status.json",
+    "uv.lock",
+    "uv.lock.pypi"
+  ]
+}

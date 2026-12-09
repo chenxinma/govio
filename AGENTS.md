@@ -21,7 +21,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 |---|---|
 | CLI 命令、子命令、参数 | `docs/specs/cli.md` |
 | 配置格式、配置迁移、加密 | `docs/specs/config.md` |
-| 图后端（NetworkX/FalkorDB/Ladybug）、CSV loader | `docs/specs/graph.md` |
+| 图后端（FalkorDB/Ladybug）、CSV loader | `docs/specs/graph.md` |
 | 元数据加载器（TDS/DuckDB/Trino）、推荐器、指标、node_id | `docs/specs/metadata.md` |
 | GraphFactory、AssetsGenerator、sql_builder | `docs/specs/core.md` |
 | ObserveStore、DatabaseManager、comparator、explorer、chart | `docs/specs/observe-data.md` |
@@ -278,11 +278,14 @@ path.read_text()
 
 ```
 src/govio/
-├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, NetworkXGraph, main, build_metric_sql)
+├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
+├── exprnorm.py              # 表达式归一（canonical_expr / resolve_formula_refs，caliber 与 sql_builder 共用）
 ├── fsutil.py                # 崩溃安全原子替换/读取（Windows 句柄竞争退避重试）
+├── graphmodel.py            # 图元模型单点（6 节点 9 边/CSV 表头/必填校验/分类键；data-model.md 生成 --check）
 ├── locks.py                 # 跨平台进程级 advisory 锁（msvcrt/fcntl），持有者身份记录
+├── metric_rules.py          # 指标语义共享声明（report_ym 强制过滤、type 词汇映射）
 ├── cli/                     # CLI entry points
 │   ├── __init__.py          # main() entry
 │   ├── __main__.py
@@ -292,44 +295,46 @@ src/govio/
 │   │   ├── __init__.py      # re-export meta / cmd_* / step_*_export
 │   │   ├── parser.py        # meta() argparse 装配
 │   │   ├── commands.py      # 各 cmd_*（参数校验、退出码、步骤编排）
-│   │   ├── steps.py         # 各 step_*_export（读源 -> 赋 node_id -> 幂等写 CSV）
-│   │   ├── merge.py         # 节点/边 CSV 增量合并与 import-delta 计数
+│   │   ├── steps.py         # 各 step_*_export（读源 -> 赋 node_id -> 幂等写 CSV + 影子写仓储）
 │   │   ├── graph_ops.py     # 图后端装载 / assets 生成 / 导入校验报告
 │   │   ├── common.py        # _build_metadata_loader 与数据源 schema 解析
 │   │   └── constants.py     # DEFAULT_ASSETS_DIR 与 --source 映射
 │   ├── observe.py           # observe command group
 │   ├── onboard.py           # interactive setup wizard
 │   ├── query.py             # knowledge graph query
-│   ├── sql.py               # sql build command
+│   ├── sql.py               # sql build / caliber 命令
 │   └── std_recommend.py     # data standard recommendation
 ├── core/                    # Shared core logic
 │   ├── __init__.py
 │   ├── assets_generator.py  # schema.md, names, metrics_index.md generation
-│   ├── graph_factory.py     # GraphFactory (networkx/falkordb/ladybug)
+│   ├── graph_factory.py     # GraphFactory (falkordb/ladybug)
 │   └── sql_builder.py       # Metric SQL assembly (CTE, atomic/derived)
 ├── graph/                   # Graph database backends
-│   ├── __init__.py          # exports NetworkXGraph, FalkorDBGraph, LadybugGraph
-│   ├── networkx_graph.py
+│   ├── __init__.py          # exports FalkorDBGraph, LadybugGraph
 │   ├── falkordb_graph.py
 │   ├── falkordb_loader.py   # CSV bulk import/upsert to FalkorDB
 │   ├── ladybug_graph.py
 │   ├── ladybug_generation.py  # copy-on-write 代际指针（CURRENT 切换 + GC）
-│   ├── ladybug_loader.py    # CSV bulk import/upsert to Ladybug
-│   └── networkx_loader.py   # CSV → GML conversion (incremental support)
+│   └── ladybug_loader.py    # CSV bulk import/upsert to Ladybug
 ├── metadata/                # Metadata loading and processing
 │   ├── __init__.py
+│   ├── caliber.py           # 口径冲突检测（SQL 事实提取 + 指标声明比对）
 │   ├── database.py          # TDSLoader (base: MetadataLoader)
 │   ├── datasource.py        # DatasourceLoader (datasource.json declaration)
 │   ├── datasource_schema.json  # Datasource declaration JSON Schema
 │   ├── duckdb_loader.py     # DuckDBLoader
 │   ├── export.py            # make_csv（TDS 元数据导出编排）
+│   ├── import_report.py     # 导入校验报告（changes 取自仓储 take_changes）
 │   ├── metric.py            # MetricLoader
 │   ├── metric_schema.json   # Metric definition JSON Schema
+│   ├── mysql_loader.py      # MysqlLoader
 │   ├── node_id.py           # Deterministic 10-char string ID generation
+│   ├── postgres_loader.py   # PostgresLoader
 │   ├── recommend_entry.py   # data_standard_recommend（推荐入口）
 │   ├── recommender.py       # StandardRecommender (k-NN)
 │   ├── relationship.py      # RelationshipLoader
 │   ├── relationship_schema.json  # Relationship definition JSON Schema
+│   ├── repository.py        # MetadataRepository + ChangeSet（SQLite 仓储，CSV 降为导出格式）
 │   ├── standard.py          # StandardLoader
 │   ├── trino_loader.py      # TrinoLoader
 │   └── type_parser.py       # 列类型 -> (size, precision, scale) 共享解析
@@ -403,11 +408,10 @@ db = os.getenv("KUNDB_URL", "")
 
 ### Graph Backends
 
-Govio supports three graph backends:
+Govio supports two graph backends:
 
 | Backend | Config Key | Query Language | File Format |
 |---|---|---|---|
-| NetworkX | `graph.networkx` | Python (exec) | `.gml` |
 | FalkorDB | `graph.falkordb` | Cypher | Redis-based |
 | Ladybug | `graph.ladybug` | Cypher | `.lbdb` (embedded) |
 

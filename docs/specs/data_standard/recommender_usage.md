@@ -6,7 +6,7 @@
 
 ```python
 from govio.metadata.standard import StandardLoader
-from govio.metadata.database import DatabseLoader
+from govio.metadata.database import TDSLoader
 from govio.metadata import create_recommender
 
 # 初始化加载器
@@ -15,7 +15,7 @@ std_loader = StandardLoader(
     workspace_uuid='your-workspace-uuid'
 )
 
-db_loader = DatabseLoader(
+tds_loader = TDSLoader(
     db='mysql://user:password@host:port/database',
     workspace_uuid='your-workspace-uuid',
     schema_limits=['schema1', 'schema2']  # 可选：限制查询的schema
@@ -23,7 +23,7 @@ db_loader = DatabseLoader(
 
 # 加载数据
 std_compliance = std_loader.StdCompliance  # 已贯标列
-all_columns = db_loader.Col  # 所有列
+all_columns = tds_loader.Col  # 所有列
 
 # 创建推荐器
 recommender = create_recommender(
@@ -78,11 +78,11 @@ recommender = StandardRecommender(std_compliance=std_compliance)
 
 # 定义一个列
 column_data = pd.Series({
-    'column': 'schema.table.user_id',
+    'column': 'hr_prod.ihrodb.user_info.user_id',
     'column_name': 'user_id',
-    'full_table_name': 'schema.user_info',
+    'full_table_name': 'hr_prod.ihrodb.user_info',
     'name': '用户信息表',
-    'table_name': 'user_info',  # 从 full_table_name 提取（schema.table_name）
+    'table_name': 'user_info',  # 从 full_table_name 提取最后一段
     'dtype': 'bigint',
     'size': 20,
     'precision': 0,
@@ -148,11 +148,11 @@ recommendations_with_compliant = recommender.batch_recommend(
 
 | 列名 | 类型 | 说明 |
 |------|------|------|
-| column | str | 完整列名（schema.table.column） |
+| column | str | 列全限定标识（`<datasource>.<schema>.<table>.<column>`） |
 | column_name | str | 列名 |
-| full_table_name | str | 完整表名（schema.table） |
+| full_table_name | str | 表全限定标识（`<datasource>.<schema>.<table>`） |
 | name | str | 列注释 |
-| table_name | str | 表名（从 full_table_name 的 schema.table_name 格式中提取，仅保留 table_name 部分） |
+| table_name | str | 表名（取 `full_table_name` 全限定标识的最后一段，忽略数据源/schema 前缀） |
 | dtype | str | 原始数据类型 |
 | data_type | str | 标准化后的数据类型 |
 | recommended_standard_id | str | 推荐的数据标准ID（Top 1） |
@@ -264,7 +264,7 @@ print(f"最佳准确率: {best_score:.2%}")
 ### 4. 批量处理多个schema
 
 ```python
-from govio.metadata.database import DatabseLoader
+from govio.metadata.database import TDSLoader
 from govio.metadata import create_recommender
 
 schemas = ['schema1', 'schema2', 'schema3']
@@ -272,13 +272,13 @@ all_recommendations = []
 
 # 为每个schema生成推荐
 for schema in schemas:
-    db_loader = DatabseLoader(
+    tds_loader = TDSLoader(
         db='mysql://user:password@host:port/database',
         workspace_uuid='your-uuid',
         schema_limits=[schema]
     )
     
-    columns = db_loader.Col
+    columns = tds_loader.Col
     recommendations = recommender.batch_recommend(columns)
     recommendations['schema'] = schema
     
@@ -355,22 +355,22 @@ with open('recommender.pkl', 'rb') as f:
 4. 添加更多特征（如业务域、数据质量指标等）
 5. 确保表名和表注释的准确性，表名特征能有效限定列的作用范围，避免跨业务域的错误推荐
 
-### Q4: 表名特征在推荐中起什么作用？
+### Q3: 表名特征在推荐中起什么作用？
 
 **A:** 表名特征的作用包括：
 1. **限定作用范围**：相同或相似表中的列更可能使用相同的数据标准
 2. **避免跨域错误**：防止将不同业务域的列错误匹配（如财务表的金额列推荐给用户表的年龄列）
 3. **提高推荐精度**：表名提供了重要的上下文信息，结合列名和列注释可以更准确地判断列的语义
 4. **支持表级推荐**：对于同一表中的多个列，可以基于表名进行批量推荐，提高一致性
-5. **跨 schema 匹配**：仅使用 `table_name` 部分（从 `full_table_name` 的 `schema.table_name` 格式中提取），忽略 schema 差异，支持跨环境（如 prod、test）的相似表名匹配
+5. **跨数据源匹配**：仅使用 `table_name` 部分（取全限定标识 `<datasource>.<schema>.<table>` 的最后一段），忽略数据源/schema 前缀，支持跨环境（如 prod、test）的相似表名匹配
 
 **示例**：
 - `user_info.user_id` 和 `user_info.user_name` 更可能使用相同的数据标准
 - `order_info.order_id` 和 `order_detail.order_id` 虽然表名不同但相似，也可能使用相同的数据标准
 - `finance.amount` 和 `user.age` 虽然都是数值类型，但由于表名差异大，不会互相推荐
-- `prod.user_info.user_id` 和 `test.user_info.user_id` 虽然 schema 不同，但 `table_name` 相同，会互相推荐
+- `prod.ihrodb.user_info.user_id` 和 `test.ihrodb.user_info.user_id` 虽然数据源不同，但 `table_name` 相同，会互相推荐
 
-### Q3: 推荐分数的含义是什么？
+### Q4: 推荐分数的含义是什么？
 
 **A:** 推荐分数表示推荐的可信度：
 - 0.9-1.0: 非常可信，推荐结果与目标列高度相似

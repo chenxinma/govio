@@ -10,7 +10,7 @@ description: 知识图谱维护命令组。当需要导入元数据、推荐数�
 ## 硬性约束（优先级最高）
 
 1. **一切操作只通过 `govio-cli` 完成**。未经用户明确授权，禁止读写源数据库——包括 `python -c`、duckdb / sqlalchemy 直连、`ATTACH`、`CREATE SCHEMA`、`CREATE TABLE AS SELECT`、复制或重建库文件等任何形式。确有必要时先说明理由并取得授权。
-2. **禁止手写或编辑 `--output` 目录下的 CSV**。CSV 只能由子命令生成；要修正数据就修正输入（JSON / Excel / 源库 schema 参数）后重跑子命令。
+2. **禁止手写或编辑 `--output` 目录下的 CSV**。CSV 只能由子命令生成；要修正数据就修正输入（JSON / Excel / 源库 schema 参数）后重跑子命令。唯一例外：`meta recommend` 初稿经**人工审阅定稿**后整理出的 `COMPLIES_WITH.csv`（见「数据标准推荐 → 人工定稿」节）——贯标是治理决策，初稿只是机器建议，agent 不得越代审定。
 3. **禁止读 govio 源码、git 历史或 `docs/specs` 来反推 CLI 语义**。语义以本 Skill 和 `govio-cli meta <子命令> --help` 为准；两者都没有的，直接问用户。
 4. **禁止导入后二次校验**（重算 node_id、用 pandas 复核 CSV、用 `query` 计数比对）。以 CLI stdout 的 `✓ / ✅` 与行数输出为完成依据，**只有报错时才排查**。
 5. **无内容即停止**。CLI 报 `❌ 未发现任何表` 时，把错误原文（含它列出的可用 schema）转告用户并停止；不得改名、造临时库或手改 CSV 绕过。
@@ -25,13 +25,13 @@ description: 知识图谱维护命令组。当需要导入元数据、推荐数�
 零星内容导入永远是两步：
 
 ```
-① 有新输入的那个子命令 → 写入/合并 CSV（--output 复用既有 CSV 目录，增量幂等）
+① 有新输入的那个子命令 → 写入 CSV（--output 复用既有 CSV 目录；业务键增量分类/幂等由元数据仓储处理）
 ② govio-cli meta graph --output <同一目录> --mode update
 ```
 
 - **只跑本次有新输入的子命令**，不需要走完整 7 步
 - `--output` 必须指向既有 CSV 目录（单次一次性导入除外，见下节）：指错目录等于丢掉历史增量
-- CSV 目录是子命令之间唯一的共享状态；`graph` 只认目录里的固定文件名
+- CSV 目录是子命令之间共享的交付物（`graph` 只认目录里的固定文件名）；增量分类状态由元数据仓储承载（可由 CSV 目录重建），子命令按业务键幂等
 - `--mode update` 是增量 upsert，可反复执行（幂等已固化：同批输入重复导入，第二轮校验报告 changes 全为 skipped）
 
 | 本次新增的输入 | 跑哪条 | 产出 CSV |
@@ -84,7 +84,7 @@ rm -rf "$tmp"
 | `meta metric` | 导入指标维度（Metric, Dimension + 5 种边） |
 | `meta schema` | 输出标准 JSON Schema（metric / relationship / datasource） |
 | `meta graph` | 更新/重建/清空图数据库 + 生成 assets + 校验报告 |
-| `meta recommend` | 为非标字段推荐匹配的数据标准 |
+| `meta recommend` | 为非标字段推荐匹配的数据标准（产初稿，需人工定稿，见「数据标准推荐 → 人工定稿」） |
 | `meta import-schema` | 从已配置的 DuckDB 数据源导入元数据到图库（meta + graph 一步完成） |
 
 ## 前置条件
@@ -118,7 +118,7 @@ govio-cli meta graph --output ./data/meta --mode update
 # 指定 assets 输出目录
 govio-cli meta graph --output ./data/meta --assets-dir ./my/assets --mode update
 
-# 数据标准推荐（分析范围取 --datasource 的 filter.schemas）
+# 数据标准推荐（分析范围取 --datasource 的 filter.schemas；产初稿，需人工定稿，见下节）
 govio-cli meta recommend --kundb "mysql+pymysql://..." --datasource mydb \
   --csv-dir ./data/meta --output-dir ./data/meta
 
@@ -131,9 +131,20 @@ govio-cli meta import-schema --datasource mydb --schemas main --output ./data/me
 
 `meta graph --mode`：`update` 增量 MERGE（默认）· `rebuild` 全量重建 · `clear` 只清空不导入。`--report <path>` 可改校验报告输出位置（默认 `<output>/import-report.json`）。
 
+## 数据标准推荐 → 人工定稿（COMPLIES_WITH）
+
+`meta recommend` 只产**推荐初稿**（每 schema 一份 `recommendations_<schema>.csv`），不产定稿边 `COMPLIES_WITH.csv`；贯标是治理决策，必须人工定稿：
+
+1. `meta recommend ...` 得初稿（前两列 `:START_ID(Col)` / `:END_ID(Standard)`，其余为列/表业务键、推荐得分 `recommendation_score`、Top-N 候选 `top_recommendations` 等审阅列）
+2. **人工审阅初稿**：删除不确认的行；首选不准但候选可取的，`:END_ID(Standard)` 与 `recommended_standard_id` 两列一起改判（目标 ID 查 `Standard.csv` 的 `:ID(Standard)`，无需自行计算）
+3. 仅保留 `:START_ID(Col)` 与 `:END_ID(Standard)` 两列，另存为 `COMPLIES_WITH.csv`，放入 `meta graph` 的 `--output` 目录
+4. `govio-cli meta graph --output <同一目录> --mode update` 导入定稿边（校验报告把关 orphan/duplicate）
+
+汇报时把初稿路径与以上定稿指引告知用户，由用户完成审阅定稿环节。
+
 ## 首次全量导入
 
-各子命令相互独立，首次建库按依赖顺序执行一遍即可（`meta` 必须最先跑）：
+各子命令相互独立，首次建库按依赖顺序执行一遍即可（`meta` 必须最先跑）。依赖顺序为**内核强制**：顺序不符会 `❌ 摄取波次违规: …` 可读报错（指出缺哪个前置 Wave 的什么实体与补救命令），按提示补跑后重试即可，不要绕过：
 
 ```
 meta → std → compliance → rel → metric → graph
@@ -152,17 +163,18 @@ meta → std → compliance → rel → metric → graph
 以 CLI 输出为准，向用户汇报以下几项，不做额外验证：
 
 - `meta meta` 等子命令：`✓ 元数据已导出: D 个数据源, N 张表, M 个字段` + CSV 目录
+- `meta recommend`：各 schema 初稿 `recommendations_<schema>.csv` 路径 + 定稿指引（人审 → `COMPLIES_WITH.csv` → `meta graph`），并原样转述「⚠ 跳过 N 条业务键缺失的推荐行」等提示
 - `meta graph`：各 CSV 导入行数、图后端与库文件路径
 - `meta graph` / `meta import-schema` 末尾的 **校验报告路径**（`✓ 校验报告已写入: ...`）与校验结果，以及报告落盘位置
 - `meta graph` 末尾打印的 **assets 绝对路径**；若与应用读取的 assets 目录不一致，提示用户自行合并
-- 失败时：原样转述 `❌` 错误信息与其中的可用 schema 列表，然后停止
+- 失败时：原样转述 `❌` 错误信息与其中的可用 schema 列表，然后停止；遇 `❌ 摄取波次违规` / `❌ 引用完整性违规`（内核校验）：原样转述，并按提示补跑缺失的前置子命令后重试
 
 ## 校验报告（import-report.json）
 
 `meta graph` / `meta import-schema` 成功后自动在 `--output` 目录落盘 `import-report.json`（`--report <path>` 可指定别处）：
 
 - **import_counts**：各节点/边类型导入行数
-- **changes**：本次新增/更新/跳过数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据）
+- **changes**：本次新增/更新/跳过/删除数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理）
 - **checks**：`duplicate_node_ids` / `missing_required` / `orphan_edges` 三项校验；`status: fail` 时看 `examples` 定位
 - **summary**：`status`（pass/fail）汇总
 

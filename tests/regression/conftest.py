@@ -3,7 +3,6 @@
 隔离 HOME（ConfigManager 配置）与 cwd（.govio 输出、ObserveStore），
 并从 tests/regression/data 构建完整测试数据：
 - sample.duckdb  ← seed.sql（observe load 的数据源）
-- ontology.gml   ← graph_csv/（query NetworkX 后端）
 - ontology.lbdb  ← graph_csv/（query Ladybug 后端）
 """
 
@@ -93,21 +92,6 @@ def duckdb_datasources(sample_duckdb: Path) -> dict[str, Any]:
     return {
         "local": {"url": f"duckdb://{sample_duckdb.as_posix()}", "connect_args": {}}
     }
-
-
-@pytest.fixture
-def nx_gml(isolated_env: Path) -> Path:
-    """由 graph_csv 构建 NetworkX GML 图（复用 graph.networkx_loader CSV→GML 管道）"""
-    from govio.graph.networkx_loader import build_graph
-
-    gml_path = isolated_env / "ontology.gml"
-    # 构建过程的 tqdm/打印不进 capsys
-    with (
-        contextlib.redirect_stdout(io.StringIO()),
-        contextlib.redirect_stderr(io.StringIO()),
-    ):
-        build_graph(str(GRAPH_CSV_DIR), str(gml_path))
-    return gml_path
 
 
 @pytest.fixture

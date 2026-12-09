@@ -1,7 +1,7 @@
 """图与 assets 操作 —— `meta graph` / `meta import-schema` 的后端装载步骤
 
-按配置的 graph backend（falkordb / networkx / ladybug）把 CSV 装载进图库，
-并在成功后生成 assets 与导入校验报告。CSV→GML 由 `govio.graph.networkx_loader` 负责。
+按配置的 graph backend（falkordb / ladybug）把 CSV 装载进图库，
+并在成功后生成 assets 与导入校验报告。CSV→图库由 `govio.graph` 各 loader 负责。
 
 Ladybug 写入采用 copy-on-write + CURRENT 代际指针（ladybug_generation），
 读者任意时刻见完整旧版或完整新版。
@@ -26,9 +26,9 @@ from govio.locks import DEFAULT_LOCK_TIMEOUT, advisory_lock
 from govio.metadata.import_report import (
     REPORT_FILE,
     build_import_report,
-    take_merge_delta,
     write_import_report,
 )
+from govio.metadata.repository import MetadataRepository
 
 from ..config import ConfigManager
 
@@ -45,14 +45,11 @@ def _ladybug_write_lock(db_path: str, lock_wait: float | None, lock_fail_fast: b
 def _update_graph(
     output: Path,
     graph_mode: str,
-    assets_dir: Path,
     *,
     lock_wait: float | None = None,
     lock_fail_fast: bool = False,
 ) -> bool:
     """更新图数据库。返回是否成功。"""
-    from govio.graph.networkx_loader import build_graph
-
     graph_config = ConfigManager().load()
     graph = graph_config.get("graph") or {}
     backend = graph.get("backend")
@@ -72,17 +69,6 @@ def _update_graph(
                 print("✓ FalkorDB 数据已重建")
         except Exception as e:
             print(f"❌ 导入 FalkorDB 失败: {e}")
-            return False
-    elif backend == "networkx":
-        networkx_cfg = graph.get("networkx", {})
-        gml_path = networkx_cfg.get("gml_path", str(assets_dir / "ontology.gml"))
-        label = "更新" if incremental else "重建"
-        print(f"\n正在从 CSV {label} GML 文件 ({gml_path})...")
-        try:
-            build_graph(str(output), gml_path, incremental=incremental)
-            print(f"✓ GML 文件已{label}")
-        except Exception as e:
-            print(f"❌ {label} GML 失败: {e}")
             return False
     elif backend == "ladybug":
         ladybug_cfg = graph.get("ladybug", {})
@@ -127,7 +113,7 @@ def _update_graph(
 
 
 def _clear_graph(
-    assets_dir: Path, *, lock_wait: float | None = None, lock_fail_fast: bool = False
+    *, lock_wait: float | None = None, lock_fail_fast: bool = False
 ) -> bool:
     """清空图数据库。返回是否成功。"""
     graph_config = ConfigManager().load()
@@ -147,15 +133,6 @@ def _clear_graph(
         except Exception as e:
             print(f"❌ 删除 FalkorDB 图失败: {e}")
             return False
-    elif backend == "networkx":
-        networkx_cfg = graph.get("networkx", {})
-        gml_path = networkx_cfg.get("gml_path", str(assets_dir / "ontology.gml"))
-        gml_file = Path(gml_path)
-        if gml_file.exists():
-            gml_file.unlink()
-            print(f"✓ GML 文件已删除: {gml_path}")
-        else:
-            print("提示: GML 文件不存在，无需删除")
     elif backend == "ladybug":
         ladybug_cfg = graph.get("ladybug", {})
         db_path_val = ladybug_cfg.get("db_path")
@@ -179,8 +156,10 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
     """生成并落盘校验报告，stdout 输出报告路径与校验结果。
 
     默认写入 <output>/import-report.json，`--report` 可指定别处。
-    增量计数取自 import-delta.json（自上次 graph 同步以来的 merge 分类），
-    取走即清零。
+    报告数据源为元数据仓储（A4 步骤 2）：先收编 --output 目录现状（手工/旧产物
+    目录与仓储丢失重建的同一通道），再从 snapshot 出计数/校验、peek_changes
+    只读增量，写报告成功后 take_changes 清零（失败不丢计数；import-delta.json
+    机制已退役）。
 
     Args:
         output: 导入任务的 CSV 目录
@@ -189,12 +168,16 @@ def _write_import_report(output: Path, graph_mode: str, report_arg: str | None) 
     """
     graph_config = ConfigManager().load()
     backend = (graph_config.get("graph") or {}).get("backend") or "none"
-    changes = take_merge_delta(output)
-    report = build_import_report(
-        output, mode=graph_mode, backend=backend, changes=changes
-    )
-    path = Path(report_arg) if report_arg else output / REPORT_FILE
-    write_import_report(report, path)
+    with MetadataRepository() as repo:
+        repo.adopt_csv_dir(output)
+        # 先 peek 后清零：写报告失败时增量计数不丢（PR#29 评审）
+        changes = repo.peek_changes()
+        report = build_import_report(
+            repo.snapshot(), output, mode=graph_mode, backend=backend, changes=changes
+        )
+        path = Path(report_arg) if report_arg else output / REPORT_FILE
+        write_import_report(report, path)
+        repo.take_changes()
     print(f"\n✓ 校验报告已写入: {path}（校验结果: {report['summary']['status']}）")
 
 

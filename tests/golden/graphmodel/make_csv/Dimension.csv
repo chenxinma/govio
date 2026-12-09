@@ -1,0 +1,2 @@
+:ID(Dimension),code,name,granularity,values_example
+DI84B90195,dim_time,Time,day,

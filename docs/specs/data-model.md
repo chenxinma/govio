@@ -141,22 +141,10 @@ PTA1B2C3D4,COE5F6G7H8,值1,...
 - Column 2: `:END_ID(TargetType)` -- target node string ID
 - Remaining columns: edge attributes
 - 列序规范：端点列置首，去重列（端点 + 边属性键，如 RELATES_TO 的 `relationship_type`）随后，
-  元数据列最后；`merge_edge_csv` 写盘前按此规范化列序，并剔除全空/未知列
+  元数据列最后；仓储 `export_csv`/`apply` 写盘前按此规范化列序，并剔除全空/未知列
   （如历史杂散列 `source,target`，合并旧 CSV 时丢弃不识别的列并告警）
 
 ### Naming Convention
 
 - Node files: `{NodeType}.csv` (e.g., `PhysicalTable.csv`, `Datasource.csv`)
 - Edge files: `{EDGE_TYPE}.csv` (e.g., `HAS_COLUMN.csv`, `OWNS.csv`)
-
----
-
-## Graph Output
-
-`graph/networkx_loader.py`（原 `metadata/gen_networkx.py`）reads CSV files and produces a GML file (`ontology.gml`) containing a `nx.DiGraph` with all nodes and edges.
-
-```python
-build_graph(csv_dir: str, output_gml: str, incremental: bool = False)
-```
-
-When `incremental=True`, merges new CSV data into existing GML graph instead of full rebuild.

@@ -3,10 +3,9 @@
 从图谱对象生成 schema.md 和名称索引文件。
 """
 
-import json
 from pathlib import Path
 
-from ..graph import FalkorDBGraph, LadybugGraph, NetworkXGraph
+from ..graph import FalkorDBGraph, LadybugGraph
 
 _FILENAME_UNSAFE = '\\/:*?"<>|'
 
@@ -16,24 +15,19 @@ def _safe_filename(name: str) -> str:
     return "".join("_" if ch in _FILENAME_UNSAFE else ch for ch in name).strip()
 
 
-def _display_name(attrs: dict) -> object:
-    """节点展示名：name > code > datasource_name"""
-    return attrs.get("name") or attrs.get("code") or attrs.get("datasource_name") or ""
-
-
 class AssetsGenerator:
     """资产文件生成器
 
     根据图谱类型生成相应的资产文件。
 
     Args:
-        graph: NetworkXGraph / FalkorDBGraph / LadybugGraph 实例
+        graph: FalkorDBGraph / LadybugGraph 实例
         output_dir: 输出目录路径
     """
 
     def __init__(
         self,
-        graph: NetworkXGraph | FalkorDBGraph | LadybugGraph,
+        graph: FalkorDBGraph | LadybugGraph,
         output_dir: Path,
     ) -> None:
         self.graph = graph
@@ -52,48 +46,13 @@ class AssetsGenerator:
     def generate_names(self) -> None:
         """生成名称索引文件
 
-        NetworkXGraph: 生成 names/node_names.md (JSON Lines 格式)
         FalkorDBGraph / LadybugGraph: 生成 names/{name}_{app_name_en}.md (Markdown 格式)
         """
         names_dir = self.output_dir / "names"
         if not names_dir.exists():
             names_dir.mkdir(parents=True, exist_ok=True)
 
-        # 检测图谱类型：NetworkX 暴露 G 属性，其余为 Cypher 后端
-        if hasattr(self.graph, "G"):
-            self._generate_names_networkx(names_dir)
-        else:
-            self._generate_names_cypher(names_dir)
-
-    def _generate_names_networkx(self, names_dir: Path) -> None:
-        """为 NetworkX 生成名称索引
-
-        格式: JSON Lines，每行一个节点
-        {"id": "node_id", "name": "节点名称", "node_type": "Datasource"}
-        """
-        if type(self.graph) is not NetworkXGraph:
-            return
-
-        g = self.graph.G
-
-        nodes = [
-            {
-                "id": node_id,
-                "name": _display_name(g.nodes[node_id]),
-                "node_type": g.nodes[node_id]["node_type"],
-            }
-            for node_id in g.nodes()
-            if _display_name(g.nodes[node_id])
-            and g.nodes[node_id].get("name") != "0"
-            and isinstance(_display_name(g.nodes[node_id]), str)
-        ]
-
-        if nodes:
-            file_path = names_dir / "node_names.md"
-            with open(file_path, "w", encoding="utf-8") as f:
-                f.writelines(
-                    json.dumps(node, ensure_ascii=False) + "\n" for node in nodes
-                )
+        self._generate_names_cypher(names_dir)
 
     def _generate_names_cypher(self, names_dir: Path) -> None:
         """为 Cypher 后端（FalkorDB / Ladybug）生成名称索引
@@ -240,14 +199,7 @@ class AssetsGenerator:
         lines = ["# 指标索引\n"]
         metrics = []
 
-        if type(self.graph) is NetworkXGraph and hasattr(self.graph, "G"):
-            g = self.graph.G
-            metrics = [
-                (nid, g.nodes[nid])
-                for nid in g.nodes()
-                if g.nodes[nid].get("node_type") == "Metric"
-            ]
-        elif isinstance(self.graph, (FalkorDBGraph, LadybugGraph)):
+        if isinstance(self.graph, (FalkorDBGraph, LadybugGraph)):
             # Cypher 后端（FalkorDB / Ladybug）：查询所有 Metric 节点
             try:
                 result = self.graph.query(

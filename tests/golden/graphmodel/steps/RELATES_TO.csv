@@ -1,0 +1,2 @@
+:START_ID(PhysicalTable),:END_ID(PhysicalTable),relationship_type,description,source_columns,target_columns
+PTA5D94F25,PTF3BE7F96,many_to_one,下单客户,id,id

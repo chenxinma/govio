@@ -50,8 +50,7 @@ validate(config: dict[str, Any]) -> bool  # Raises ValueError on issues
 ### Validation Rules
 
 - `graph`: required section
-- `graph.backend`: required, `"networkx"`, `"falkordb"`, or `"ladybug"`
-- `graph.networkx.gml_path`: required if backend is networkx
+- `graph.backend`: required, `"falkordb"` or `"ladybug"`
 - `graph.falkordb.host/port/graph`: required if backend is falkordb
 - `graph.ladybug.db_path`: required if backend is ladybug
 - `datasources.*`: optional, each entry must have `url` key
@@ -64,7 +63,7 @@ Interactive setup wizard + non-interactive graph backend / datasource management
 
 ### Routing (dispatch in main.py)
 
-1. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph/--gml-path`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
+1. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
 2. `--add-datasource`/`--remove-datasource` without `--backend` → `onboard_datasource_cli` (unchanged)
 3. `--url/--password/--connect-args/--overwrite` without `--add-datasource` → error (unchanged)
 4. otherwise → interactive wizard `onboard()` (unchanged)
@@ -73,7 +72,7 @@ Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 con
 
 ### Interactive wizard behavior
 
-- No config: prompts for graph backend (networkx/falkordb/ladybug), then datasource add/delete/edit loop
+- No config: prompts for graph backend (falkordb/ladybug), then datasource add/delete/edit loop
 - Existing config with graph backend: offers "skip backend, edit datasources only"; otherwise asks before overwriting
 - Datasources-only config (created via `--add-datasource`): configures graph backend while preserving existing datasources
 
@@ -81,22 +80,20 @@ Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 con
 
 | Flag | Description |
 |---|---|
-| `--backend {ladybug,falkordb,networkx}` | Configure graph backend non-interactively (no questionary prompts, idempotent) |
+| `--backend {ladybug,falkordb}` | Configure graph backend non-interactively (no questionary prompts, idempotent) |
 | `--db-path PATH` | ladybug DB file (default `~/.govio/ontology.lbdb`; requires `--backend ladybug`) |
 | `--host HOST` | falkordb host (default `localhost`; requires `--backend falkordb`) |
 | `--port PORT` | falkordb port (default `6379`, digits only; requires `--backend falkordb`) |
 | `--graph NAME` | falkordb graph name (default `ontology`; requires `--backend falkordb`) |
-| `--gml-path PATH` | networkx GML file (required with `--backend networkx`, must exist) |
 
 Semantics: the `graph` section is **upserted** (existing `graph` overwritten), `datasources` is preserved untouched, and the whole run (graph + optional datasource add/remove) is a **single `save()`**. No confirmation prompts in non-interactive mode. The generated `graph` section is identical to `prompt_graph_config()` output.
 
-Errors print `错误: ...` to stderr and exit 1: flag/backend mismatch (`--host 需配合 --backend falkordb`), missing `--gml-path`, non-existent GML file, non-numeric port. Ruling (FRD §5): `--backend` combined with `--remove-datasource` is **allowed** — graph backend is configured first, then the datasource is removed, one `save()` total.
+Errors print `错误: ...` to stderr and exit 1: flag/backend mismatch (`--host 需配合 --backend falkordb`), non-numeric port. Ruling (FRD §5): `--backend` combined with `--remove-datasource` is **allowed** — graph backend is configured first, then the datasource is removed, one `save()` total.
 
 ```bash
 govio-cli onboard --backend ladybug
 govio-cli onboard --backend ladybug --db-path /data/ontology.lbdb
 govio-cli onboard --backend falkordb --host db.example --port 6379 --graph ontology
-govio-cli onboard --backend networkx --gml-path ./ontology.gml
 govio-cli onboard --backend ladybug --add-datasource mydb --url "duckdb:///x.db" --overwrite
 ```
 
@@ -132,7 +129,7 @@ _apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (n
 _apply_remove_datasource(config, name) -> None           # Mutate config dict (no save)
 add_datasource(name, url, connect_args=None, password=None, overwrite=False, config_manager=None) -> dict
 remove_datasource(name, config_manager=None) -> None
-build_graph_config(backend, db_path=None, host=None, port=None, graph_name=None, gml_path=None) -> dict
+build_graph_config(backend, db_path=None, host=None, port=None, graph_name=None) -> dict
 onboard_graph_cli(backend, db_path=None, ..., add_name=None, remove_name=None, url=None, ...) -> None
 prompt_graph_config() -> dict                        # Interactive graph backend section
 prompt_datasource_config(existing=None) -> dict | None
@@ -147,8 +144,7 @@ onboard() -> None                                    # Interactive wizard entry
 Knowledge graph query interface.
 
 ```python
-query(query_text: str | None) -> None    # Dispatches to networkx, falkordb, or ladybug
-cmd_networkx(code, gml_path) -> None     # exec() with graph in scope, expects `result` var
+query(query_text: str | None) -> None    # Dispatches to falkordb or ladybug
 cmd_falkordb(cypher, host, port, graph_name) -> None  # Validates MATCH, executes Cypher
 cmd_ladybug(cypher, db_path, ...) -> None  # Validates MATCH, executes Cypher via Ladybug
 output_result(data, columns=None) -> None  # 输出契约见下
@@ -161,11 +157,9 @@ _fail(message: str) -> NoReturn          # 报错文案双路输出（stdout 原
 - stdout 摘要行：`Result output: <path> rows: N columns: [...]`，columns 经 `ensure_ascii` 转义，整行 ASCII 安全（防 bash/PowerShell 控制台编码差异破坏中文 JSON）
 - 行数 ≤ `INLINE_LIMIT`（50）时 stdout 额外内联一行 JSON records（`ensure_ascii=True`，同样编码安全）
 - 空结果只输出 `Data not found.`，不写文件
-- networkx 后端（Python exec 的 `result`）无列名元信息，位置键 `"0"`/`"1"` 兑底
+- `columns=None` 时位置键 `"0"`/`"1"` 兜底（两个 Cypher cmd 恒传列名，CLI 侧不再触发）
 
 Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
-
-**Security**: `cmd_networkx` uses `exec()` for arbitrary Python code execution.
 
 ### 退出码契约（query）
 
@@ -173,9 +167,9 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 |---|---|---|
 | 查询成功（有结果） | 0 | stdout 结果摘要（+内联）+ 结果文件 |
 | 查询成功但结果为空 | 0 | `Data not found.`（空结果不是失败） |
-| 查询执行失败（Python exec 语法错/运行错） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
+| 查询执行失败（后端执行异常） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | Cypher 语句非法/执行错误（falkordb/ladybug） | 异常传播 | `query_with_columns()` 包装为 `ValueError: Generated Cypher Statement is not valid...` 向上传播（当前契约，不转 SystemExit） |
-| 连接失败（图库/数据库不可达、GML 不存在） | 1 | `连接图库失败: ...` / `GML file not found: ...`（stdout 原文）+ `❌ ...` → stderr |
+| 连接失败（图库/数据库不可达） | 1 | `连接图库失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | 参数缺失或非法（缺 `-c`、非 MATCH 查询、配置缺字段） | 1 | 报错文案（stdout 原文）+ `❌ ...` → stderr |
 | 未预期异常（兜底） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（不裸奔 traceback；ValueError 除外，见上行） |
 
@@ -198,14 +192,13 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 
 Knowledge graph maintenance command group: `govio-cli meta`.
 
-原单文件 `cli/meta.py`（1294 行）在 Phase 3 按子命令域拆为包 `src/govio/cli/meta/`，CLI 契约（子命令、参数、退出码、`--help` 文本）零变化。模块职责与依赖方向（parser → commands → steps / graph_ops → merge / common）：
+原单文件 `cli/meta.py`（1294 行）在 Phase 3 按子命令域拆为包 `src/govio/cli/meta/`，CLI 契约（子命令、参数、退出码、`--help` 文本）零变化。模块职责与依赖方向（parser → commands → steps / graph_ops / common）：
 
 | 模块 | 职责 |
 |---|---|
 | `parser.py` | `meta()` argparse 装配，唯一入口 |
 | `commands.py` | 各 `cmd_*`：参数校验、退出码（失败 1 / 成功含空结果 0）、步骤编排 |
-| `steps.py` | 各 `step_*_export`：读源 → 赋 node_id → 幂等写 CSV |
-| `merge.py` | 节点/边 CSV 增量合并与 import-delta 计数 |
+| `steps.py` | 各 `step_*_export`：读源 → 赋 node_id → 幂等写 CSV（同时影子写仓储） |
 | `graph_ops.py` | 图后端装载（update/clear）、assets 生成、导入校验报告 |
 | `common.py` | 元数据加载器构造（`_build_metadata_loader`）与数据源 schema 解析 |
 | `constants.py` | `DEFAULT_ASSETS_DIR` 与 `--source` 相关映射（展示名、schema 提示、URL scheme/默认值） |
@@ -226,7 +219,7 @@ Exception: `import-schema` reads `config.datasources` to resolve the DuckDB file
 | `meta rel` | Import table relationships (RELATES_TO edges) |
 | `meta metric` | Import metric/dimension definitions (Metric, Dimension + 5 edge types) |
 | `meta graph` | Graph database management (update/rebuild/clear + assets) |
-| `meta recommend` | Data standard recommendation (schema scope from `--datasource`) |
+| `meta recommend` | Data standard recommendation (schema scope from `--datasource`); produces draft `recommendations_<schema>.csv` for human review, not final edges |
 | `meta schema` | Print input JSON Schema (metric / relationship / datasource) |
 | `meta import-schema` | Import metadata from a configured DuckDB datasource to graph (shortcut for meta + graph) |
 
@@ -234,7 +227,7 @@ Recommended order: `meta` → `std` → `compliance` → `rel` → `metric` → 
 
 ### Data Sources
 
-`meta meta` 覆盖单一信息来源（`--source`）；各来源分多次运行，通过 CSV merge 合流：
+`meta meta` 覆盖单一信息来源（`--source`）；各来源分多次运行，通过仓储合流（`MetadataRepository.apply(ChangeSet)`，CSV 为导出格式）：
 
 - **tds**: 从元数据库读取；`--kundb`、`--workspace-uuid`、`--datasources-file` 必填
   - 抽取范围 = 声明文件各条目 `filter.schemas` 的并集（**不接受 `--schemas`**）
@@ -307,16 +300,18 @@ _build_metadata_loader(source, db, schemas, datasource_name) -> MetadataLoader
 # URL scheme 与 --source 不匹配、URL 非法或缺 host 时抛 ValueError
 ```
 
-### CSV Merge Helpers
+### Metadata Repository（ChangeSet 增量）
 
-Incremental merge support via:
+增量分类由元数据仓储承载（`src/govio/metadata/repository.py`，SQLite 载体 `~/.govio/meta.sqlite3`，路径可注入）：
 
 ```python
-merge_node_csv(new_df, csv_path, node_type, key_col) -> pd.DataFrame
-merge_edge_csv(new_df, csv_path, dedup_cols) -> pd.DataFrame
+diff(frames) -> ChangeSet          # 与仓储现状按业务键分类（added/updated/skipped/deleted）
+apply(changeset) -> None          # 应用 ChangeSet（可 record_changes 计数）
+export_csv(output) -> list[Path]  # 导出 CSV（loader 消费的文件来源；列序按元模型规范化）
+take_changes() -> dict            # 取用并清零分类计数，供下文「校验报告」的 changes 使用
 ```
 
-Merge 时按业务键把本次输入与已有 CSV 对比分类（新增/更新/跳过），累计写入 `<output>/import-delta.json`，供下文「校验报告」的 `changes` 使用。
+分类口径（新增/更新/跳过/删除）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
 
 ### `schema` Subcommand
 
@@ -339,20 +334,21 @@ govio-cli meta schema datasource
 
 `meta recommend` 用 `--datasource NAME` 替代原 `--app-map`：schema 分析范围从该 `Datasource` 的 `filter.schemas` 解析，解析顺序为 `--datasources-file` → `--csv-dir/Datasource.csv`。
 
+**行为变更（breaking，随 0.9.0）**：`meta recommend` 不再直写定稿边 `COMPLIES_WITH.csv`，改为每 schema 产出**推荐初稿** `recommendations_<schema>.csv`（前两列 `:START_ID(Col)` / `:END_ID(Standard)` 与 COMPLIES_WITH 同构 + 审阅辅助列，格式见 `metadata.md` recommend_entry 节）。成功后 stdout 打印初稿位置与定稿指引；定稿链路 = 人工审阅初稿 → 保留确认行前两列另存 `COMPLIES_WITH.csv` 落 `meta graph` 的 `--output` → 既有导入链路（零新命令，`meta review`/candidates 在 backlog）。`--apply-directly` 逃生阀从未引入（拍板不保留）。CLI 旗标与退出码契约不变。
+
 ### Graph Management
 
 ```python
-_update_graph(output, graph_mode, assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool
-_clear_graph(assets_dir, *, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
+_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False) -> bool
+_clear_graph(*, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
 _generate_assets(assets_dir) -> None                    # schema.md, names, metrics_index.md
 ```
 
 `meta graph` accepts `--assets-dir <path>` (default `.agents/skills/govio/assets`). The path is resolved to an absolute path and passed to all three helpers. `_generate_assets()` prints the absolute path on success.
 
-Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supports all three backends:
+Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supports two backends:
 - FalkorDB: upsert/import/delete
-- Ladybug: upsert/import/delete
-- NetworkX: incremental/rebuild GML/delete
+- Ladybug: upsert/import/delete（copy-on-write 代际 + CURRENT 指针）
 
 `meta graph` 在图数据更新失败时打印 `❌ graph 更新失败（未生成校验报告）` 并退出码 1（不再误报 ✅）。
 
@@ -389,12 +385,13 @@ CSV 兼容性（0.8.1 缺陷修复）：
 | 字段 | 内容 |
 |---|---|
 | `import_counts` | 各节点/边类型导入行数（`nodes` / `edges`） |
-| `changes` | 本次新增/更新/跳过数（`nodes` / `edges` 按类型 + `totals`） |
+| `changes` | 本次新增/更新/跳过/删除数（`nodes` / `edges` 按类型 + `totals`） |
 | `checks` | 三项校验：`duplicate_node_ids` / `missing_required` / `orphan_edges`，每项含 `status`/`count`/`examples`（样例最多 5 条） |
 | `summary` | `status`（pass/fail）与计数汇总 |
 | 其它 | `report_version` / `generated_at` / `csv_dir` / `mode` / `backend` |
 
-- `changes` 口径与图后端无关：merge 时按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），计入 `<output>/import-delta.json`；graph 同步成功后 fold 进报告并清零
+- `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零；`deleted` 仅源侧事实（表/列/标准随快照消失）计数，治理决策（贯标/关系/指标）永不自动删，图中幽灵留 `--mode rebuild` 清理
+- 摄取波次与引用完整性为仓储内核强制校验（round8 A5）：违规抛可读错误（`摄取波次违规: …`（缺哪个前置 Wave 的什么实体）/ `引用完整性违规: …`，stderr + 退出码 1）；Wave 1 原子批次部分失败不落半态
 - 图更新失败时**不写报告**（不留半截），`meta graph` / `meta import-schema` 退出码 1
 - stdout 保留原有 ✓/行数体验，追加 `✓ 校验报告已写入: <path>（校验结果: pass/fail）`
 - 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`
@@ -482,7 +479,9 @@ Output（stdout 单行 JSON，ensure_ascii 转义）：
 std_recommend(output_dir, kundb, workspace_uuid, datasource_name, schemas, csv_dir) -> None
 ```
 
-All parameters are explicit function arguments. `schemas` 由 `meta recommend` 从 `Datasource.filter.schemas` 解析后传入，调用 `data_standard_recommend()`。Called by `meta recommend` CLI subcommand.
+All parameters are explicit function arguments. `schemas` 由 `meta recommend` 从 `Datasource.filter.schemas` 解析后传入，调用 `data_standard_recommend()`（`csv_dir` 仅用于目录校验/参数回显，不再下传）。Called by `meta recommend` CLI subcommand.
+
+成功分支打印初稿位置（逐 schema 的 `recommendations_<schema>.csv`）与定稿指引（人审 → `COMPLIES_WITH.csv` → `meta graph`）；不再打印「✓ 关系文件已生成」（即使目录有陈旧 `COMPLIES_WITH.csv` 也不误报）。失败分支（`❌ 推荐失败: ...` → stderr + exit 1）不变。
 
 ---
 

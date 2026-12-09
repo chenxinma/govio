@@ -499,3 +499,24 @@ def test_duckdb_skips_tds_and_std(tmp_path):
 
     # Standard.csv 不应存在（duckdb 模式跳过）
     assert not (out / "Standard.csv").exists()
+
+
+def test_step_std_export_empty_input_is_noop(_patched_loaders, tmp_path, capsys):
+    """空 Standard 输入早退不清状态（PR#29 评审 #1）：TDS 返回空是源故障，不判「删光」。"""
+    from govio.cli.meta import step_std_export
+    from govio.metadata.repository import MetadataRepository
+
+    _run_steps(output=tmp_path, source="tds", datasource_file=_patched_loaders)
+    before = (tmp_path / "Standard.csv").read_text(encoding="utf-8")
+
+    with patch("govio.cli.meta.steps.StandardLoader") as std_m:
+        std_m.return_value.Standard = pd.DataFrame(
+            columns=["standard_id", "name", "data_type"]
+        )
+        step_std_export(tmp_path, "mysql://x", "ws")
+
+    assert "保持不变" in capsys.readouterr().err
+    assert (tmp_path / "Standard.csv").read_text(encoding="utf-8") == before
+    with MetadataRepository() as repo:
+        frame = repo.node_frame("Standard")
+    assert frame is not None and len(frame) == 1

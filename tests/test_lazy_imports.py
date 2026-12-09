@@ -9,7 +9,7 @@ HEAVY = (
     "matplotlib",
     "duckdb",
     "sqlalchemy",
-    "networkx",
+    "networkx",  # 库依赖（visualizer 在用），惰性导入护栏同样适用
     "falkordb",
 )
 
@@ -35,7 +35,7 @@ def test_cli_import_skips_heavy_deps():
 
 def test_lazy_public_api_resolves():
     code = (
-        "from govio import FalkorDBGraph, LadybugGraph, NetworkXGraph, "
+        "from govio import FalkorDBGraph, LadybugGraph, "
         "build_metric_sql, main; "
         "from govio.metadata import StandardRecommender, DEFAULT_WEIGHTS, "
         "load_relationships; print('ok')"

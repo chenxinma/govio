@@ -1,0 +1,4 @@
+:ID(Col),column,column_name,name,full_table_name,data_entity_type,dtype,size,precision,scale,order_no,data_type
+CODD673D84,dm.orders.id,id,ID,dm.orders,MYSQL_COLUMN,int,0,0,0,1,int
+CO97998698,dm.orders.amount,amount,Amount,dm.orders,MYSQL_COLUMN,decimal,10,10,2,2,"decimal(10,2)"
+COD6DE29A9,dm.customers.id,id,ID,dm.customers,MYSQL_COLUMN,int,0,0,0,1,int

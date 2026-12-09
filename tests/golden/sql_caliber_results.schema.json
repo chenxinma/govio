@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tests/golden/sql_caliber_results.schema.json",
+  "title": "govio-cli sql caliber stdout 单行 JSON 形状",
+  "description": "形状契约：顶层仅 results 键；条目键序 metric/status/differences；只锁字段名/类型/枚举，不锁判定值。序列化契约（json.dumps 默认分隔符、ensure_ascii）由测试做 loads->dumps 往返逐字节复核。",
+  "type": "object",
+  "required": ["results"],
+  "additionalProperties": false,
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["metric", "status", "differences"],
+        "additionalProperties": false,
+        "properties": {
+          "metric": {
+            "description": "指标标识：id/code/name 的子集（缺失键省略），值 string",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "code": { "type": "string" },
+              "name": { "type": "string" }
+            }
+          },
+          "status": {
+            "enum": ["consistent", "conflict", "unknown"]
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["aspect", "expected", "found"],
+              "additionalProperties": false,
+              "properties": {
+                "aspect": { "type": "string" },
+                "expected": { "type": "string" },
+                "found": { "type": "string" },
+                "detail": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

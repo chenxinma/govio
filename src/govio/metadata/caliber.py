@@ -6,7 +6,7 @@ SQL 事实提取基于 sqlparse 分词（不依赖方言语法分析），不触
 - `extract_sql_facts`：从 SQL 文本提取可比对事实（聚合调用/引用列/WHERE 维度限定三元组/时间窗与时间粒度）；
 - `check_caliber` / `compare_metric`：逐指标比对，输出结构化 JSON 形态
   `{results: [{metric, status, differences}]}`；
-- `read_metric_caliber`：从图对象（NetworkXGraph / FalkorDBGraph / LadybugGraph）
+- `read_metric_caliber`：从图对象（FalkorDBGraph / LadybugGraph，Cypher 后端）
   读取指标定义与 REFERS_COLUMN 边，图对象由调用方注入（GraphFactory），本模块不建连。
 
 判定纪律：**宁可 unknown 不误报 conflict**。conflict 仅在证据确定时给出
@@ -25,6 +25,8 @@ from typing import Any
 import sqlparse
 import sqlparse.sql as S
 from sqlparse import tokens as T
+
+from govio.exprnorm import CAST_SUFFIX_RE, canonical_expr
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +280,7 @@ _QUOTE_CHARS = ("'", '"', "`")
 class DimPredicate:
     """SQL 侧一个维度限定三元组
 
-    column: `_canonical_expr` 口径的列名；op: 归一算子；
+    column: `canonical_expr` 口径的列名；op: 归一算子；
     values: 字面量取值集合（不可枚举时为空集）；positive: 是否「限定到取值」。
     """
 
@@ -368,7 +370,7 @@ def _literal_values(rhs: str) -> frozenset[str]:
     body = rhs.strip()
     if body.startswith("(") and body.endswith(")"):
         body = body[1:-1]
-    body = _CAST_SUFFIX_RE.sub("", body).strip()
+    body = CAST_SUFFIX_RE.sub("", body).strip()
     if not body or not _LITERAL_ONLY_RE.match(body):
         return frozenset()
     values: set[str] = set()
@@ -390,7 +392,7 @@ def _parse_predicate(seg: str) -> DimPredicate | None:
     op = _OP_CANON.get(op_raw)
     if op is None:
         return None
-    column = _canonical_expr(m.group("lhs"))
+    column = canonical_expr(m.group("lhs"))
     if not column:
         return None
     values = _literal_values(m.group("rhs")) if op in _VALUE_OPS else frozenset()
@@ -459,7 +461,7 @@ def _group_by_columns(stmt: Any) -> set[str]:
         names: set[str] = set()
         excluded: set[str] = set()
         _collect(tok, [], names, excluded)
-        out |= {_canonical_expr(n) for n in names - excluded if n.strip()}
+        out |= {canonical_expr(n) for n in names - excluded if n.strip()}
     return out
 
 
@@ -612,63 +614,6 @@ def _agg_signature(call: AggCall) -> tuple[str, bool]:
     return (call.func, call.distinct)
 
 
-# 展示层包装（不影响口径语义）：ROUND(x, n) / CAST(x AS t) / x::t
-_DISPLAY_WRAP_RE = re.compile(
-    r"^\s*(ROUND|CAST)\s*\((.*)\)\s*(?:::\s*[A-Za-z][A-Za-z0-9_ (),]*)?\s*$",
-    re.IGNORECASE | re.DOTALL,
-)
-_QUALIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\.\s*")
-# 尾随类型强转（PostgreSQL `expr::numeric`），不影响口径语义
-_CAST_SUFFIX_RE = re.compile(r"::\s*[A-Za-z_][A-Za-z0-9_ (),\[\]]*$")
-
-
-def _strip_display_wrapper(expr: str) -> str:
-    """剥掉展示层包装：ROUND(x, 2) / CAST(x AS DECIMAL(18,2)) / x::int → x"""
-    e = expr.strip()
-    while True:
-        m = _DISPLAY_WRAP_RE.match(e)
-        if not m:
-            return e
-        inner = m.group(2)
-        func = (m.group(1) or "").upper()
-        if func == "ROUND":
-            # 去 ROUND 的第二参数（精度），只留待舍入表达式
-            depth, cut = 0, None
-            for i, ch in enumerate(inner):
-                if ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                elif ch == "," and depth == 0:
-                    cut = i
-                    break
-            if cut is not None:
-                inner = inner[:cut]
-        else:  # CAST(x AS type) → x
-            parts = re.split(r"\s+AS\s+", inner, maxsplit=1, flags=re.IGNORECASE)
-            if len(parts) == 2:
-                inner = parts[0]
-        e = inner.strip()
-
-
-def _canonical_expr(expr: str) -> str:
-    """表达式规范化（用于「不同写法实质相同」的判定）：
-    剥展示包装 → 去表/库限定 → 压空白 → 小写。
-
-    `ROUND(SUM(f.amount), 2)` 与 `sum(amount)` 归一后相同；
-    `SUM(f.amount * (1 - f.discount_pct/100))` 归一后不同（口径被修饰）。
-    只做字面层归一（不做代数化简，避免误报）。
-    """
-    e = _strip_display_wrapper(expr)
-    e = _QUALIFIER_RE.sub("", e)
-    e = re.sub(r"\s+", "", e)
-    e = e.lower()
-    # `sum(amount)::numeric` 与 `sum(amount)` 同为展示层强转
-    while _CAST_SUFFIX_RE.search(e):
-        e = _CAST_SUFFIX_RE.sub("", e)
-    return e
-
-
 def _compare_aggregation(
     metric: CaliberMetric, facts: SqlFacts
 ) -> list[tuple[dict[str, Any], bool]]:
@@ -678,7 +623,7 @@ def _compare_aggregation(
     1. 聚合结构不一致（函数名/DISTINCT 不同）；
     2. **聚合参数表达式不一致**（同函数名但参数被修饰，如指标要 `sum(amount)`，
        SQL 给 `SUM(amount*(1-discount_pct/100))`）——旧实现只比 (func, distinct)，
-       这类「列在但表达式被扭曲」漏判。参数按 `_canonical_expr` 归一后比对，
+       这类「列在但表达式被扭曲」漏判。参数按 `canonical_expr` 归一后比对，
        因此 `SUM(f.amount)`、`ROUND(SUM(amount),2)`、`sum(amount)` 视为同一口径。
     """
     explicit, prose = _expected_aggs(metric)
@@ -719,8 +664,7 @@ def _compare_aggregation(
                 )
                 continue
             if expected.arg and not any(
-                _canonical_expr(a.arg) == _canonical_expr(expected.arg)
-                for a in same_sig
+                canonical_expr(a.arg) == canonical_expr(expected.arg) for a in same_sig
             ):
                 # COUNT(*) 的计数对象不可确认（可能是同一列）→ 存疑，不误报
                 if any(a.arg.strip() == "*" for a in same_sig):
@@ -1340,33 +1284,6 @@ def _match_ref(ref: str, *candidates: Any) -> bool:
     return any(c is not None and str(c) == ref for c in candidates)
 
 
-def _read_dimensions_networkx(graph: Any, node_key: Any) -> list[DimensionDecl]:
-    """读取 DIMENSION_USED -> Dimension 声明；图库缺该标签/边时降级为无维度声明。
-
-    降级而非报错：口径比对不能因为维度声明读不到就整体失败
-    （历史缺陷 BUGFIX-caliber-has-star：DIMENSION_USED 查询报错导致检测静默跳过）。
-    """
-    dims: list[DimensionDecl] = []
-    try:
-        for _u, v, edata in graph.out_edges(node_key, data=True):
-            if edata.get("edge_type") != "DIMENSION_USED":
-                continue
-            attrs = graph.nodes[v]
-            if attrs.get("node_type") != "Dimension":
-                continue
-            dims.append(
-                DimensionDecl(
-                    code=attrs.get("code"),
-                    name=attrs.get("name"),
-                    usage_type=edata.get("usage_type"),
-                    values_example=attrs.get("values_example"),
-                )
-            )
-    except Exception as exc:
-        logger.warning("读取 DIMENSION_USED 失败，按无维度声明处理：%s", exc)
-    return dims
-
-
 def _read_dimensions_cypher(graph: Any, ref: str) -> list[DimensionDecl]:
     """Cypher 后端读取维度声明（属性名一律取 schema.md，同 BUGFIX-caliber-cypher 纪律）"""
     try:
@@ -1390,33 +1307,6 @@ def _read_dimensions_cypher(graph: Any, ref: str) -> list[DimensionDecl]:
             )
         )
     return dims
-
-
-def _read_metric_networkx(graph: Any, ref: str) -> CaliberMetric | None:
-    g = graph.G
-    for node_key, attrs in g.nodes(data=True):
-        if attrs.get("node_type") != "Metric":
-            continue
-        if not _match_ref(ref, attrs.get("code"), attrs.get("id"), node_key):
-            continue
-        columns: list[MetricColumn] = []
-        for _u, v, edata in g.out_edges(node_key, data=True):
-            if edata.get("edge_type") != "REFERS_COLUMN":
-                continue
-            v_attrs = g.nodes[v]
-            name = (
-                v_attrs.get("column_name")
-                or str(v_attrs.get("column", "")).rsplit(".", 1)[-1]
-            )
-            columns.append(
-                MetricColumn(
-                    column_name=name or str(v), role=str(edata.get("role") or "")
-                )
-            )
-        return _metric_from_attrs(
-            str(node_key), attrs, columns, _read_dimensions_networkx(g, node_key)
-        )
-    return None
 
 
 def _read_metric_cypher(graph: Any, ref: str) -> CaliberMetric | None:
@@ -1462,10 +1352,8 @@ def _read_metric_cypher(graph: Any, ref: str) -> CaliberMetric | None:
 def read_metric_caliber(graph: Any, ref: str) -> CaliberMetric | None:
     """按 code 或节点 ID 读取指标定义 + REFERS_COLUMN；未找到返回 None
 
-    支持 NetworkXGraph（.G）与 Cypher 后端（FalkorDBGraph / LadybugGraph，.query）。
+    支持 Cypher 后端（FalkorDBGraph / LadybugGraph，.query）。
     """
-    if hasattr(graph, "G"):
-        return _read_metric_networkx(graph, ref)
     if hasattr(graph, "query"):
         return _read_metric_cypher(graph, ref)
     return None

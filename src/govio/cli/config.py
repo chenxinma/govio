@@ -93,18 +93,13 @@ class ConfigManager:
 
     @staticmethod
     def _validate_backend(scope: dict[str, Any]) -> None:
-        """验证 backend 相关配置（networkx/falkordb/ladybug）"""
+        """验证 backend 相关配置（falkordb/ladybug）"""
         if "backend" not in scope:
             raise ValueError("配置缺少 'backend' 字段")
         backend = scope["backend"]
-        if backend not in ["networkx", "falkordb", "ladybug"]:
+        if backend not in ["falkordb", "ladybug"]:
             raise ValueError(f"不支持的 backend: {backend}")
-        if backend == "networkx":
-            if "networkx" not in scope:
-                raise ValueError("NetworkX backend 需要 'networkx' 配置")
-            if "gml_path" not in scope["networkx"]:
-                raise ValueError("NetworkX 配置缺少 'gml_path' 字段")
-        elif backend == "falkordb":
+        if backend == "falkordb":
             if "falkordb" not in scope:
                 raise ValueError("FalkorDB backend 需要 'falkordb' 配置")
             for field in ["host", "port", "graph"]:

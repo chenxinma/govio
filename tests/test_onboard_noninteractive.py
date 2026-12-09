@@ -89,16 +89,6 @@ class TestGraphCliDefaults:
             "falkordb": {"host": "h", "port": 1234, "graph": "g"},
         }
 
-    def test_networkx_gml_path(self, cm, tmp_path):
-        gml = tmp_path / "ontology.gml"
-        gml.touch()
-        _run_graph_cli(backend="networkx", gml_path=str(gml))
-
-        assert cm.load()["graph"] == {
-            "backend": "networkx",
-            "networkx": {"gml_path": str(gml)},
-        }
-
 
 class TestGraphCliIdempotent:
     """FRD §7-3：graph 段 upsert 覆盖、datasources 保留不变"""
@@ -182,18 +172,6 @@ class TestGraphCliErrors:
         assert "错误:" in err
         assert match in err
 
-    def test_networkx_without_gml_path(self, cm, capsys):
-        with pytest.raises(SystemExit) as excinfo:
-            _run_graph_cli(backend="networkx")
-        assert excinfo.value.code == 1
-        self._assert_fail(capsys, "--gml-path")
-
-    def test_networkx_gml_not_exists(self, cm, capsys, tmp_path):
-        with pytest.raises(SystemExit) as excinfo:
-            _run_graph_cli(backend="networkx", gml_path=str(tmp_path / "missing.gml"))
-        assert excinfo.value.code == 1
-        self._assert_fail(capsys, "GML 文件不存在")
-
     def test_falkordb_port_not_digit(self, cm, capsys):
         with pytest.raises(SystemExit) as excinfo:
             _run_graph_cli(backend="falkordb", port="abc")
@@ -232,7 +210,7 @@ class TestGraphCliErrors:
     def test_no_error_leaves_config_untouched(self, cm, capsys):
         """报错退出不落盘（校验先行）"""
         with pytest.raises(SystemExit):
-            _run_graph_cli(backend="networkx")
+            _run_graph_cli(backend="falkordb", port="abc")
         assert not cm.exists()
 
 
@@ -306,6 +284,5 @@ class TestCliRouting:
             "--host",
             "--port",
             "--graph",
-            "--gml-path",
         ):
             assert flag in out
