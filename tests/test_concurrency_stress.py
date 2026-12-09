@@ -20,6 +20,7 @@ import textwrap
 import time
 from pathlib import Path
 
+from govio.fsutil import read_text_with_retry
 from govio.graph.ladybug_generation import (
     materialize_new_gen,
     resolve_db_path,
@@ -366,7 +367,8 @@ def test_manifest_json_always_parseable_after_stress(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = _run_child(_MANIFEST_WORKER, ["stress", "30"], tmp_path, timeout=120)
     assert result.returncode == 0, result.stderr
-    data = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
+    # 生产同款带重试读取（Windows 替换瞬间目标名短暂锁定，裸 open 可能 PermissionError）
+    data = json.loads(read_text_with_retry(MANIFEST_FILE))
     assert len(data["dataframes"]) == 30
 
 

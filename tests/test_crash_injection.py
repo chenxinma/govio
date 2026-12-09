@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from govio.fsutil import read_text_with_retry
 from govio.graph.ladybug_generation import resolve_db_path, switch_generation
 from govio.locks import FileLock
 from govio.observe_data.core.observe_store import MANIFEST_FILE, ObserveStore
@@ -134,8 +135,10 @@ def test_manifest_valid_json_after_kill(tmp_path, monkeypatch):
     time.sleep(0.2)  # 再写若干条后击杀（可处于任意时点）
     _kill(proc)
 
-    # 原子写保证：要么旧要么新，绝无半截 JSON
-    data = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
+    # 原子写保证：要么旧要么新，绝无半截 JSON。读取用生产同款 read_text_with_retry：
+    # Windows 下被杀进程最后一次 os.replace 后目标名短暂锁定，裸 open 会撞
+    # PermissionError（fsutil 契约场景）；本断言检验 JSON 完好，不检验一次 open 必成。
+    data = json.loads(read_text_with_retry(MANIFEST_FILE))
     written = len(data["dataframes"])
     assert written < 10_000  # 确认击杀发生在写入中途
 
