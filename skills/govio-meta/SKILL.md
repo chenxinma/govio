@@ -25,13 +25,13 @@ description: 知识图谱维护命令组。当需要导入元数据、推荐数�
 零星内容导入永远是两步：
 
 ```
-① 有新输入的那个子命令 → 写入/合并 CSV（--output 复用既有 CSV 目录，增量幂等）
+① 有新输入的那个子命令 → 写入 CSV（--output 复用既有 CSV 目录；业务键增量分类/幂等由元数据仓储处理）
 ② govio-cli meta graph --output <同一目录> --mode update
 ```
 
 - **只跑本次有新输入的子命令**，不需要走完整 7 步
 - `--output` 必须指向既有 CSV 目录（单次一次性导入除外，见下节）：指错目录等于丢掉历史增量
-- CSV 目录是子命令之间唯一的共享状态；`graph` 只认目录里的固定文件名
+- CSV 目录是子命令之间共享的交付物（`graph` 只认目录里的固定文件名）；增量分类状态由元数据仓储承载（可由 CSV 目录重建），子命令按业务键幂等
 - `--mode update` 是增量 upsert，可反复执行（幂等已固化：同批输入重复导入，第二轮校验报告 changes 全为 skipped）
 
 | 本次新增的输入 | 跑哪条 | 产出 CSV |
@@ -144,7 +144,7 @@ govio-cli meta import-schema --datasource mydb --schemas main --output ./data/me
 
 ## 首次全量导入
 
-各子命令相互独立，首次建库按依赖顺序执行一遍即可（`meta` 必须最先跑）：
+各子命令相互独立，首次建库按依赖顺序执行一遍即可（`meta` 必须最先跑）。依赖顺序为**内核强制**：顺序不符会 `❌ 摄取波次违规: …` 可读报错（指出缺哪个前置 Wave 的什么实体与补救命令），按提示补跑后重试即可，不要绕过：
 
 ```
 meta → std → compliance → rel → metric → graph
@@ -167,7 +167,7 @@ meta → std → compliance → rel → metric → graph
 - `meta graph`：各 CSV 导入行数、图后端与库文件路径
 - `meta graph` / `meta import-schema` 末尾的 **校验报告路径**（`✓ 校验报告已写入: ...`）与校验结果，以及报告落盘位置
 - `meta graph` 末尾打印的 **assets 绝对路径**；若与应用读取的 assets 目录不一致，提示用户自行合并
-- 失败时：原样转述 `❌` 错误信息与其中的可用 schema 列表，然后停止
+- 失败时：原样转述 `❌` 错误信息与其中的可用 schema 列表，然后停止；遇 `❌ 摄取波次违规` / `❌ 引用完整性违规`（内核校验）：原样转述，并按提示补跑缺失的前置子命令后重试
 
 ## 校验报告（import-report.json）
 
