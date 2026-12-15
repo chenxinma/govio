@@ -2,7 +2,9 @@
 
 默认跳过；设置 ``GOVIO_REAL_DB=1`` 后连接真实实例执行
 （默认 localhost:15432，可用 GOVIO_PG_HOST / GOVIO_PG_PORT /
-GOVIO_PG_USER / GOVIO_PG_PASSWORD 覆盖）。
+GOVIO_PG_USER / GOVIO_PG_PASSWORD 覆盖）。口令必须经 ``GOVIO_PG_PASSWORD``
+传入（与容器 POSTGRES_PASSWORD 一致；GitGuardian 安全门：不在源码落明文
+口令字面量）。
 
 样例库 ``govio_it``（数据库 + 同名 schema）由本文件自行重建（幂等），覆盖：
 P1-1 复现（a int + b numeric 无精度 + c varchar 无长度 与带长度/精度列混批，
@@ -30,6 +32,10 @@ pytestmark = [
 
 _SAMPLE_DB = "govio_it"
 _SAMPLE_SCHEMA = "govio_it"
+
+# 外表 USER MAPPING 口令取运行期环境变量（与容器 POSTGRES_PASSWORD 一致，
+# GitGuardian 安全门：不落明文口令字面量）
+_PG_PASSWORD = os.getenv("GOVIO_PG_PASSWORD", "")
 
 # 样例库 DDL：P1-1 复现表 p1_case（a int + b numeric 无精度 + c varchar 无长度）、
 # 表/列注释、视图、外表（postgres_fdw）、删过列的表（attnum 空洞）
@@ -61,7 +67,7 @@ _SAMPLE_DDL = [
     "CREATE SERVER govio_fdw FOREIGN DATA WRAPPER postgres_fdw"
     " OPTIONS (host '127.0.0.1', port '5432', dbname 'govio_it')",
     "CREATE USER MAPPING FOR postgres SERVER govio_fdw"
-    " OPTIONS (user 'postgres', password 'govio123')",
+    f" OPTIONS (user 'postgres', password '{_PG_PASSWORD}')",
     "CREATE FOREIGN TABLE govio_it.ext_users (id bigint, name varchar(64))"
     " SERVER govio_fdw OPTIONS (schema_name 'govio_it', table_name 'users')",
     "COMMENT ON FOREIGN TABLE govio_it.ext_users IS '外表样本'",
@@ -92,12 +98,18 @@ _COLUMN_COLUMNS = [
 
 
 def _conn_params() -> dict:
-    """连接参数（可用环境变量覆盖默认值）。"""
+    """连接参数（可用环境变量覆盖默认值；口令必须来自 GOVIO_PG_PASSWORD）。"""
+    password = os.getenv("GOVIO_PG_PASSWORD", "")
+    if not password:
+        pytest.skip(
+            "需设置 GOVIO_PG_PASSWORD（与容器 POSTGRES_PASSWORD 一致；"
+            "GitGuardian 安全门：不落明文口令字面量）"
+        )
     return {
         "host": os.getenv("GOVIO_PG_HOST", "localhost"),
         "port": int(os.getenv("GOVIO_PG_PORT", "15432")),
         "user": os.getenv("GOVIO_PG_USER", "postgres"),
-        "password": os.getenv("GOVIO_PG_PASSWORD", "govio123"),
+        "password": password,
     }
 
 

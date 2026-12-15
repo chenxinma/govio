@@ -1,0 +1,30 @@
+{
+  "task": "N1",
+  "status": "done",
+  "summary": "meta import-schema 扩展到全部 onboard 已配置受支持数据源（duckdb/mysql/postgres/trino）：scheme 归一单点化到根级 govio.dburl（normalize_scheme 剥 +driver + scheme_to_source 分发表，observe_data/core/database.py 复用、行为不变），脱敏 URL 经 decrypt_value + reconstruct_url 进程内回填密码（凭据不进 argv/输出/日志/堆栈，报错 URL 一律 *** 打码），复用 step_meta_export → _update_graph → assets → 校验报告管线一步完成；FRD §5 六类错误分支一行式 ❌ + 退出码 1，不支持 scheme 列支持清单并提示两步式回退。PR #32 评审修复（7 风险 + 5 缺测 + GitGuardian）：step_meta_export 拆 db_path/db_display（连接串不进消息）、读取失败报错只带异常类型名+分类摘要（不携带 str(e)）、mask_password 三形态+userinfo 正则打码、make_url 失败 from None + 两步式一行式捕获、+driver 白名单预检（受支持写法清单+回退提示）、裸路径按 duckdb 处理、FRD --mode 口径改实；测试密码全部运行期生成/环境变量传入（grep 自查无明文口令字面量）。单测含补测全绿，门禁三连绿。",
+  "files": [
+    "src/govio/dburl.py",
+    "src/govio/crypto.py",
+    "src/govio/observe_data/core/database.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/common.py",
+    "src/govio/cli/meta/constants.py",
+    "src/govio/cli/meta/parser.py",
+    "src/govio/cli/meta/steps.py",
+    "tests/test_crypto.py",
+    "tests/test_import_schema_dispatch.py",
+    "tests/test_meta_cli_sources.py",
+    "tests/test_real_import_schema.py",
+    "tests/test_real_mysql.py",
+    "tests/test_real_observe.py",
+    "tests/test_real_postgres.py",
+    "docs/specs/cli.md",
+    "docs/specs/metadata.md",
+    "docs/specs/README.md",
+    "skills/govio-meta/SKILL.md",
+    "AGENTS.md",
+    "docs/tasks/N1-import-schema-all-sources/FRD.md",
+    "docs/tasks/N1-import-schema-all-sources/progress.md",
+    "docs/tasks/N1-import-schema-all-sources/status.json"
+  ]
+}

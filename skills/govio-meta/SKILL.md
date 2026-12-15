@@ -1,6 +1,6 @@
 ---
 name: govio-meta
-description: 知识图谱维护命令组。当需要导入元数据、推荐数据标准、或管理图数据库时触发。包含独立的导入子命令（meta/std/compliance/rel/metric/schema）、graph（图数据库更新/清空）、recommend（数据标准推荐）、import-schema（已配置 DuckDB 数据源一步导入）。
+description: 知识图谱维护命令组。当需要导入元数据、推荐数据标准、或管理图数据库时触发。包含独立的导入子命令（meta/std/compliance/rel/metric/schema）、graph（图数据库更新/清空）、recommend（数据标准推荐）、import-schema（已配置数据源一步导入，支持 duckdb/mysql/postgres/trino）。
 ---
 
 # Govio Meta 知识图谱维护
@@ -37,7 +37,7 @@ description: 知识图谱维护命令组。当需要导入元数据、推荐数�
 | 本次新增的输入 | 跑哪条 | 产出 CSV |
 |---|---|---|
 | 元数据库（TDS）/ DuckDB 文件 | `meta meta` | Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS |
-| 已配置的 DuckDB 数据源 | `meta import-schema` | Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS（一步完成 meta + graph） |
+| 已配置数据源（duckdb / mysql / postgres / trino） | `meta import-schema` | Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS（一步完成 meta + graph，密码进程内回填，不进 argv/输出） |
 | 数据标准（仅 TDS） | `meta std` | Standard |
 | 已有贯标关系（仅 TDS） | `meta compliance` | COMPLIES_WITH |
 | 表关系 JSON | `meta rel` | RELATES_TO |
@@ -85,7 +85,7 @@ rm -rf "$tmp"
 | `meta schema` | 输出标准 JSON Schema（metric / relationship / datasource） |
 | `meta graph` | 更新/重建/清空图数据库 + 生成 assets + 校验报告 |
 | `meta recommend` | 为非标字段推荐匹配的数据标准（产初稿，需人工定稿，见「数据标准推荐 → 人工定稿」） |
-| `meta import-schema` | 从已配置的 DuckDB 数据源导入元数据到图库（meta + graph 一步完成） |
+| `meta import-schema` | 从已配置数据源导入元数据到图库（duckdb/mysql/postgres/trino，meta + graph 一步完成） |
 
 ## 前置条件
 
@@ -125,11 +125,11 @@ govio-cli meta recommend --kundb "mysql+pymysql://..." --datasource mydb \
 # 输出输入文件的标准 JSON Schema（metric / relationship / datasource）
 govio-cli meta schema datasource
 
-# 从已配置的 DuckDB 数据源导入元数据到图库（一步完成 meta + graph）
+# 从已配置数据源导入元数据到图库（一步完成 meta + graph，支持 duckdb/mysql/postgres/trino）
 govio-cli meta import-schema --datasource mydb --schemas main --output ./data/meta
 ```
 
-`meta graph --mode`：`update` 增量 MERGE（默认）· `rebuild` 全量重建 · `clear` 只清空不导入。`--report <path>` 可改校验报告输出位置（默认 `<output>/import-report.json`）。
+`meta graph --mode`：`update` 增量 MERGE（默认）· `rebuild` 全量重建 · `clear` 只清空不导入。`meta import-schema --mode` 取值相同，但 **`clear` 不清空图库**（已知尖角：直传更新管线走重建分支，清空请用 `meta graph --mode clear`）。`--report <path>` 可改校验报告输出位置（默认 `<output>/import-report.json`）。
 
 ## 数据标准推荐 → 人工定稿（COMPLIES_WITH）
 

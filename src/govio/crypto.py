@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import stat
+import urllib.parse
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -20,6 +21,13 @@ DEFAULT_KEY_PATH = Path.home() / ".govio" / ".key"
 # URL 中密码的正则：匹配 scheme://user:password@host 部分
 # 密码可能包含 @，因此使用贪婪匹配到最后一个 @
 _URL_PASSWORD_RE = re.compile(r"^([^:]+://[^:]+:)(.*)(@[^@]+)$")
+
+# 文本内嵌 URL 的 userinfo 密码段正则（scheme://user:password@）：整体打码兜底
+# 密码段不含 @ / / / 空白；密码内含原始 @ 的形态由 mask_password 的字面替换覆盖
+_URL_USERINFO_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://[^/\s:@]+:)([^@/\s]*)")
+
+# URL 密码打码标记（parse_password_from_url / mask_password 同款打码口径）
+MASK_PLACEHOLDER = "***"
 
 
 def get_or_create_key(key_path: Path | None = None) -> bytes:
@@ -98,8 +106,41 @@ def parse_password_from_url(url: str) -> tuple[str, str | None]:
         return url, None
 
     prefix, password, suffix = match.group(1), match.group(2), match.group(3)
-    masked_url = f"{prefix}***{suffix}"
+    masked_url = f"{prefix}{MASK_PLACEHOLDER}{suffix}"
     return masked_url, password
+
+
+def mask_password(text: str, password: str | None) -> str:
+    """把文本中出现的明文密码替换为 ***（报错脱敏）
+
+    打码口径与 parse_password_from_url 一致（`***`）。凭据纪律要求一切报错
+    （含异常堆栈）不得出现明文密码，调用方在打印/抛出前用本函数清洗文本。
+
+    两层防护（PR #32 评审风险 2：驱动/SQLAlchemy 报错里的密码可能是编码形态）：
+
+    1. 字面替换兜底：密码原样、urllib.parse.quote 后、urllib.parse.unquote 后
+       三种形态（配置存 p%40ss 时报错里常见解码形态 p@ss，反之亦然）；
+    2. URL userinfo 段整体正则打码为主：文本中任何 scheme://user:<密码>@ 的
+       密码段一律打码，不依赖密码的字面形态。
+
+    Args:
+        text: 待脱敏文本（异常消息、URL 等）
+        password: 明文密码（None/空串时原样返回）
+
+    Returns:
+        str: 脱敏后的文本
+    """
+    if not password:
+        return text
+    masked = text
+    forms = {
+        password,
+        urllib.parse.quote(password, safe=""),
+        urllib.parse.unquote(password),
+    }
+    for form in sorted((f for f in forms if f), key=len, reverse=True):
+        masked = masked.replace(form, MASK_PLACEHOLDER)
+    return _URL_USERINFO_RE.sub(rf"\1{MASK_PLACEHOLDER}", masked)
 
 
 def reconstruct_url(masked_url: str, password: str) -> str:

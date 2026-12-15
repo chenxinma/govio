@@ -4,7 +4,9 @@
 （默认 localhost:18080 / 13306 / 15432，可用 GOVIO_TRINO_HOST / GOVIO_TRINO_PORT /
 GOVIO_TRINO_USER、GOVIO_MYSQL_HOST / GOVIO_MYSQL_PORT / GOVIO_MYSQL_USER /
 GOVIO_MYSQL_PASSWORD、GOVIO_PG_HOST / GOVIO_PG_PORT / GOVIO_PG_USER /
-GOVIO_PG_PASSWORD 覆盖）。
+GOVIO_PG_PASSWORD 覆盖）。口令必须经 ``GOVIO_MYSQL_PASSWORD`` / ``GOVIO_PG_PASSWORD``
+传入（与容器 MYSQL_ROOT_PASSWORD / POSTGRES_PASSWORD 一致；GitGuardian 安全门：
+不在源码落明文口令字面量）。
 
 样例 schema ``govio_observe_it`` 由本文件自行重建（幂等），覆盖：
 1. ``DatabaseManager.execute_sql`` 对 trino / mysql / postgres 走统一
@@ -83,22 +85,34 @@ _TRINO_DDL = [
 
 
 def _mysql_params() -> dict:
-    """MySQL 连接参数（可用环境变量覆盖默认值）。"""
+    """MySQL 连接参数（可用环境变量覆盖默认值；口令必须来自 GOVIO_MYSQL_PASSWORD）。"""
+    password = os.getenv("GOVIO_MYSQL_PASSWORD", "")
+    if not password:
+        pytest.skip(
+            "需设置 GOVIO_MYSQL_PASSWORD（与容器 MYSQL_ROOT_PASSWORD 一致；"
+            "GitGuardian 安全门：不落明文口令字面量）"
+        )
     return {
         "host": os.getenv("GOVIO_MYSQL_HOST", "localhost"),
         "port": int(os.getenv("GOVIO_MYSQL_PORT", "13306")),
         "user": os.getenv("GOVIO_MYSQL_USER", "root"),
-        "password": os.getenv("GOVIO_MYSQL_PASSWORD", "govio123"),
+        "password": password,
     }
 
 
 def _pg_params() -> dict:
-    """PostgreSQL 连接参数（可用环境变量覆盖默认值）。"""
+    """PostgreSQL 连接参数（可用环境变量覆盖默认值；口令必须来自 GOVIO_PG_PASSWORD）。"""
+    password = os.getenv("GOVIO_PG_PASSWORD", "")
+    if not password:
+        pytest.skip(
+            "需设置 GOVIO_PG_PASSWORD（与容器 POSTGRES_PASSWORD 一致；"
+            "GitGuardian 安全门：不落明文口令字面量）"
+        )
     return {
         "host": os.getenv("GOVIO_PG_HOST", "localhost"),
         "port": int(os.getenv("GOVIO_PG_PORT", "15432")),
         "user": os.getenv("GOVIO_PG_USER", "postgres"),
-        "password": os.getenv("GOVIO_PG_PASSWORD", "govio123"),
+        "password": password,
     }
 
 

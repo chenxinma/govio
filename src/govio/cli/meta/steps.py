@@ -31,6 +31,7 @@ def step_meta_export(
     output: Path,
     source: str,
     db_path: str = "",
+    db_display: str = "",
     schemas: list[str] | None = None,
     datasource_name: str = "",
     datasource_file: str = "",
@@ -41,7 +42,10 @@ def step_meta_export(
     """步骤：导出元数据（Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS）。
 
     单次运行覆盖一种信息来源（TDS 或一个实际数据源：DuckDB / MySQL / PostgreSQL / Trino）。
-    db_path 语义随 source 变化：duckdb 为文件路径，mysql / postgres / trino 为连接 URL。
+    db_path 语义随 source 变化：duckdb 为文件路径，mysql / postgres / trino 为连接 URL；
+    db_path 是**连接串**（mysql 等含明文密码），只进加载器，不进任何用户可见消息。
+    db_display 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识
+    （凭据纪律见 docs/tasks/N1-import-schema-all-sources/FRD.md §4）。
 
     Returns:
         (df_tables, df_columns) 或 None（出错时）
@@ -113,12 +117,14 @@ def step_meta_export(
         ds_map = dict.fromkeys(ds_def.schemas, datasource_name)
 
     # 空结果守卫：schema 写错或源库为空时直接失败，不写任何 CSV
+    # 消息只用脱敏展示名 db_display，不拼连接串 db_path（凭据纪律）
     if df_tables.empty:
         schema_desc = ", ".join(schemas) if schemas else "（未指定）"
         msg = f"❌ 未发现任何表: schema [{schema_desc}] 在元数据源中不存在或为空（未写入任何 CSV）"
         if source == "duckdb" and db_path:
             msg += (
-                f"\n   {db_path} 可导入的 schema: {_describe_duckdb_schemas(db_path)}"
+                f"\n   {db_display or 'DuckDB 文件'} 可导入的 schema: "
+                f"{_describe_duckdb_schemas(db_path)}"
             )
             msg += "\n   请确认 --schemas 后重试"
         print(msg, file=sys.stderr)
