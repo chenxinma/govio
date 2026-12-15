@@ -12,6 +12,7 @@ import pandas as pd
 from sqlalchemy.engine import make_url
 from trino.auth import BasicAuthentication
 
+from govio.crypto import mask_password, parse_password_from_url
 from govio.metadata.database import MetadataLoader
 from govio.metadata.datasource import DatasourceLoader
 from govio.metadata.duckdb_loader import DuckDBLoader
@@ -61,10 +62,19 @@ def _build_metadata_loader(
     if source not in SOURCE_URL_SCHEMES:
         raise ValueError(f"不支持的信息来源: {source}")
 
+    # 报错中的 URL 一律脱敏（凭据纪律，打码口径同 parse_password_from_url）
+    masked_db, db_password = parse_password_from_url(db)
     try:
         url = make_url(db)
     except Exception as e:
-        raise ValueError(f"--db 不是合法的连接 URL: {db}（{e}）") from e
+        # from None：不保留 sqlalchemy 原始异常链（其消息含未脱敏 URL，
+        # 任何路径全栈打印都会泄漏；PR #32 评审风险 3）
+        reason = mask_password(" ".join(str(e).split()), db_password)
+        raise ValueError(
+            mask_password(
+                f"--db 不是合法的连接 URL: {masked_db}（{reason}）", db_password
+            )
+        ) from None
 
     # scheme 匹配大小写不敏感（与 observe 的 scheme.lower() 归一行为一致）
     if url.drivername.lower() not in SOURCE_URL_SCHEMES[source]:
@@ -74,7 +84,9 @@ def _build_metadata_loader(
             f"（期望: {expected}）"
         )
     if not url.host:
-        raise ValueError(f"--db 的 URL 缺少 host: {db}")
+        raise ValueError(
+            mask_password(f"--db 的 URL 缺少 host: {masked_db}", db_password)
+        )
 
     default_user, default_port = SOURCE_URL_DEFAULTS[source]
     user = url.username or default_user

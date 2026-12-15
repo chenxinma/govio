@@ -8,9 +8,28 @@ import argparse
 import sys
 from pathlib import Path
 
+import duckdb
+import psycopg
+import pymysql.err
+import sqlalchemy.exc
+import trino.exceptions
+
+from govio.crypto import (
+    MASK_PLACEHOLDER,
+    decrypt_value,
+    parse_password_from_url,
+    reconstruct_url,
+)
+from govio.dburl import normalize_scheme, scheme_to_source
+
 from ..config import ConfigManager
 from .common import _describe_duckdb_schemas, _resolve_datasource_schemas
-from .constants import DEFAULT_ASSETS_DIR, SCHEMA_HINTS, SOURCE_LABELS
+from .constants import (
+    DEFAULT_ASSETS_DIR,
+    SCHEMA_HINTS,
+    SOURCE_LABELS,
+    SOURCE_URL_SCHEMES,
+)
 from .graph_ops import (
     _clear_graph,
     _generate_assets,
@@ -25,11 +44,50 @@ from .steps import (
     step_std_export,
 )
 
+# 驱动/网络类异常（连接失败）；其余异常按内部缺陷处理（PR #32 评审风险 5：
+# 不把 AttributeError 等内部缺陷误报成「请检查网络/账号配置」）
+_CONNECTION_ERRORS: tuple[type[BaseException], ...] = (
+    OSError,  # ConnectionRefusedError / TimeoutError 等网络层异常
+    duckdb.Error,
+    pymysql.err.Error,
+    psycopg.Error,
+    sqlalchemy.exc.SQLAlchemyError,
+    trino.exceptions.Error,
+)
+
+
+def _report_read_failure(target: str, exc: Exception) -> None:
+    """读取元数据失败的一行式报错（统一错误口径 + 凭据纪律）。
+
+    只带异常类型名与分类提示，不携带 str(exc)：异常消息可能内嵌未脱敏的连接
+    URL（含密码/密文），即使经 mask_password 清洗，静态分析也无法证明覆盖所有
+    编码形态（PR #32 评审风险 1/2/5 的处置依据，见同名任务 progress.md）。
+    驱动/网络异常提示检查网络/账号；其余按内部缺陷处理（保留类型名供定位）。
+
+    Args:
+        target: 脱敏展示目标（如 数据源名 + 脱敏 URL），不得含明文密码
+        exc: 捕获的异常（只取类型名，不取消息）
+    """
+    err_name = type(exc).__name__
+    if isinstance(exc, _CONNECTION_ERRORS):
+        print(
+            f"❌ 读取元数据失败: {target}（{err_name}）；请检查网络/账号配置",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"❌ 读取元数据内部错误: {target}"
+            f"（{err_name}，非连接失败，疑似内部缺陷，可附此信息上报）",
+            file=sys.stderr,
+        )
+
 
 def cmd_meta(args: argparse.Namespace) -> None:
     """meta meta — 导入元数据（TDS/DuckDB/MySQL/PostgreSQL/Trino，Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS）"""
     source = args.source
     db_path = args.db or ""
+    # 报错消息只用脱敏展示名（连接串可能含明文密码，不进任何输出）
+    db_display = parse_password_from_url(db_path)[0] if db_path else ""
     schemas = [s.strip() for s in args.schemas.split(",")] if args.schemas else []
     schemas = [s for s in schemas if s]
     output = Path(args.output) if args.output else Path("./output")
@@ -68,20 +126,27 @@ def cmd_meta(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
             if source == "duckdb":
-                print(f"\n📖 {db_path} 中可导入的 schema:", file=sys.stderr)
+                print(f"\n📖 {db_display} 中可导入的 schema:", file=sys.stderr)
                 print(f"   {_describe_duckdb_schemas(db_path)}", file=sys.stderr)
             sys.exit(1)
 
-    result = step_meta_export(
-        output,
-        source=source,
-        db_path=db_path,
-        schemas=schemas,
-        datasource_name=datasource_name,
-        datasource_file=datasource_file,
-        kundb=kundb,
-        workspace_uuid=workspace_uuid,
-    )
+    try:
+        result = step_meta_export(
+            output,
+            source=source,
+            db_path=db_path,
+            db_display=db_display,
+            schemas=schemas,
+            datasource_name=datasource_name,
+            datasource_file=datasource_file,
+            kundb=kundb,
+            workspace_uuid=workspace_uuid,
+        )
+    except Exception as e:
+        # 一行式报错（统一错误口径）：任何路径都不打未脱敏 URL 的全栈
+        # （PR #32 评审风险 3，处置见 _report_read_failure docstring）
+        _report_read_failure(db_display or SOURCE_LABELS.get(source, source), e)
+        sys.exit(1)
     if result is None:
         sys.exit(1)
 
@@ -215,25 +280,123 @@ def cmd_schema(args: argparse.Namespace) -> None:
         print(text, end="")
 
 
+def _resolve_connection_url(
+    ds_name: str, url: str, encrypted_password: str | None
+) -> tuple[str, str | None]:
+    """回填数据源连接密码（仅进程内存），返回 (连接 URL, 明文密码或 None)。
+
+    脱敏 URL（密码位为 ***）用 decrypt_value(encrypted_password) +
+    reconstruct_url 回填；URL 已带明文密码时直接使用。明文密码只存在于返回值
+    （进程内存），不得进入 argv / stdout / 日志 / 异常堆栈；报错消息只用脱敏
+    展示名，不携带异常原文（凭据纪律见
+    docs/tasks/N1-import-schema-all-sources/FRD.md §4）。
+
+    Args:
+        ds_name: 数据源名（仅用于报错）
+        url: config.datasources 中的连接 URL（可能已脱敏）
+        encrypted_password: Fernet 加密的密码（若有）
+
+    Returns:
+        tuple: (连接 URL, 明文密码或 None)。明文密码仅存在返回值中，不得打印
+
+    Raises:
+        ValueError: 脱敏 URL 缺 encrypted_password 或解密失败（可读一行式报错，
+            不回显密文/密码）
+    """
+    _, url_password = parse_password_from_url(url)
+    if url_password and url_password != MASK_PLACEHOLDER:
+        # URL 已带明文密码（手工配置未脱敏）：直接使用，不重复回填
+        return url, url_password
+    if not encrypted_password:
+        if url_password:
+            raise ValueError(
+                f"数据源 '{ds_name}' 的 URL 密码已脱敏但缺少 encrypted_password，"
+                "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+            )
+        return url, None
+    try:
+        password = decrypt_value(encrypted_password)
+    except ValueError:
+        raise ValueError(
+            f"数据源 '{ds_name}' 凭据解密失败（密钥不匹配或密文损坏），"
+            "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+        ) from None
+    return reconstruct_url(url, password), password
+
+
 def cmd_import_schema(args: argparse.Namespace) -> None:
-    """meta import-schema — 从已配置数据源导入元数据到图库（仅 DuckDB）"""
+    """meta import-schema — 从已配置数据源一步导入元数据到图库（duckdb / mysql / postgres / trino）"""
     ds_name = args.datasource
 
     config = ConfigManager().load()
     datasources = config.get("datasources", {})
     if ds_name not in datasources:
-        print(f"❌ 数据源 '{ds_name}' 不存在，请先用 onboard 配置", file=sys.stderr)
-        sys.exit(1)
-
-    url = datasources[ds_name].get("url", "")
-    if not url.startswith("duckdb://"):
+        configured = "、".join(sorted(datasources)) or "（无）"
         print(
-            f"❌ import-schema 仅支持 DuckDB 数据源，'{ds_name}' 的 URL 不是 duckdb:// 开头",
+            f"❌ 数据源 '{ds_name}' 不存在（已配置: {configured}），"
+            "请先用 onboard --add-datasource 配置",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    db_path = url[len("duckdb://") :]
+    ds_cfg = datasources[ds_name] or {}
+    url = (ds_cfg.get("url") or "").strip()
+    if not url:
+        print(
+            f"❌ 数据源 '{ds_name}' 缺少 url 配置项"
+            f"（config.datasources.{ds_name}.url），"
+            "请重新运行 onboard --add-datasource --overwrite",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if "://" not in url:
+        # 裸路径（无 "://"，如 ./data/local.duckdb）按 DuckDB 文件路径处理
+        # （docs/specs/cli.md 数据源表的 duckdb 示例即此形态；PR #32 评审风险 6）
+        source, db_path, db_display = "duckdb", url, url
+    else:
+        # 按归一后 scheme（剥 +driver 后缀）分发 source 类型
+        scheme = normalize_scheme(url)
+        source = scheme_to_source(scheme)
+        if source is None:
+            print(
+                f"❌ 数据源 '{ds_name}' 的 URL scheme '{scheme or '（无法识别）'}' 不受支持"
+                "（支持类型: duckdb / mysql / postgres / trino）；"
+                "可回退两步式：meta meta --source <type> --db <url> 后执行 meta graph",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        if source == "duckdb":
+            db_path = url.partition("://")[2]
+            db_display = db_path
+        else:
+            # 分发后按 loader 白名单预检（PR #32 评审风险 4）：归一接受任意 +driver
+            # 后缀，loader 实际只支持白名单写法（如 mysql 仅 mysql / mysql+pymysql）；
+            # 不匹配在此给可读报错（受支持写法清单 + 两步式回退），不落入
+            # 「scheme 与 --source 不匹配」的错分支
+            full_scheme = url.partition("://")[0].lower()
+            supported = SOURCE_URL_SCHEMES.get(source, set())
+            if full_scheme not in supported:
+                expected = " / ".join(sorted(supported))
+                print(
+                    f"❌ 数据源 '{ds_name}' 的 URL scheme '{full_scheme}' 不受支持"
+                    f"（{SOURCE_LABELS.get(source, source)} 支持写法: {expected}；"
+                    "支持类型: duckdb / mysql / postgres / trino）；"
+                    f"可回退两步式：meta meta --source {source} --db <url> 后执行 meta graph",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            try:
+                db_path, _ = _resolve_connection_url(
+                    ds_name, url, ds_cfg.get("encrypted_password")
+                )
+            except ValueError as e:
+                print(f"❌ {e}", file=sys.stderr)
+                sys.exit(1)
+            # 报错消息只用脱敏展示名（回填后的完整 URL 只在进程内存进 loader）
+            db_display, _ = parse_password_from_url(url)
+
     schemas = [s.strip() for s in args.schemas.split(",") if s.strip()]
     if not schemas:
         print("❌ 需要指定 --schemas", file=sys.stderr)
@@ -242,13 +405,20 @@ def cmd_import_schema(args: argparse.Namespace) -> None:
     output = Path(args.output) if args.output else Path("./output")
     assets_dir = Path(args.assets_dir) if args.assets_dir else DEFAULT_ASSETS_DIR
 
-    result = step_meta_export(
-        output,
-        source="duckdb",
-        db_path=db_path,
-        schemas=schemas,
-        datasource_name=ds_name,
-    )
+    try:
+        result = step_meta_export(
+            output,
+            source=source,
+            db_path=db_path,
+            db_display=db_display,
+            schemas=schemas,
+            datasource_name=ds_name,
+        )
+    except Exception as e:
+        # 连接/读取失败：一行式报错、不抛堆栈；只带异常类型名 + 分类提示，
+        # 不携带异常原文（可能内嵌未脱敏 URL），展示目标用脱敏名（PR #32 评审风险 1/5）
+        _report_read_failure(f"数据源 '{ds_name}'（{db_display}）", e)
+        sys.exit(1)
     if result is None:
         sys.exit(1)
 

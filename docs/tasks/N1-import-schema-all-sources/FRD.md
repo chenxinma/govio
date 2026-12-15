@@ -23,7 +23,7 @@
 
 ```
 govio-cli meta import-schema --datasource <name> --schemas <s1,s2> --output <dir>
-  [--mode update|full] [--wait] [--fail-fast] [--report <path>] [--assets-dir <dir>]
+  [--mode update|rebuild|clear] [--wait] [--fail-fast] [--report <path>] [--assets-dir <dir>]
 ```
 
 既有旗标语义逐字不变（`--mode` / `--wait` / `--fail-fast` / `--report` / `--assets-dir`）。唯一变化：`--datasource` 的取值范围从「仅 DuckDB」扩到全部受支持 scheme。

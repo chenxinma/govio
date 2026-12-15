@@ -2,7 +2,9 @@
 
 默认跳过；设置 ``GOVIO_REAL_DB=1`` 后连接真实实例执行
 （默认 localhost:13306，可用 GOVIO_MYSQL_HOST / GOVIO_MYSQL_PORT /
-GOVIO_MYSQL_USER / GOVIO_MYSQL_PASSWORD 覆盖）。
+GOVIO_MYSQL_USER / GOVIO_MYSQL_PASSWORD 覆盖）。口令必须经
+``GOVIO_MYSQL_PASSWORD`` 传入（与容器 MYSQL_ROOT_PASSWORD 一致；GitGuardian
+安全门：不在源码落明文口令字面量）。
 
 样例库 ``govio_it`` 由本文件自行建删（幂等），覆盖：表/列注释、
 decimal unsigned、int unsigned zerofill、varchar(0)、一张视图（BASE TABLE
@@ -54,12 +56,18 @@ _SAMPLE_DDL = [
 
 
 def _conn_params() -> dict:
-    """连接参数（可用环境变量覆盖默认值）。"""
+    """连接参数（可用环境变量覆盖默认值；口令必须来自 GOVIO_MYSQL_PASSWORD）。"""
+    password = os.getenv("GOVIO_MYSQL_PASSWORD", "")
+    if not password:
+        pytest.skip(
+            "需设置 GOVIO_MYSQL_PASSWORD（与容器 MYSQL_ROOT_PASSWORD 一致；"
+            "GitGuardian 安全门：不落明文口令字面量）"
+        )
     return {
         "host": os.getenv("GOVIO_MYSQL_HOST", "localhost"),
         "port": int(os.getenv("GOVIO_MYSQL_PORT", "13306")),
         "user": os.getenv("GOVIO_MYSQL_USER", "root"),
-        "password": os.getenv("GOVIO_MYSQL_PASSWORD", "govio123"),
+        "password": password,
     }
 
 

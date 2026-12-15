@@ -11,6 +11,7 @@
 """
 
 import argparse
+import secrets
 import sys
 
 import pandas as pd
@@ -19,6 +20,7 @@ from trino.auth import BasicAuthentication
 
 from govio.cli.meta import cmd_meta, meta, step_meta_export
 from govio.cli.meta import common as meta_common
+from govio.crypto import parse_password_from_url
 
 
 def _table_df() -> pd.DataFrame:
@@ -416,3 +418,89 @@ def test_step_meta_export_mysql_writes_source_type(loader_calls, tmp_path):
     df_tables, df_columns = result
     assert len(df_tables) == 1
     assert len(df_columns) == 1
+
+
+# ---------------------------------------------------------------------------
+# PR #32 评审修复：带密码 URL 的错误分支脱敏（缺测 1）/ 异常链（风险 3）
+# ---------------------------------------------------------------------------
+
+
+def test_url_error_branches_mask_password(tmp_path, capsys):
+    """带密码 URL 的错误分支（scheme 不匹配 / malformed / trino 缺 catalog 等）
+    报错不含明文密码及其百分号编码形态（PR #32 评审缺测 1）。"""
+    secret = secrets.token_urlsafe(8) + "@" + secrets.token_urlsafe(4)
+    cases = [
+        ("postgres", f"mysql+pymysql://root:{secret}@h:3306/db", "不匹配"),
+        ("mysql", f"mysql+pymysql://root:{secret}@h:notaport/db", "不是合法的连接 URL"),
+        ("trino", f"trino://u:{secret}@h:8080", "catalog"),
+        ("trino", f"trino://u:{secret}@h:8080/hive/sf1", "catalog"),
+        ("trino", f"trino://:{secret}@h:8080/hive", "必须同时指定 user"),
+    ]
+    for source, db, expected in cases:
+        result = step_meta_export(
+            tmp_path / "out",
+            source=source,
+            db_path=db,
+            db_display=parse_password_from_url(db)[0],
+            schemas=["appdb"],
+            datasource_name="test_ds",
+        )
+        assert result is None, db
+        err = capsys.readouterr().err
+        assert expected in err, db
+        assert secret not in err, db
+        assert secret.replace("@", "%40") not in err, db
+        assert "Traceback" not in err, db
+
+
+def test_malformed_url_error_has_no_cause_chain_and_masks_password():
+    """PR #32 评审风险 3：make_url 失败的 ValueError 用 from None 断链，
+    任何路径全栈打印也不会带未脱敏 URL；报错文本自身已脱敏。"""
+    secret = secrets.token_urlsafe(8)
+    db = f"mysql+pymysql://root:{secret}@h:notaport/db"
+    with pytest.raises(ValueError) as exc_info:
+        meta_common._build_metadata_loader("mysql", db, ["appdb"], "test_ds")
+    err = exc_info.value
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
+    assert secret not in str(err)
+    assert "root:***@h:notaport/db" in str(err)
+
+
+def test_step_meta_export_empty_guard_message_never_prints_connection_string(
+    monkeypatch, tmp_path, capsys
+):
+    """PR #32 评审风险 1：空结果消息只用脱敏展示名（db_display），连接串
+    （含密码）不进任何消息。"""
+
+    class EmptyLoader:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+        @property
+        def PhysicalTable(self) -> pd.DataFrame:
+            return _table_df().iloc[0:0]
+
+        @property
+        def Col(self) -> pd.DataFrame:
+            return _column_df().iloc[0:0]
+
+    monkeypatch.setattr(meta_common, "MysqlLoader", EmptyLoader)
+    secret = secrets.token_urlsafe(8)
+    db = f"mysql+pymysql://root:{secret}@db.example.com:3306/appdb"
+    result = step_meta_export(
+        tmp_path / "out",
+        source="mysql",
+        db_path=db,
+        db_display=parse_password_from_url(db)[0],
+        schemas=["appdb"],
+        datasource_name="test_ds",
+    )
+    assert result is None
+    err = capsys.readouterr().err
+    assert "未发现任何表" in err
+    assert secret not in err
+    assert db not in err  # 连接串整体不进消息
