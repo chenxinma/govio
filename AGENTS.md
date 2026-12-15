@@ -155,6 +155,15 @@ govio-cli observe chart ...   # Generate PNG chart
 govio-cli sql build -f query.json  # Assemble metric SQL
 ```
 
+## 发布与合并纪律（权限边界）
+
+**PR 合并、升版发版只能由 owner（用户）执行；任何 agent（含 subagent）在任何情况下不得自行合并 PR。**
+
+- **agent 职责边界**：实现 → 测试与文档同步（Documentation Sync Rule）→ 自验收（门禁三连 + 按评审逐条核）→ push 任务分支 → 创建 PR → 盯 CI 全绿 → **停下来汇报，等 owner 合并**。
+- **仅限 owner 的动作**：`gh pr merge`（任何合并形式）、统一升版落 main（pyproject/uv.lock/版本清单）、tag、GitHub Release、PyPI publish（发版流程见 docs/release.md）。除 owner 明确要求的恢复/计划回写动作外，agent 不直接 push main。
+- **历史纪律**：agent 不得 force-push main、不得改写已推送历史；撤销已合并内容用恢复提交，或交 owner 处理。
+- **PR 合并基点纪律**：开 PR 前先确认任务依赖的前置提交（计划/FRD 等）**已 push 到 main**，否则 merge commit 第一父会落在旧基点上，`git revert -m 1` 类操作会误删前置内容（2026-12-15 实例：本地未 push 的 `2b3f86d` 导致 PR #32 合进旧基点、revert 误删 round9 计划与 FRD）。
+
 ## Code Style Guidelines
 
 ### Imports
