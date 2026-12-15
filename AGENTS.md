@@ -151,7 +151,6 @@ govio-cli meta recommend     # Data standard recommendation
 govio-cli observe info       # Show datasources + DataFrames
 govio-cli observe load ...   # Load DataFrame from DB or memory
 govio-cli observe compare ... # Compare two DataFrames
-govio-cli observe profile ... # Profile DataFrame evidence (keys/FD/nulls/fanout)
 govio-cli observe chart ...   # Generate PNG chart
 govio-cli sql build -f query.json  # Assemble metric SQL
 ```

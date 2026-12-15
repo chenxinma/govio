@@ -1,6 +1,6 @@
 ---
 name: govio-observe
-description: 数据探查与比对命令组。当需要查看数据源、加载数据、探索表关系、产出画像证据、比对数据差异、生成图表时触发。包含 info（查看数据源/DataFrame）、load（加载数据）、release（释放资源）、explore（探索关系）、profile（数据画像）、compare（比对数据）、chart（生成图表）等子命令。
+description: 数据探查与比对命令组。当需要查看数据源、加载数据、探索表关系、比对数据差异、生成图表时触发。包含 info（查看数据源/DataFrame）、load（加载数据）、release（释放资源）、explore（探索关系）、compare（比对数据）、chart（生成图表）等子命令。
 ---
 
 # Govio Observe 数据探查与比对
@@ -17,7 +17,6 @@ description: 数据探查与比对命令组。当需要查看数据源、加载�
 | `govio-cli observe load` | 加载数据 | 从数据库抽取或二次加工 |
 | `govio-cli observe release` | 释放资源 | 清理不需要的 DataFrame |
 | `govio-cli observe explore` | 探索关系 | 发现表之间的关联 |
-| `govio-cli observe profile` | 数据画像 | 从实际数据产出唯一性/FD/NULL 率/扇出等证据 |
 | `govio-cli observe visualize-relations` | 生成关系图谱 | 将 explore 输出的关系渲染为 nodes/edges |
 | `govio-cli observe compare` | 比对数据 | 验证数据一致性 |
 | `govio-cli observe chart` | 生成图表 | 可视化数据趋势 |
@@ -243,72 +242,6 @@ govio-cli observe visualize-relations --relations-file relations.json
 返回结果包含 `nodes` 和 `edges`，可用于关系图谱渲染。
 
 输入文件格式参见 `assets/visualize-relations-schema.json`，通常直接使用 `explore` 子命令的输出即可（也支持仅传入 `relations` 数组）。
-
----
-
-### profile - 数据画像
-
-从已加载 DataFrame 的**实际数据**产出证据（不是结论）：候选键、精确函数依赖、NULL 率、distinct/枚举值、FK 扇出、类型/长度推断、row_count，输出 evidence token + confidence 供逆向流水线回填。
-
-#### 参数
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| --dataframes | keyword | 否 | DataFrame 名称列表。省略时对所有已加载的 DataFrame 画像 |
-| --max-group-ratio | float | 否 | FD 支持度阈值（决定子 distinct 组数/行数 ≤ 阈值），默认 0.5 |
-
-#### 调用方式
-
-```bash
-# 对所有已加载的 DataFrame 画像
-govio-cli observe profile
-
-# 只画像指定 DataFrame
-govio-cli observe profile --dataframes customers orders
-```
-
-#### 返回结果（节选，字段说明见 docs/specs/observe-data.md）
-
-```json
-{
-  "success": true,
-  "tables": {
-    "customers": {
-      "row_count": 40,
-      "scanned_rows": 40,
-      "truncated": false,
-      "pair_evidence_skipped": false,
-      "columns": [
-        {"name": "id", "dtype": "integer", "inferred_type": "integer",
-         "nullable": false, "null_count": 0, "null_rate": 0.0,
-         "cardinality": 40, "cardinality_ratio": 1.0,
-         "evidence": ["explore:null_rate=0.0", "explore:cardinality=40"],
-         "confidence": 1.0}
-      ],
-      "candidate_keys": [
-        {"columns": ["id"], "evidence": "explore:unique", "confidence": 1.0, "truncated": false}
-      ],
-      "functional_dependencies": [
-        {"determinant": ["zip"], "dependent": "city", "violating_groups": 0,
-         "determinant_groups": 3, "evidence": "explore:fd=zip->city",
-         "confidence": 1.0, "truncated": false}
-      ],
-      "fk_fanout": [
-        {"column": "order_id", "distinct_group_count": 12, "max_group_size": 3,
-         "max_group_ratio": 0.075, "evidence": "explore:fanout=order_id",
-         "confidence": 1.0, "truncated": false}
-      ]
-    }
-  }
-}
-```
-
-#### 证据纪律
-
-- 给证据不给结论：只出 evidence token + confidence，不输出「这是主键 / 这是外键」式判定
-- FD 精确推断：无违例组才报；支持度阈值 max_group_ratio（默认 0.5）防近唯一列伪造成 FD
-- 行数上限：`GOVIO_OBSERVE_PROFILE_MAX_ROWS`（默认 1000），超限只扫前 N 行并置 truncated + confidence=0.5（样本证据）
-- 失败时 stdout `{"success": false, "error": ...}` + `❌` stderr + 退出码 1
 
 ---
 
