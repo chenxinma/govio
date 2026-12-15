@@ -60,3 +60,57 @@
 - 测试：`tests/test_observe_profile.py`（新增 40 用例）
 - 文档：`docs/specs/observe-data.md`、`docs/specs/cli.md`（两处行级）、`AGENTS.md`（CLI 速查行）、`skills/govio-observe/SKILL.md`、FRD §7（补 cli.md）
 - 本文件 + `status.json`
+
+---
+
+## PR #33 评审修复记录（2026-12-15，按 owner 评审意见 + 父代理裁决口径）
+
+背景：PR #33（issue #31）合并后被撤销，分支 `feat/issue-31-explore-profiling` 保留全部代码；本节记录按评审「风险 8 条（2 中 + 5 低 + 1 信息）+ 缺测试 8 项」逐条修复，修完重新提交。裁决口径（父代理已定，照做）如下，与上文首次实现记录冲突处以本节为准。
+
+### 裁决口径（父代理 2026-12-15）
+
+1. **MAX_GROUPS 截断（中，真确性）**：宁缺勿假——被截断（组数 > `MAX_GROUPS`）的决定子**不报任何 FD**（不再输出 truncated 条目）；`_is_non_minimal` 一律用**全量 scanned** 重算真子集，不得复用截断矩阵（`violations_cache` 机制整体移除）。
+2. **非有限浮点（中，非法 JSON）**：`_json_value` 把 inf / -inf / nan 转字符串（`"inf"` / `"-inf"` / `"nan"`，选字符串而非 null 以保留证据）；`cmd_profile` 的 `json.dumps` 加 `allow_nan=False` 自检不炸，stdout 恒为严格可解析 JSON。
+3. **token 可解析性（低）**：结构化字段（`determinant` / `dependent` / `columns` / `name`）为权威、token 仅作标记；文档明确 token 仅保证 `[A-Za-z0-9_-]` 列名可解析。
+4. **被决定列 NULL 语义（低）**：语义保留（`nunique(dropna=False)`：组内 NULL 与非 NULL 混合计为违例、组内全 NULL 不违例），补锚定用例防回归。
+5. **全 NULL 列（低）**：`dtype=empty` 时 `inferred_type` 输出 **null**（二选一取 null 而非 "unknown"），文档化。
+6. **float 精度噪声（低）**：**仅 decimal 列输出 `precision_scale`**，float / integer 置 null（覆盖首次实现裁决「仅数值列」中 float/integer 部分，以本次裁决为准）。
+7. **FD 性能（低）**：简单优化——`nunique` 只对被决定候选列算、复用决定子 `ngroup` 结果、被决定列取值数（NULL 计一个值）超组数时基数预剪枝；不追求极致（见下「性能备注」）。
+8. **`max_group_ratio` 一名两义（信息）**：fk_fanout 条目字段改名 **`max_group_share`**（= max_group_size / scanned_rows）；构造参数 / CLI `--max-group-ratio`（FD 支持度阈值）名字不动。契约未发布直接改，FRD / observe-data.md / SKILL.md / 测试同步。
+
+### 逐条修复位置
+
+| 评审条目 | 修复 | 位置 |
+|---|---|---|
+| 1 MAX_GROUPS 截断 × 非最小缓存互污 | 截断决定子不报 FD；`_is_non_minimal` 全量重算（带基数预剪枝） | `profiler.py` `_functional_dependencies` / `_is_non_minimal` |
+| 2 非有限浮点非法 JSON | `_json_value` 非有限 float → 字符串；`cmd_profile` `allow_nan=False` | `profiler.py` `_json_value`、`cli/observe.py` `cmd_profile` |
+| 3 token 不可解析 | 结构化字段权威 + token 口径文档化 | `docs/specs/observe-data.md`、FRD §4 |
+| 4 被决定列 NULL 语义无锚点 | 语义保留 + 锚定用例（混合计违例 / 全 NULL 不违例） | `tests/test_observe_profile.py` |
+| 5 全 NULL 列误报 text | `dtype=empty` → `inferred_type: null` | `profiler.py` `_infer_sql_type` |
+| 6 float 精度噪声 | 仅 decimal 输出 `precision_scale` | `profiler.py` `_column_evidence` |
+| 7 违例矩阵 O(列数²) groupby | nunique 只算 dependents + 支持度/基数预剪枝 + 复用 ngroup | `profiler.py` `_functional_dependencies` / `_violations_map` |
+| 8 `max_group_ratio` 一名两义 | 条目字段改名 `max_group_share` | `profiler.py` `_fk_fanout` + 文档 + 测试 |
+
+### 缺测补齐（评审 8 项）
+
+`tests/test_observe_profile.py`（40 → 51 用例）：
+
+1. MAX_GROUPS 截断 × 非最小决定子剔除交互（评审实测场景：MAX_GROUPS=2、a 组内 c 恒定/违例混布、(a,b)->c）——`test_fd_max_groups_truncation_non_minimal_interaction`（另 `test_fd_max_groups_truncated_det_not_reported` 替换原截断标注用例）；
+2. 被决定列含 NULL 的 FD 语义——`test_fd_dependent_null_mixed_in_group_is_violation` / `test_fd_dependent_all_null_group_not_violation`；
+3. 非有限浮点 strict JSON 往返——`test_enum_values_non_finite_floats_strict_json` / `test_json_value_non_finite_float_to_string`；
+4. `_precision_scale` 跳过分支（Decimal NaN/Infinity）——`test_precision_scale_skips_non_finite_decimal`；
+5. 全 NULL 列 `dtype=empty` / `inferred_type: null`——`test_all_null_column_inferred_type_null`；
+6. 非 `[A-Za-z0-9_-]` 列名 token 与 `columns[].name` 契约——`test_non_standard_column_names_structured_fields_authoritative`；
+7. bytes 列（infer_dtype "bytes"→"string"）长度与 enum_values 行为——`test_bytes_column_mapped_to_string`；
+8. CLI 多表路径（`--dataframes` 多个 / 省略全表）与 `--max-group-ratio` 合法值端到端——`test_cmd_profile_multiple_dataframes_and_selection` / `test_cmd_profile_max_group_ratio_valid_values`。
+
+### 性能备注（评审第 7 条）
+
+FD 违例矩阵仍为最坏 O(列数²) 级 groupby（50 列上限内），本轮只做低成本剪枝：`nunique` 从全列缩到被决定候选列、决定子 `ngroup` 结果复用（`_violations_map` 不再重复算分组）、被决定列取值数（NULL 计一个值）超组数直接判必有违例跳过。实测默认扫描 ≤ 1000 行、50 列最坏场景仍在秒级；如需进一步优化可做子集分组缓存 / 进度提示，本期不做。
+
+### 修复后验证记录
+
+- `uv run python -m pytest tests/` → **801 passed, 21 skipped**（原 790 + 11 净新增用例）
+- `uv run ruff check .` → All checks passed!
+- `uv run ruff format --check .` → 134 files already formatted
+- explorer.py 仍零触碰；pyproject 版本号与依赖未动；uv.lock 未入提交。

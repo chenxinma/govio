@@ -240,7 +240,7 @@ profile_tables(dfs) -> dict    # {df_name: 表画像}
 
 ### 输出结构（stdout 包在 `{"success": true, "tables": {...}}` 信封内）
 
-每表一段：`row_count`（全表行数）、`scanned_rows`（实际扫描行数）、`truncated`、`pair_evidence_skipped`、`columns`（列证据数组）、`candidate_keys`、`functional_dependencies`、`fk_fanout`。列证据字段：`name` / `dtype`（值推断逻辑类）/ `inferred_type`（SQL/DDL 类型名，如 `varchar(3)`、`numeric(5,2)`、`timestamp`）/ `nullable` / `null_count` / `null_rate` / `cardinality`（非 NULL distinct 数）/ `cardinality_ratio` / `string_length`（仅字符串列 `{min,max}`，否则 null）/ `precision_scale`（仅数值列 `{precision,scale}`，否则 null）/ `enum_values` / `evidence` / `confidence`。完整 JSON 样例见 FRD §4；实际输出样例（截取 columns 一条）：
+每表一段：`row_count`（全表行数）、`scanned_rows`（实际扫描行数）、`truncated`、`pair_evidence_skipped`、`columns`（列证据数组）、`candidate_keys`、`functional_dependencies`、`fk_fanout`。列证据字段：`name` / `dtype`（值推断逻辑类）/ `inferred_type`（SQL/DDL 类型名，如 `varchar(3)`、`numeric(5,2)`、`timestamp`；全 NULL / 无值列 `dtype=empty` 时为 null）/ `nullable` / `null_count` / `null_rate` / `cardinality`（非 NULL distinct 数）/ `cardinality_ratio` / `string_length`（仅字符串列 `{min,max}`，否则 null）/ `precision_scale`（仅 decimal 列 `{precision,scale}`，否则 null）/ `enum_values` / `evidence` / `confidence`。完整 JSON 样例见 FRD §4；实际输出样例（截取 columns 一条）：
 
 ```json
 {
@@ -282,7 +282,7 @@ profile_tables(dfs) -> dict    # {df_name: 表画像}
       ],
       "fk_fanout": [
         {"column": "id", "distinct_group_count": 6, "max_group_size": 1,
-         "max_group_ratio": 0.166667, "evidence": "explore:fanout=id",
+         "max_group_share": 0.166667, "evidence": "explore:fanout=id",
          "confidence": 1.0, "truncated": false}
       ]
     }
@@ -292,11 +292,12 @@ profile_tables(dfs) -> dict    # {df_name: 表画像}
 
 ### 证据语义（给证据不给结论）
 
+- **token 口径**：evidence token 仅保证 `[A-Za-z0-9_-]` 列名可解析；列名含 `,`、`->`、空格等字符时 token 仅作标记，消费端以结构化字段（`determinant` / `dependent` / `columns` / `name`）为权威
 - **候选键**：取值唯一且永不为空的**最小**列组（≤ `MAX_KEY_SIZE`），token `explore:unique`；含 NULL 或键超集（已含更小的键）不报
-- **精确 FD**：无违例组才报（组内被决定列取值唯一，NaN 计为一个值），token `explore:fd=zip->city`（复合决定子 `explore:fd=a,b->c`）。支持度阈值 `max_group_ratio`（默认 0.5）= 决定子 distinct 组数 / 扫描行数 ≤ 阈值，防近唯一列伪造成「决定一切」的 FD。剔除：含 NULL 的决定子、常量列（决定子与被决定两边都不参与）、键与键超集（组数 == 扫描行数）、非最小决定子（真子集已决定该列）
-- **NULL 率 / distinct**：每列 token `explore:null_rate=0.0` / `explore:cardinality=40`；基数 ≤ `MAX_ENUM_VALUES` 的列出 `enum_values`：`[{value, count, ratio}]`（count 降序、同 count 按值升序，NULL 不入枚举，`ratio = count/scanned_rows`），否则 null
-- **类型 / 长度推断**：`dtype` = 值推断逻辑类；`inferred_type` = SQL/DDL 类型名（长度 / 精度并入）；`string_length` 仅字符串列、`precision_scale` 仅数值列（precision/scale 从值推断，同 Shape `_type`）
-- **FK 扇出**：严格命名口径 FK 候选列（列名以 `_id` 结尾或整列名 `id`；只圈证据输出范围，不是 FK 判定）按**非 NULL** 值分组的 `distinct_group_count` / `max_group_size` / `max_group_ratio`（= max_group_size / scanned_rows），token `explore:fanout=order_id`
+- **精确 FD**：无违例组才报（组内被决定列取值唯一，NaN 计为一个值——组内 NULL 与非 NULL 混合计为违例，组内全 NULL 不违例），token `explore:fd=zip->city`（复合决定子 `explore:fd=a,b->c`）。支持度阈值 `max_group_ratio`（默认 0.5）= 决定子 distinct 组数 / 扫描行数 ≤ 阈值，防近唯一列伪造成「决定一切」的 FD。剔除：含 NULL 的决定子、常量列（决定子与被决定两边都不参与）、键与键超集（组数 == 扫描行数）、非最小决定子（真子集已决定该列，一律按全量扫描重算真子集，不复用任何截断子集结果）；MAX_GROUPS 超限的决定子**不报任何 FD**（宁缺勿假：截断子集上的 0 违例不能作全量证据）
+- **NULL 率 / distinct**：每列 token `explore:null_rate=0.0` / `explore:cardinality=40`；基数 ≤ `MAX_ENUM_VALUES` 的列出 `enum_values`：`[{value, count, ratio}]`（count 降序、同 count 按值升序，NULL 不入枚举，`ratio = count/scanned_rows`），否则 null；非有限浮点值（inf / -inf / nan）以字符串 `"inf"` / `"-inf"` / `"nan"` 输出，保证严格可解析 JSON
+- **类型 / 长度推断**：`dtype` = 值推断逻辑类；`inferred_type` = SQL/DDL 类型名（长度 / 精度并入），`dtype=empty`（全 NULL / 无值列）时为 null（不误导为 text）；`string_length` 仅字符串列（bytes 按字节长度，enum 值经 `str()` 字符串化）、`precision_scale` 仅 decimal 列（precision/scale 从值推断，同 Shape `_type`；float 的 `str(float)` 十进制展开是噪声，置 null）
+- **FK 扇出**：严格命名口径 FK 候选列（列名以 `_id` 结尾或整列名 `id`；只圈证据输出范围，不是 FK 判定）按**非 NULL** 值分组的 `distinct_group_count` / `max_group_size` / `max_group_share`（= max_group_size / scanned_rows），token `explore:fanout=order_id`；条目字段 `max_group_share` 与 FD 支持度阈值参数 `max_group_ratio`（构造参数 / CLI `--max-group-ratio`）不同名不同义
 - **量级**：`row_count` / `scanned_rows`
 
 ### 规模上限与截断
@@ -305,7 +306,7 @@ profile_tables(dfs) -> dict    # {df_name: 表画像}
 |---|---|---|
 | `MAX_KEY_SIZE` / `MAX_DETERMINANT` | 2 | 候选键列组 / FD 决定子最大列数 |
 | `MAX_COLUMNS_FOR_PAIRS` | 50 | 列数超限不出组合证据（复合键、多列决定子），表级 `pair_evidence_skipped: true` 标注，单列证据照出 |
-| `MAX_GROUPS` | 100_000 | 决定子分组数上限，超出只评前 N 组并置 `truncated: true` |
+| `MAX_GROUPS` | 100_000 | 决定子分组数上限，超出该决定子不报任何 FD（宁缺勿假，不复用截断子集判违例 / 最小性） |
 | `MAX_GROUP_RATIO` | 0.5 | FD 支持度阈值（CLI `--max-group-ratio` 可调，区间 (0, 1]） |
 | `MAX_ENUM_VALUES` | 20 | `enum_values` 输出的最大基数 |
 | `DEFAULT_MAX_ROWS` | 1000 | 画像扫描行数上限（`GOVIO_OBSERVE_PROFILE_MAX_ROWS` 可配） |

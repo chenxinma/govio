@@ -1,9 +1,12 @@
 """observe profile 画像证据测试（docs/tasks/N2-explore-profiling/FRD.md §6）
 
 覆盖：候选键（单列/复合/NULL 破坏/键超集剔除）、精确 FD（违例组/支持度/
-含 NULL 决定子/常量列/键超集/非最小决定子）、NULL 率/cardinality/
-enum_values/类型与长度推断、FK 扇出、行数上限截断（含环境变量）、
-MAX_GROUPS 截断、输出 JSON 契约与失败退出码、evidence token 格式。
+含 NULL 决定子/常量列/键超集/非最小决定子/MAX_GROUPS 宁缺勿假/截断 ×
+非最小交互/被决定列 NULL 语义）、NULL 率/cardinality/enum_values（含非
+有限浮点严格 JSON）/类型与长度推断（含 empty→null、float 无 precision_scale、
+bytes 列、Decimal 非有限跳过分支）、FK 扇出（max_group_share）、行数上限
+截断（含环境变量）、CLI 多表与 --max-group-ratio 合法值、输出 JSON 契约与
+失败退出码、evidence token 格式与非常规列名契约。
 """
 
 import json
@@ -222,24 +225,70 @@ class TestFunctionalDependencies:
         assert (("a",), "c") not in _fd_pairs(result)
         assert (("b",), "c") not in _fd_pairs(result)
 
-    def test_fd_max_groups_truncates(self):
-        """决定子组数超 MAX_GROUPS 置 truncated + confidence 0.5"""
+    def test_fd_max_groups_truncated_det_not_reported(self):
+        """MAX_GROUPS 超限的决定子不报任何 FD（宁缺勿假）"""
         df = pd.DataFrame(
             {
                 "zip": ["1", "1", "2", "2", "3", "3"],
                 "city": ["A", "A", "B", "B", "C", "C"],
             }
         )
+        assert (("zip",), "city") in _fd_pairs(_profile(df))
+
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(profiler_mod, "MAX_GROUPS", 2)
             result = _profile(df)
 
-        fd = next(
-            f for f in result["functional_dependencies"] if f["dependent"] == "city"
+        assert result["functional_dependencies"] == []
+
+    def test_fd_max_groups_truncation_non_minimal_interaction(self):
+        """MAX_GROUPS 截断 × 非最小决定子剔除（PR #33 评审实测场景）
+
+        a=1/2 组内 c 恒定、a=3 组内 c 违例混布，(a,b)->c 全量精确成立：
+        截断子集上 (a,)->c 的「0 违例」不得报出（假阳性），也不得用截断
+        矩阵把 (a,b)->c 误判为非最小（假阴性）。
+        """
+        df = pd.DataFrame(
+            {
+                "a": [1, 1, 2, 2, 3, 3, 3, 3],
+                "b": [1, 1, 1, 1, 1, 2, 1, 2],
+                "c": ["X", "X", "Y", "Y", "X", "Y", "X", "Y"],
+            }
         )
-        assert fd["truncated"] is True
-        assert fd["confidence"] == 0.5
-        assert fd["determinant_groups"] == 2
+        result = _profile(df)
+        assert (("a", "b"), "c") in _fd_pairs(result)
+        assert (("a",), "c") not in _fd_pairs(result)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(profiler_mod, "MAX_GROUPS", 2)
+            result_truncated = _profile(df)
+
+        assert (("a",), "c") not in _fd_pairs(result_truncated)
+        assert result_truncated["functional_dependencies"] == []
+
+    def test_fd_dependent_null_mixed_in_group_is_violation(self):
+        """被决定列组内 NULL 与非 NULL 混合计为违例（nunique(dropna=False)）"""
+        df = pd.DataFrame(
+            {
+                "zip": ["1", "1", "2", "2", "3", "3", "4", "4"],
+                "city": ["A", None, "A", "A", "B", "B", "B", "B"],
+            }
+        )
+        result = _profile(df)
+
+        assert (("zip",), "city") not in _fd_pairs(result)
+
+    def test_fd_dependent_all_null_group_not_violation(self):
+        """被决定列组内全 NULL 不违例（NaN 计为一个值，语义锚定）"""
+        df = pd.DataFrame(
+            {
+                "zip": ["1", "1", "2", "2", "3", "3"],
+                "city": [None, None, "B", "B", "C", "C"],
+            }
+        )
+        result = _profile(df)
+
+        assert (("zip",), "city") in _fd_pairs(result)
 
 
 # ---------------------------------------------------------------------------
@@ -283,12 +332,29 @@ class TestColumnEvidence:
 
         assert col["enum_values"] is None
 
+    def test_enum_values_non_finite_floats_strict_json(self):
+        """非有限浮点入 enum_values 后仍输出严格可解析 JSON（json.loads 往返）"""
+        df = pd.DataFrame({"v": [float("inf"), 1.0, 1.0, float("-inf"), float("nan")]})
+        result = _profile(df)
+        col = _column(result, "v")
+
+        assert [e["value"] for e in col["enum_values"]] == [1.0, "-inf", "inf"]
+        text = json.dumps(result, allow_nan=False)  # 自检不炸
+        assert json.loads(text) == result
+
+    def test_json_value_non_finite_float_to_string(self):
+        """_json_value 把非有限 float 转字符串（nan 不入枚举也不得产出裸 NaN）"""
+        assert profiler_mod._json_value(float("nan")) == "nan"
+        assert profiler_mod._json_value(float("inf")) == "inf"
+        assert profiler_mod._json_value(float("-inf")) == "-inf"
+        assert json.dumps(profiler_mod._json_value(float("nan")), allow_nan=False)
+
     def test_type_inference_integer(self):
         col = _column(_profile(pd.DataFrame({"id": [100, 200, 300]})), "id")
 
         assert col["dtype"] == "integer"
         assert col["inferred_type"] == "integer"
-        assert col["precision_scale"] == {"precision": 3, "scale": 0}
+        assert col["precision_scale"] is None
         assert col["string_length"] is None
 
     def test_type_inference_string_length(self):
@@ -300,13 +366,14 @@ class TestColumnEvidence:
         assert col["string_length"] == {"min": 1, "max": 3}
         assert col["precision_scale"] is None
 
-    def test_type_inference_float_precision_scale(self):
-        df = pd.DataFrame({"price": [1.5, 2.25]})
+    def test_float_column_no_precision_scale(self):
+        """float 列 precision_scale 置 null（str(float) 十进制展开是噪声）"""
+        df = pd.DataFrame({"price": [0.1, 0.2, 0.1 + 0.2]})
         col = _column(_profile(df), "price")
 
         assert col["dtype"] == "float"
         assert col["inferred_type"] == "double"
-        assert col["precision_scale"] == {"precision": 3, "scale": 2}
+        assert col["precision_scale"] is None
 
     def test_type_inference_decimal(self):
         df = pd.DataFrame({"amount": [Decimal("1.50"), Decimal("2.25")]})
@@ -314,6 +381,36 @@ class TestColumnEvidence:
 
         assert col["dtype"] == "decimal"
         assert col["inferred_type"] == "numeric(3,2)"
+        assert col["precision_scale"] == {"precision": 3, "scale": 2}
+
+    def test_precision_scale_skips_non_finite_decimal(self):
+        """_precision_scale 跳过分支：Decimal NaN/Infinity 指数非 int，不参与精度"""
+        series = pd.Series([Decimal("1.01"), Decimal("NaN"), Decimal("Infinity")])
+        assert profiler_mod._precision_scale(series) == (3, 2)
+
+        all_non_finite = pd.Series([Decimal("NaN"), Decimal("-Infinity")])
+        assert profiler_mod._precision_scale(all_non_finite) is None
+
+    def test_all_null_column_inferred_type_null(self):
+        """全 NULL 列 dtype=empty、inferred_type=null（不误导为 text）"""
+        df = pd.DataFrame({"v": [None, None, None]})
+        col = _column(_profile(df), "v")
+
+        assert col["dtype"] == "empty"
+        assert col["inferred_type"] is None
+        assert col["nullable"] is True
+        assert col["cardinality"] == 0
+        assert col["enum_values"] is None
+
+    def test_bytes_column_mapped_to_string(self):
+        """bytes 列（infer_dtype bytes→string）：长度按字节、enum 值 str 化"""
+        df = pd.DataFrame({"blob": [b"ab", b"cde", b"f"]})
+        col = _column(_profile(df), "blob")
+
+        assert col["dtype"] == "string"
+        assert col["inferred_type"] == "varchar(3)"
+        assert col["string_length"] == {"min": 1, "max": 3}
+        assert [e["value"] for e in col["enum_values"]] == ["b'ab'", "b'cde'", "b'f'"]
 
     def test_type_inference_boolean_and_datetime(self):
         df = pd.DataFrame(
@@ -355,7 +452,9 @@ class TestFkFanout:
         order = fanout["order_id"]
         assert order["distinct_group_count"] == 3
         assert order["max_group_size"] == 3
-        assert order["max_group_ratio"] == 0.5
+        # 条目字段 max_group_share（扇出占比），与 FD 支持度阈值参数 max_group_ratio 不同名
+        assert order["max_group_share"] == 0.5
+        assert "max_group_ratio" not in order
         assert order["evidence"] == "explore:fanout=order_id"
         assert order["confidence"] == 1.0
         assert order["truncated"] is False
@@ -539,6 +638,62 @@ class TestOutputContract:
         assert table["scanned_rows"] == 4
         assert table["truncated"] is True
 
+    def test_cmd_profile_multiple_dataframes_and_selection(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        """CLI 多表路径：--dataframes 多个 / 省略时全表"""
+        monkeypatch.chdir(tmp_path)
+        store = ObserveStore()
+        for name in ("t1", "t2"):
+            store.store(
+                name,
+                pd.DataFrame({"id": [1, 2], "city": ["A", "B"]}),
+                "ds1",
+                "SELECT 1",
+            )
+
+        observe_mod.cmd_profile({}, None, None)
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["success"] is True
+        assert set(payload["tables"]) == {"t1", "t2"}
+
+        observe_mod.cmd_profile({}, ["t2"], None)
+        payload = json.loads(capsys.readouterr().out)
+        assert set(payload["tables"]) == {"t2"}
+
+        observe_mod.cmd_profile({}, ["t2", "t1"], None)
+        payload = json.loads(capsys.readouterr().out)
+        assert list(payload["tables"]) == ["t2", "t1"]
+
+    def test_cmd_profile_max_group_ratio_valid_values(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        """--max-group-ratio 合法值端到端：0.5 抑制近唯一 FD，0.9/1.0 放行"""
+        monkeypatch.chdir(tmp_path)
+        store = ObserveStore()
+        zip_col = [1, 2, 3, 4, 5, 6, 7, 8, 1, 2]
+        store.store(
+            "t1",
+            pd.DataFrame({"zip": zip_col, "city": [f"c{z}" for z in zip_col]}),
+            "ds1",
+            "SELECT 1",
+        )
+
+        observe_mod.cmd_profile({}, ["t1"], 0.5)
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["success"] is True
+        assert payload["tables"]["t1"]["functional_dependencies"] == []
+
+        for ratio in (0.9, 1.0):
+            observe_mod.cmd_profile({}, ["t1"], ratio)
+            payload = json.loads(capsys.readouterr().out)
+            assert payload["success"] is True
+            pairs = {
+                (tuple(f["determinant"]), f["dependent"])
+                for f in payload["tables"]["t1"]["functional_dependencies"]
+            }
+            assert (("zip",), "city") in pairs
+
 
 # ---------------------------------------------------------------------------
 # evidence token 格式
@@ -576,3 +731,31 @@ class TestEvidenceTokens:
             assert re.fullmatch(r"explore:fanout=[\w\-]+", fanout["evidence"]), fanout[
                 "evidence"
             ]
+
+    def test_non_standard_column_names_structured_fields_authoritative(self):
+        """列名含逗号/箭头/空格：结构化字段为权威，token 仅作标记不保证可解析
+
+        文档口径（docs/specs/observe-data.md）：token 仅保证 [A-Za-z0-9_-]
+        列名可解析；消费端以 determinant/dependent/columns/name 字段为准。
+        """
+        df = pd.DataFrame(
+            {
+                "id": [1, 2, 3, 4],
+                "a, b": ["1", "1", "2", "2"],
+                "-> c": ["x", "x", "y", "y"],
+            }
+        )
+        result = _profile(df)
+
+        # 结构化字段完整保留原列名
+        assert [c["name"] for c in result["columns"]] == ["id", "a, b", "-> c"]
+        assert _key_columns(result) == [("id",)]
+        assert (("a, b",), "-> c") in _fd_pairs(result)
+        assert (("-> c",), "a, b") in _fd_pairs(result)
+        fd = next(
+            f for f in result["functional_dependencies"] if f["determinant"] == ["a, b"]
+        )
+        assert fd["dependent"] == "-> c"
+        # token 仅作标记（非常规列名不保证可拆分）
+        assert fd["evidence"] == "explore:fd=a, b->-> c"
+        json.dumps(result, allow_nan=False)

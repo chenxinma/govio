@@ -14,13 +14,17 @@ govio-model 逆向流水线回填 evidence/confidence
 MAX_DETERMINANT / MAX_COLUMNS_FOR_PAIRS / MAX_GROUPS；FD 支持度阈值
 MAX_GROUP_RATIO = 决定子 distinct 组数 / 扫描行数 ≤ 阈值（防近唯一列
 伪造成「决定一切」的 FD），剔除含 NULL 决定子、常量列、键（超集）、
-非最小决定子。
+非最小决定子。MAX_GROUPS 超限的决定子不报任何 FD（宁缺勿假：截断
+子集上的 0 违例不能作全量证据）；非最小决定子判定一律按全量扫描
+重算真子集。evidence token 仅保证 [A-Za-z0-9_-] 列名可解析，结构化
+字段（determinant/dependent/columns/name）为权威。
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 from decimal import Decimal
 from itertools import combinations
@@ -64,8 +68,6 @@ _INFER_DTYPE_TO_LOGICAL = {
     "empty": "empty",
 }
 
-_NUMERIC_LOGICALS = frozenset({"integer", "float", "decimal"})
-
 
 def resolve_max_rows() -> int:
     """解析画像扫描行数上限（环境变量 GOVIO_OBSERVE_PROFILE_MAX_ROWS）
@@ -93,11 +95,17 @@ def resolve_max_rows() -> int:
 
 
 def _json_value(value: Any) -> Any:
-    """numpy / pandas 标量转 JSON 安全值（Timestamp / Decimal 等转字符串）"""
+    """numpy / pandas 标量转 JSON 安全值（Timestamp / Decimal 等转字符串）
+
+    非有限浮点（inf / -inf / nan）转字符串（"inf" / "-inf" / "nan"），
+    保证 json.dumps(..., allow_nan=False) 输出严格可解析 JSON。
+    """
     item = getattr(value, "item", None)
     if callable(item):
         with contextlib.suppress(TypeError, ValueError):
             value = item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
@@ -150,8 +158,11 @@ def _infer_sql_type(
     logical: str,
     string_length: dict[str, int] | None,
     precision_scale: dict[str, int] | None,
-) -> str:
-    """由逻辑类型与长度 / 精度明细推断 SQL/DDL 类型名（inferred_type 字段）"""
+) -> str | None:
+    """由逻辑类型与长度 / 精度明细推断 SQL/DDL 类型名（inferred_type 字段）
+
+    全 NULL / 无值列（logical == "empty"）不误导为文本，返回 None（JSON null）。
+    """
     if logical == "integer":
         return "integer"
     if logical == "float":
@@ -170,6 +181,8 @@ def _infer_sql_type(
         return "timestamp"
     if logical == "date":
         return "date"
+    if logical == "empty":
+        return None
     return "text"
 
 
@@ -264,7 +277,8 @@ class DataFrameProfiler:
             lengths = non_null.map(len)
             string_length = {"min": int(lengths.min()), "max": int(lengths.max())}
         precision_scale = None
-        if logical in _NUMERIC_LOGICALS and len(non_null):
+        if logical == "decimal" and len(non_null):
+            # 仅 decimal 列输出精度证据；float 的 str(float) 展开是噪声，置 null
             scale_pair = _precision_scale(non_null)
             if scale_pair is not None:
                 precision_scale = {
@@ -339,7 +353,11 @@ class DataFrameProfiler:
     def _functional_dependencies(
         self, scanned: pd.DataFrame, truncated: bool, pair_skipped: bool
     ) -> list[dict[str, Any]]:
-        """精确 FD 证据：无违例组才报，剔除非最小 / 常量 / 键类决定子"""
+        """精确 FD 证据：无违例组才报，剔除非最小 / 常量 / 键类决定子
+
+        MAX_GROUPS 超限的决定子不报任何 FD（宁缺勿假：截断子集上的
+        0 违例不能作全量证据）；非最小决定子判定按全量 scanned 重算。
+        """
         cols = list(scanned.columns)
         row_count = len(scanned)
         cardinality = {col: int(scanned[col].dropna().nunique()) for col in cols}
@@ -347,9 +365,12 @@ class DataFrameProfiler:
         # 决定子 / 被决定候选列：不含 NULL、非常量（常量列不参与 FD）
         eligible = [col for col in cols if null_free[col] and cardinality[col] >= 2]
         dependents = [col for col in cols if cardinality[col] >= 2]
+        # 被决定列取值数（NULL 计一个值）：超组数必有违例，作基数预剪枝
+        dep_value_count = {
+            col: cardinality[col] + (0 if null_free[col] else 1) for col in dependents
+        }
 
         max_det_size = 1 if pair_skipped else MAX_DETERMINANT
-        violations_cache: dict[tuple[str, ...], dict[str, int]] = {}
         results: list[dict[str, Any]] = []
 
         for size in range(1, max_det_size + 1):
@@ -363,29 +384,26 @@ class DataFrameProfiler:
                     continue
                 if group_count / row_count > self.max_group_ratio:
                     continue
+                # MAX_GROUPS 组数上限：超出无法全量判违例，宁缺勿假不报
+                if group_count > MAX_GROUPS:
+                    continue
 
-                # MAX_GROUPS 组数上限：超出只评前 MAX_GROUPS 组并置 truncated
-                det_truncated = group_count > MAX_GROUPS
-                if det_truncated:
-                    keep = group_ids < MAX_GROUPS
-                    scanned_work = scanned[keep]
-                    group_ids = group_ids[keep]
-                    groups_evaluated = MAX_GROUPS
-                else:
-                    scanned_work = scanned
-                    groups_evaluated = group_count
+                # 违例矩阵只算被决定候选列（基数预剪枝后），且只算一趟 groupby
+                deps = [
+                    dep
+                    for dep in dependents
+                    if dep not in det and dep_value_count[dep] <= group_count
+                ]
+                if not deps:
+                    continue
+                violations = self._violations_map(scanned, group_ids, deps)
 
-                violations = self._violations_map(scanned_work, det, cols)
-                violations_cache[det] = violations
-
-                for dep in dependents:
-                    if dep in det:
-                        continue
+                for dep in deps:
                     if violations[dep] != 0:
                         continue
-                    # 非最小决定子：真子集已决定该列则不报
+                    # 非最小决定子：真子集已决定该列则不报（全量重算）
                     if size > 1 and self._is_non_minimal(
-                        scanned, det, dep, violations_cache
+                        scanned, det, dep, dep_value_count
                     ):
                         continue
                     results.append(
@@ -393,21 +411,20 @@ class DataFrameProfiler:
                             "determinant": list(det),
                             "dependent": dep,
                             "violating_groups": 0,
-                            "determinant_groups": groups_evaluated,
+                            "determinant_groups": group_count,
                             "evidence": f"explore:fd={','.join(det)}->{dep}",
-                            "confidence": 0.5 if (truncated or det_truncated) else 1.0,
-                            "truncated": truncated or det_truncated,
+                            "confidence": 0.5 if truncated else 1.0,
+                            "truncated": truncated,
                         }
                     )
         return results
 
     @staticmethod
     def _violations_map(
-        scanned: pd.DataFrame, det: tuple[str, ...], cols: list[str]
+        scanned: pd.DataFrame, group_ids: pd.Series, cols: list[str]
     ) -> dict[str, int]:
-        """det 分组下每列的违例组数（组内该列取值不唯一即为违例组）"""
-        group_ids = scanned.groupby(list(det), sort=False, dropna=False).ngroup()
-        nun = scanned.groupby(group_ids, sort=False).nunique(dropna=False)
+        """给定分组下每列的违例组数（组内该列取值不唯一即为违例组）"""
+        nun = scanned[cols].groupby(group_ids, sort=False).nunique(dropna=False)
         return {col: int((nun[col] > 1).sum()) for col in cols}
 
     @classmethod
@@ -416,21 +433,30 @@ class DataFrameProfiler:
         scanned: pd.DataFrame,
         det: tuple[str, ...],
         dep: str,
-        violations_cache: dict[tuple[str, ...], dict[str, int]],
+        dep_value_count: dict[str, int],
     ) -> bool:
-        """det 的某个真子集已精确决定 dep（非最小决定子）"""
+        """det 的某个真子集已精确决定 dep（非最小决定子）
+
+        一律按全量 scanned 重算真子集，不复用任何截断子集结果。
+        """
         for sub in combinations(det, len(det) - 1):
-            sub_violations = violations_cache.get(sub)
-            if sub_violations is None:
-                sub_violations = cls._violations_map(scanned, sub, [dep])
-            if sub_violations.get(dep, 1) == 0:
+            sub_ids = scanned.groupby(list(sub), sort=False, dropna=False).ngroup()
+            sub_groups = int(sub_ids.max()) + 1
+            # 被决定列取值数超子集组数 → 该真子集必有违例，不构成非最小
+            if dep_value_count[dep] > sub_groups:
+                continue
+            if cls._violations_map(scanned, sub_ids, [dep])[dep] == 0:
                 return True
         return False
 
     def _fk_fanout(
         self, scanned: pd.DataFrame, truncated: bool
     ) -> list[dict[str, Any]]:
-        """FK 候选命名列的扇出证据（按非 NULL 值分组的最大组行数 / 组数）"""
+        """FK 候选命名列的扇出证据（按非 NULL 值分组的最大组行数 / 组数）
+
+        条目字段 max_group_share（= max_group_size / scanned_rows）与构造参数
+        max_group_ratio（FD 支持度阈值）不同名不同义，勿混。
+        """
         row_count = len(scanned)
         results = []
         for col in scanned.columns:
@@ -443,7 +469,7 @@ class DataFrameProfiler:
                     "column": col,
                     "distinct_group_count": len(counts),
                     "max_group_size": max_group_size,
-                    "max_group_ratio": round(max_group_size / row_count, 6),
+                    "max_group_share": round(max_group_size / row_count, 6),
                     "evidence": f"explore:fanout={col}",
                     "confidence": 0.5 if truncated else 1.0,
                     "truncated": truncated,

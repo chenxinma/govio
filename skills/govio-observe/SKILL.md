@@ -295,7 +295,7 @@ govio-cli observe profile --dataframes customers orders
       ],
       "fk_fanout": [
         {"column": "order_id", "distinct_group_count": 12, "max_group_size": 3,
-         "max_group_ratio": 0.075, "evidence": "explore:fanout=order_id",
+         "max_group_share": 0.075, "evidence": "explore:fanout=order_id",
          "confidence": 1.0, "truncated": false}
       ]
     }
@@ -306,7 +306,7 @@ govio-cli observe profile --dataframes customers orders
 #### 证据纪律
 
 - 给证据不给结论：只出 evidence token + confidence，不输出「这是主键 / 这是外键」式判定
-- FD 精确推断：无违例组才报；支持度阈值 max_group_ratio（默认 0.5）防近唯一列伪造成 FD
+- FD 精确推断：无违例组才报；支持度阈值 max_group_ratio（默认 0.5）防近唯一列伪造成 FD；MAX_GROUPS 超限的决定子不报任何 FD（宁缺勿假）；fk_fanout 条目字段为 max_group_share（= max_group_size / scanned_rows），与支持度阈值参数 max_group_ratio 不同名不同义
 - 行数上限：`GOVIO_OBSERVE_PROFILE_MAX_ROWS`（默认 1000），超限只扫前 N 行并置 truncated + confidence=0.5（样本证据）
 - 失败时 stdout `{"success": false, "error": ...}` + `❌` stderr + 退出码 1
 

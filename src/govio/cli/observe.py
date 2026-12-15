@@ -218,9 +218,16 @@ def cmd_profile(
             max_rows=resolve_max_rows(),
         )
         result = profiler.profile_tables(df_dict)
+        # allow_nan=False 自检：stdout 必须是严格可解析 JSON（非有限浮点已在清洗）
+        output = json.dumps(
+            {"success": True, "tables": result},
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
     except Exception as e:
         _fail(f"画像执行错误: {e!s}")
-    print(json.dumps({"success": True, "tables": result}, ensure_ascii=False, indent=2))
+    print(output)
 
 
 def cmd_visualize(config: dict, relations_file: str) -> None:
