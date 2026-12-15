@@ -14,6 +14,7 @@ Data exploration, comparison, charting, and relationship inference for loaded Da
 | `database.py` | `DatabaseManager`、`_resolve_sqlalchemy_target` | 多数据源连接与只读 SQL 执行（`datasources` 只读属性 / `get_engine` / `execute_sql`）、URL scheme 归一 |
 | `comparator.py` | `TableComparator` | 结构比对与数据比对（`compare_schema` / `compare_data` / `compare`），数据比对用 datacompy `Compare` |
 | `explorer.py` | `RelationExplorer` | 外键推断与列名相似度（`infer_foreign_keys` / `find_column_similarity` / `explore`） |
+| `profiler.py` | `DataFrameProfiler`、`resolve_max_rows`、`infer_logical_type` | 画像证据推断（候选键 / 精确 FD / NULL 率 / distinct / 扇出 / 类型长度 / 量级，只出证据不出结论） |
 | `visualizer.py` | `RelationVisualizer` | 关系图数据生成（`to_networkx` / `to_json` / `visualize`） |
 | `chart.py` | `render_chart`（内部 `_setup_font`） | matplotlib 渲染 bar/line PNG，含中文字体回退 |
 
@@ -219,6 +220,100 @@ explore(dataframes: dict[str, pd.DataFrame]) -> dict
 
 ---
 
+## DataFrameProfiler
+
+`core/profiler.py`
+
+画像证据推断（FRD `docs/tasks/N2-explore-profiling/FRD.md`）：从 DataFrame 实际数据产出**证据**（evidence token + confidence），供 govio-model 逆向流水线回填；不产出「这是主键 / 这是外键」式结论，不做名称相似度启发式。只读 DataFrame，不写任何数据源。
+
+```python
+resolve_max_rows() -> int
+# 环境变量 GOVIO_OBSERVE_PROFILE_MAX_ROWS（默认 1000）；非法值回落默认并 logging 告警
+
+infer_logical_type(series) -> str
+# 值推断逻辑类：integer/float/string/boolean/decimal/datetime/date/mixed/empty
+
+DataFrameProfiler(max_group_ratio=0.5, max_rows=1000)
+profile(df) -> dict            # 单表画像（下述输出结构）
+profile_tables(dfs) -> dict    # {df_name: 表画像}
+```
+
+### 输出结构（stdout 包在 `{"success": true, "tables": {...}}` 信封内）
+
+每表一段：`row_count`（全表行数）、`scanned_rows`（实际扫描行数）、`truncated`、`pair_evidence_skipped`、`columns`（列证据数组）、`candidate_keys`、`functional_dependencies`、`fk_fanout`。列证据字段：`name` / `dtype`（值推断逻辑类）/ `inferred_type`（SQL/DDL 类型名，如 `varchar(3)`、`numeric(5,2)`、`timestamp`）/ `nullable` / `null_count` / `null_rate` / `cardinality`（非 NULL distinct 数）/ `cardinality_ratio` / `string_length`（仅字符串列 `{min,max}`，否则 null）/ `precision_scale`（仅数值列 `{precision,scale}`，否则 null）/ `enum_values` / `evidence` / `confidence`。完整 JSON 样例见 FRD §4；实际输出样例（截取 columns 一条）：
+
+```json
+{
+  "success": true,
+  "tables": {
+    "t_demo": {
+      "row_count": 6,
+      "scanned_rows": 6,
+      "truncated": false,
+      "pair_evidence_skipped": false,
+      "columns": [
+        {
+          "name": "zip",
+          "dtype": "string",
+          "inferred_type": "varchar(1)",
+          "nullable": false,
+          "null_count": 0,
+          "null_rate": 0.0,
+          "cardinality": 3,
+          "cardinality_ratio": 0.5,
+          "string_length": {"min": 1, "max": 1},
+          "precision_scale": null,
+          "enum_values": [
+            {"value": "1", "count": 2, "ratio": 0.333333},
+            {"value": "2", "count": 2, "ratio": 0.333333},
+            {"value": "3", "count": 2, "ratio": 0.333333}
+          ],
+          "evidence": ["explore:null_rate=0.0", "explore:cardinality=3"],
+          "confidence": 1.0
+        }
+      ],
+      "candidate_keys": [
+        {"columns": ["id"], "evidence": "explore:unique", "confidence": 1.0, "truncated": false}
+      ],
+      "functional_dependencies": [
+        {"determinant": ["zip"], "dependent": "city", "violating_groups": 0,
+         "determinant_groups": 3, "evidence": "explore:fd=zip->city",
+         "confidence": 1.0, "truncated": false}
+      ],
+      "fk_fanout": [
+        {"column": "id", "distinct_group_count": 6, "max_group_size": 1,
+         "max_group_ratio": 0.166667, "evidence": "explore:fanout=id",
+         "confidence": 1.0, "truncated": false}
+      ]
+    }
+  }
+}
+```
+
+### 证据语义（给证据不给结论）
+
+- **候选键**：取值唯一且永不为空的**最小**列组（≤ `MAX_KEY_SIZE`），token `explore:unique`；含 NULL 或键超集（已含更小的键）不报
+- **精确 FD**：无违例组才报（组内被决定列取值唯一，NaN 计为一个值），token `explore:fd=zip->city`（复合决定子 `explore:fd=a,b->c`）。支持度阈值 `max_group_ratio`（默认 0.5）= 决定子 distinct 组数 / 扫描行数 ≤ 阈值，防近唯一列伪造成「决定一切」的 FD。剔除：含 NULL 的决定子、常量列（决定子与被决定两边都不参与）、键与键超集（组数 == 扫描行数）、非最小决定子（真子集已决定该列）
+- **NULL 率 / distinct**：每列 token `explore:null_rate=0.0` / `explore:cardinality=40`；基数 ≤ `MAX_ENUM_VALUES` 的列出 `enum_values`：`[{value, count, ratio}]`（count 降序、同 count 按值升序，NULL 不入枚举，`ratio = count/scanned_rows`），否则 null
+- **类型 / 长度推断**：`dtype` = 值推断逻辑类；`inferred_type` = SQL/DDL 类型名（长度 / 精度并入）；`string_length` 仅字符串列、`precision_scale` 仅数值列（precision/scale 从值推断，同 Shape `_type`）
+- **FK 扇出**：严格命名口径 FK 候选列（列名以 `_id` 结尾或整列名 `id`；只圈证据输出范围，不是 FK 判定）按**非 NULL** 值分组的 `distinct_group_count` / `max_group_size` / `max_group_ratio`（= max_group_size / scanned_rows），token `explore:fanout=order_id`
+- **量级**：`row_count` / `scanned_rows`
+
+### 规模上限与截断
+
+| 常量 | 值 | 语义 |
+|---|---|---|
+| `MAX_KEY_SIZE` / `MAX_DETERMINANT` | 2 | 候选键列组 / FD 决定子最大列数 |
+| `MAX_COLUMNS_FOR_PAIRS` | 50 | 列数超限不出组合证据（复合键、多列决定子），表级 `pair_evidence_skipped: true` 标注，单列证据照出 |
+| `MAX_GROUPS` | 100_000 | 决定子分组数上限，超出只评前 N 组并置 `truncated: true` |
+| `MAX_GROUP_RATIO` | 0.5 | FD 支持度阈值（CLI `--max-group-ratio` 可调，区间 (0, 1]） |
+| `MAX_ENUM_VALUES` | 20 | `enum_values` 输出的最大基数 |
+| `DEFAULT_MAX_ROWS` | 1000 | 画像扫描行数上限（`GOVIO_OBSERVE_PROFILE_MAX_ROWS` 可配） |
+
+行数 > 上限：只扫前 N 行，表级 `truncated: true`；全部证据 `confidence = 0.5`（样本证据 ≠ 精确），候选键 / FD / 扇出条目另带 `truncated: true`；`row_count` / `scanned_rows` 如实标注，全量精确判定需显式调高上限。0 行扫描不产出推断类证据（三个证据数组为空）。confidence 契约：全量精确成立 1.0，截断样本 0.5。
+
+---
+
 ## RelationVisualizer
 
 `core/visualizer.py`
@@ -294,6 +389,7 @@ or `{"success": false, "error": "..."}` on failure.
 | `release` | `--name NAME` or `--all` | Release DataFrames |
 | `compare` | `--source`, `--target`, `--join-columns COLS` | Compare two DataFrames |
 | `explore` | `--dataframes` (optional) | Explore relationships |
+| `profile` | `--dataframes` (optional), `--max-group-ratio F` (optional) | Profile DataFrame evidence (uniqueness/FD/nulls/fanout) |
 | `visualize-relations` | `--relations-file FILE` | Generate visualization |
 | `chart` | `--name`, `--type bar\|line`, `--x`, `--y`, `-o OUTPUT` | Generate PNG chart |
 
