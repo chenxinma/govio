@@ -1226,6 +1226,120 @@
       }
     ]
   },
+  "round9": {
+    "goal": "GitHub issues 立项（#30 #31）：#30 meta import-schema 支持全部已配置数据源类型——按数据源名读 config.datasources、解密回填连接信息一步导入元数据（现状仅 DuckDB，mysql/postgres/trino 被迫退回含明文密码的两步手工流程）；#31 observe explore 画像驱动逆向增强——唯一性/精确 FD/NULL 率/distinct/max_group_ratio/类型长度/量级增长，从实际数据产出证据供 govio-model 逆向流水线回填。来源：https://github.com/chenxinma/govio/issues/30 、https://github.com/chenxinma/govio/issues/31 （#31 上游为 govio-model 规格 2026-12-12-govio-model-spec.md D8/§12.5/R7，govio-model 一期不做、排期到本仓独立 PR）",
+    "execution": "两任务文件所有权互不重叠（N1 改 meta 链路、N2 改 observe 链路，tests/ 下用例文件名分开），可并行；每任务 subagent 实现 + 父代理验收回写本计划；分支 feat/issue-30-import-schema-all-sources 与 feat/issue-31-explore-profiling，每任务独立分支 + 独立 PR，CI 绿后依次合入 main。需求与验收以 issue 正文为准（含验收标准/非目标/风险）+ docs/tasks/<dir>/FRD.md（自包含落定版，实现以 FRD 为准）。凭据纪律（#30）：解密回填只在 CLI 进程内存完成，密码不得进 argv/stdout/stderr/日志/进度输出，连接失败报错中的 URL 须脱敏。文档同步沿 AGENTS.md 规则（#30 → docs/specs/cli.md + docs/specs/metadata.md + skills/govio-meta/SKILL.md；#31 → docs/specs/observe-data.md）。端到端验证用 wslc 容器（mysql:8/postgres:17/trino:483，宿主端口 13306/15432/18080，GOVIO_REAL_DB=1 跑 integration 标记用例，用完 wslc stop/remove 清理）。升版 0.9.0 → 0.9.1：两 PR 合入后统一升版（pyproject/docs/specs/README/packaging manifests/uv.lock），避免双分支同改 pyproject/uv.lock 冲突；tag + GitHub Release + PyPI 发布由 owner 手工",
+    "decisions": {
+      "1-分支与PR": "每任务独立分支 + 独立 PR，最后合入 main",
+      "2-版本": "当前 0.9.0，本次合入后升至 0.9.1（两 PR 合入后统一升版）",
+      "3-FRD需求源": "C:\\Users\\Administrator\\.orca\\bots\\spec-drafting\\deliverables\\govio-model 可写入 FRD.md 自包含（已写入 N2 FRD）",
+      "4-端到端验证": "使用 wslc 容器真实库验证（integration 标记 + GOVIO_REAL_DB=1）",
+      "5-scheme归一落点": "A：抽根级共享模块 src/govio/dburl.py（基座层），observe_data/core/database.py 与 meta 分发共用",
+      "6-govio-map下游": "owner 另行排期（本期不改 GUI）",
+      "7-max_group_ratio语义": "A：照 Shape 原义作 FD 推断支持度阈值参数（默认 0.5）；扇出证据另立 max_group_size/distinct_group_count 指标",
+      "8-输出载体": "A：新增 observe profile 子命令，observe explore 现有输出不动",
+      "9-性能上限": "按 sql_guard 思路只读受控，行数上限由环境变量 GOVIO_OBSERVE_PROFILE_MAX_ROWS 配置，默认 1000，超限截断置 truncated + confidence=0.5",
+      "10-evidence格式": "explore:<kind>=<value> token + confidence 0–1，对齐 govio-model spec metadata 键，可直接回填"
+    },
+    "tasks": [
+      {
+        "id": "N1",
+        "issue": "#30",
+        "issueUrl": "https://github.com/chenxinma/govio/issues/30",
+        "dir": "docs/tasks/N1-import-schema-all-sources",
+        "title": "meta import-schema 支持全部已配置数据源类型（按数据源名读配置、解密回填连接信息一步导入元数据）",
+        "status": "pending",
+        "branch": "feat/issue-30-import-schema-all-sources",
+        "frd": "docs/tasks/N1-import-schema-all-sources/FRD.md",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "扩展 meta import-schema --datasource <name> 到全部 onboard 已配置且受支持的数据源类型（duckdb/mysql/postgres/trino）：按 URL scheme 分发 source 类型，解密 config 中的 encrypted_password 进程内回填连接 URL，复用现有 step_meta_export → _update_graph → assets → 校验报告管线一步完成；不可用类型给可读引导",
+        "background": "现状 commands.py:218-235 非 duckdb:// 直接拒绝（❌ import-schema 仅支持 DuckDB 数据源）。根因不是能力缺失（meta meta --source duckdb|mysql|postgres|trino 与各 loader 齐备），而是 import-schema 未做 scheme→source 分发、未处理 onboard.py:121-131 落盘的脱敏 URL + encrypted_password（observe_data/config.py 的 decrypt_value + reconstruct_url 已有该逻辑，meta 侧未接）。下游影响：govio-map GUI 一键导元数据透传此限制（server/onboarding.ts:589-594 errorKind=unsupported）",
+        "deliverables": [
+          "scheme → source 分发：duckdb:// / mysql(+pymysql):// / postgresql|postgres(+psycopg):// / trino(+http|https):// 映射到 meta meta 已有 --source 取值与 loader；映射规则单点化到根级共享模块 src/govio/dburl.py（owner 决策 5-A），observe_data/core/database.py:31-55 改为复用，避免两处漂移",
+          "进程内密码回填：读 config.datasources[name] 后用 crypto.decrypt_value 解密 encrypted_password 并 reconstruct_url 回填；密码只在进程内存存在，任何输出不得打印回填后 URL",
+          "复用现有管线：分发后进 step_meta_export → _update_graph → assets → 校验报告，一步式语义与 CSV 幂等行为与现状一致；trino 的 schema 约定保留（URL 路径为 catalog、schema 由 --schemas 指定，见 common.py:105-121）",
+          "不可用类型可读引导：config 中 oracle/hive 等报错列出「已配置类型 vs 支持类型」并提示回退两步式 meta meta，不抛堆栈、退出码非 0",
+          "文档同步：docs/specs/cli.md（import-schema 小节与「Exception: reads config.datasources to resolve the DuckDB file path」表述）、docs/specs/metadata.md、skills/govio-meta/SKILL.md 的「仅 DuckDB」措辞与命令速查"
+        ],
+        "acceptance": [
+          "已配置 mysql/postgres/trino 数据源 import-schema --datasource <名> 一步完成 CSV 导出 + 图库更新 + assets + 校验报告，与手工两步式 meta meta + meta graph 结果等价",
+          "DuckDB 现有行为零回归（路径、报错、--schemas 校验、可导入 schema 列表提示）",
+          "ps/argv/stdout/stderr/日志不出现明文密码；连接失败报错中 URL 已脱敏",
+          "脱敏 URL、缺 encrypted_password、密码解密失败（密钥不匹配）各有可读报错",
+          "不支持 scheme/数据源类型返回可读引导（含支持清单）、退出码非 0",
+          "新增用例：scheme 分发表（含 postgresql+psycopg、trino+https 归一）、密码回填、错误分支、凭据泄漏断言；tests/test_meta_idempotent.py 与 test_import_report.py 零回归",
+          "wslc 真实库端到端（mysql:8/postgres:17/trino:483，integration 标记 + GOVIO_REAL_DB=1）：与手工两步式 meta meta + meta graph 等价",
+          "--mode/--wait/--fail-fast/--report/--assets-dir 等既有旗标行为不变"
+        ],
+        "nonGoals": [
+          "不新增数据源类型（oracle/hive 等仍走 meta meta 手工路径）",
+          "不改 meta meta 参数形态与 --db 语义（旗标逐字节兼容是 A4 FRD 硬约束）",
+          "不动 onboard 配置存储格式（url 脱敏 + encrypted_password 结构不变）",
+          "不改 govio-map GUI（下游本 issue 合入后另行移除 errorKind=unsupported 分支）"
+        ],
+        "risks": [
+          "凭据纪律是核心约束：回填必须进程内完成，任何「把解密后 URL 打出来排查」的实现算不合格",
+          "scheme 归一逻辑两处各写会漂移，抽共享函数供 observe 与 meta 复用（或明确以 observe 侧为准、meta 侧 import）"
+        ],
+        "ownFiles": [
+          "src/govio/cli/meta/",
+          "src/govio/observe_data/config.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/crypto.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/N1-import-schema-all-sources/"
+        ]
+      },
+      {
+        "id": "N2",
+        "issue": "#31",
+        "issueUrl": "https://github.com/chenxinma/govio/issues/31",
+        "dir": "docs/tasks/N2-explore-profiling",
+        "title": "observe explore 增强：画像驱动逆向（唯一性/精确 FD/NULL 率/distinct/max_group_ratio）",
+        "status": "pending",
+        "branch": "feat/issue-31-explore-profiling",
+        "frd": "docs/tasks/N2-explore-profiling/FRD.md",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "新增 observe profile 子命令（owner 决策 8-A，observe explore 现有输出不动）承载画像驱动逆向，照 Shape --from-data 的做法从实际数据产出证据：唯一性（候选键）、精确 FD（3NF 检查实判）、NULL 率（可空性）、distinct 集合（值域/码值）、扇出证据（max_group_size/distinct_group_count）、类型/长度推断、量级（row_count）",
+        "background": "govio-model 逆向流水线用 observe explore 做证据回填，现有能力（值重叠率、列名相似度）不够：FK 基数无据只能 unknown（RV-001）、FD 无处自动获得导致 3NF 检查降级 unknown（N3-014）、候选键/可空性/值域缺数据侧证据（N3-001）。来源 govio-model 规格 2026-12-12-govio-model-spec.md D8/§12.5/R7 与 2026-12-12-govio-model-governance-research.md §3.1",
+        "deliverables": [
+          "画像能力（explorer 侧新增 profile 实现，observe profile 子命令承载）：列/列组唯一性、精确函数依赖推断（非启发式，Shape --from-data 语义 + max_group_ratio=0.5 支持度阈值）、NULL 率、distinct 集合、扇出证据、类型/长度推断、row_count",
+          "证据输出：explore:<kind>=<value> token + confidence（1.0 全量精确 / 0.5 截断样本 + truncated 标注），对齐 govio-model spec metadata 键可直接回填",
+          "行数上限 GOVIO_OBSERVE_PROFILE_MAX_ROWS 默认 1000（超限截断如实标注），查询只读经 sql_guard 口径",
+          "现有 FK 推断（值重叠率、列名相似度）保留，新能力叠加",
+          "文档同步 docs/specs/observe-data.md（observe profile 能力与输出契约）+ AGENTS.md CLI 速查"
+        ],
+        "acceptance": [
+          "explore 能从实际数据产出上表 7 类证据并以 evidence/confidence 形式输出，不给结论性判定",
+          "FD 为精确推断（可复算验证），不做名称相似度类模糊推断；既有 FK 推断零回归",
+          "画像查询遵守 sql_guard 的行数/超时限制思路，大表不拖垮源库（上限口径实现前定）",
+          "新增用例覆盖：唯一性/FD/NULL 率/distinct/max_group_ratio 各至少正反两例 + 既有 explore 用例零回归"
+        ],
+        "openQuestions": [
+          "已裁决（owner 2026-12-14）：max_group_ratio 语义 = Shape 原义 FD 支持度阈值（默认 0.5），扇出证据另立 max_group_size/distinct_group_count",
+          "已裁决：输出载体 = 新增 observe profile 子命令，explore 现有输出不动",
+          "已裁决：性能上限 = GOVIO_OBSERVE_PROFILE_MAX_ROWS 默认 1000，超限截断置 truncated + confidence=0.5"
+        ],
+        "references": [
+          "Shape --from-data（Python，不引依赖，只对照能力清单与语义）",
+          "govio-model 验收判据 A3（逆向链路 FK 基数 unknown → 本增强后可带证据）"
+        ],
+        "ownFiles": [
+          "src/govio/observe_data/core/explorer.py",
+          "src/govio/observe_data/tools/",
+          "src/govio/cli/observe.py",
+          "tests/",
+          "docs/specs/observe-data.md",
+          "docs/tasks/N2-explore-profiling/"
+        ]
+      }
+    ]
+  },
   "backlog": [
     {
       "id": "B1",
