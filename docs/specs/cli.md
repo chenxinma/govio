@@ -209,7 +209,7 @@ Knowledge graph maintenance command group: `govio-cli meta`.
 
 All subcommands are independent, CLI-only (no config file dependency). All inputs are explicit CLI arguments.
 
-Exception: `import-schema` reads `config.datasources` to resolve the DuckDB file path from a datasource name.
+Exception: `import-schema` reads `config.datasources` to resolve the connection target (DuckDB file path, or connection URL with in-process password backfill) from a datasource name.
 
 | Subcommand | Description |
 |---|---|
@@ -221,7 +221,7 @@ Exception: `import-schema` reads `config.datasources` to resolve the DuckDB file
 | `meta graph` | Graph database management (update/rebuild/clear + assets) |
 | `meta recommend` | Data standard recommendation (schema scope from `--datasource`); produces draft `recommendations_<schema>.csv` for human review, not final edges |
 | `meta schema` | Print input JSON Schema (metric / relationship / datasource) |
-| `meta import-schema` | Import metadata from a configured DuckDB datasource to graph (shortcut for meta + graph) |
+| `meta import-schema` | Import metadata from a configured datasource (duckdb / mysql / postgres / trino) to graph (shortcut for meta + graph) |
 
 Recommended order: `meta` → `std` → `compliance` → `rel` → `metric` → `graph`
 
@@ -242,7 +242,7 @@ Recommended order: `meta` → `std` → `compliance` → `rel` → `metric` → 
 |---|---|---|
 | `duckdb` | DuckDB 文件路径 | `./data/local.duckdb` |
 | `mysql` | 连接 URL（scheme: `mysql` / `mysql+pymysql`） | `mysql://user:pass@host:3306/db` |
-| `postgres` | 连接 URL（scheme: `postgres` / `postgresql` / `postgresql+psycopg`） | `postgresql://user:pass@host:5432/db` |
+| `postgres` | 连接 URL（scheme: `postgres` / `postgresql` / `postgres+psycopg` / `postgresql+psycopg`） | `postgresql://user:pass@host:5432/db` |
 | `trino` | 连接 URL（scheme: `trino` / `trino+http` / `trino+https`） | `trino://user:pass@host:8080/catalog` |
 
 - URL 省略 user / port 时取各加载器默认值（mysql: `root`/3306，postgres: `postgres`/5432，trino: `trino`/8080）
@@ -398,7 +398,7 @@ CSV 兼容性（0.8.1 缺陷修复）：
 
 ### `import-schema` Subcommand
 
-Shortcut that combines `meta meta` + `meta graph` for DuckDB datasources already configured via `govio-cli onboard`. Reads the datasource URL from `~/.govio/config.yaml`, validates it is `duckdb://`, extracts the file path, then runs the full pipeline: CSV export → graph update → assets generation.
+Shortcut that combines `meta meta` + `meta graph` for datasources already configured via `govio-cli onboard`. Reads the datasource entry from `~/.govio/config.yaml`, dispatches the `--source` type by URL scheme (normalized: strip `+driver` suffix, lowercase — shared single-point module `govio.dburl`), backfills the connection password in-process for masked URLs, then runs the full pipeline: CSV export → graph update → assets generation.
 
 ```bash
 govio-cli meta import-schema --datasource mydb --schemas main,analytics
@@ -407,16 +407,36 @@ govio-cli meta import-schema --datasource mydb --schemas main --output ./data --
 
 | Argument | Required | Default | Description |
 |---|---|---|---|
-| `--datasource` | Yes | — | Datasource name from `config.datasources` (must be DuckDB) |
+| `--datasource` | Yes | — | Datasource name from `config.datasources` (duckdb / mysql / postgres / trino) |
 | `--schemas` | Yes | — | Comma-separated schema list |
 | `--output` | No | `./output` | CSV intermediate directory |
 | `--assets-dir` | No | `.agents/skills/govio/assets` | Assets output directory |
 | `--mode` | No | `update` | `update` / `rebuild` / `clear` |
 | `--report` | No | `<output>/import-report.json` | 校验报告输出路径（见「校验报告」） |
 
-Only supports DuckDB datasources (`duckdb://` URL). Non-DuckDB datasources cause exit with code 1.
+Supported URL schemes (after normalization) and dispatched `--source` types:
 
-同时生成 `Datasource.csv` / `OWNS.csv`：`datasource_name` 取 `--datasource`，`source_type=duckdb`，`filter.schemas` 取 `--schemas`。
+| Normalized scheme | `--source` | Notes |
+|---|---|---|
+| `duckdb` (incl. `duckdb+...`) | `duckdb` | URL is the file path (`duckdb://<path>`) |
+| `mysql` (incl. `mysql+pymysql`) | `mysql` | password backfill |
+| `postgres` / `postgresql` (incl. `+psycopg`) | `postgres` | password backfill |
+| `trino` (incl. `trino+http` / `trino+https`) | `trino` | password backfill; URL path is the catalog, schemas come from `--schemas` |
+
+Credential handling (凭据纪律): the masked URL + `encrypted_password` (Fernet) in config are decrypted and recombined (`govio.crypto.decrypt_value` + `reconstruct_url`) **in process memory only**. The plaintext password never appears in argv / stdout / stderr / logs / progress output / exception traces; every URL printed in errors is masked (`***`, same convention as `parse_password_from_url`); no debug output prints the backfilled URL.
+
+Error branches (all: one-line `❌` message on stderr, exit code 1, no stack trace):
+
+| Case | Message guidance |
+|---|---|
+| Datasource name not found | lists configured datasource names, hints `onboard --add-datasource` |
+| URL missing / empty | points at `config.datasources.<name>.url` |
+| Masked URL without `encrypted_password` | hints `onboard --add-datasource --overwrite` |
+| Decrypt failure (key mismatch / corrupt ciphertext) | hints re-configuring credentials; never echoes ciphertext or password |
+| Unsupported scheme | lists configured type vs supported types (duckdb / mysql / postgres / trino), hints the two-step `meta meta` + `meta graph` fallback |
+| Connection failure | masked URL in the error, hints checking network / credentials |
+
+同时生成 `Datasource.csv` / `OWNS.csv`：`datasource_name` 取 `--datasource`，`source_type` 取 scheme 分发的 source 类型（duckdb / mysql / postgres / trino），`filter.schemas` 取 `--schemas`。
 
 ---
 

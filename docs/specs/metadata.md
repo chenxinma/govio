@@ -2,6 +2,21 @@
 
 Pipeline for extracting metadata from databases, loading app/standard info, defining relationships and metrics, recommending data standards, and generating node IDs.
 
+## URL Scheme 归一与 source 分发（govio.dburl，根级共享）
+
+`src/govio/dburl.py` 是 scheme 归一规则的单点：`normalize_scheme(url)` 取 `://` 前的 scheme、剥 `+driver` 后缀、转小写（`postgresql+psycopg://` → `postgresql`，`trino+https://` → `trino`）；`scheme_to_source(scheme)` 把归一后 scheme 分发到 `--source` 类型：
+
+| 归一 scheme | source | loader |
+|---|---|---|
+| `duckdb` | `duckdb` | `duckdb_loader` |
+| `mysql` | `mysql` | `mysql_loader` |
+| `postgres` / `postgresql` | `postgres` | `postgres_loader` |
+| `trino` | `trino` | `trino_loader` |
+
+使用方：`meta import-schema`（`cli/meta/commands.py` 按 scheme 分发 source 类型）与 observe 的 SQLAlchemy URL 归一（`observe_data/core/database.py` `_resolve_sqlalchemy_target`），两处共用同一份归一规则，不得各自再写。trino 的 URL 路径仍为 catalog 一段，schema 由 `--schemas` 指定（`cli/meta/common.py` `_build_metadata_loader`）。
+
+`meta import-schema` 对脱敏 URL（`onboard` 落盘形态）在进程内用 `govio.crypto.decrypt_value` + `reconstruct_url` 回填连接密码；明文密码不进 argv / 输出 / 日志 / 异常堆栈，报错中的 URL 一律按 `parse_password_from_url` 同款口径打码（见 docs/specs/cli.md `import-schema` 小节）。
+
 ## TDSLoader
 
 `database.py` (formerly `DatabaseLoader`)

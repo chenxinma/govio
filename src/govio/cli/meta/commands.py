@@ -8,6 +8,15 @@ import argparse
 import sys
 from pathlib import Path
 
+from govio.crypto import (
+    MASK_PLACEHOLDER,
+    decrypt_value,
+    mask_password,
+    parse_password_from_url,
+    reconstruct_url,
+)
+from govio.dburl import normalize_scheme, scheme_to_source
+
 from ..config import ConfigManager
 from .common import _describe_duckdb_schemas, _resolve_datasource_schemas
 from .constants import DEFAULT_ASSETS_DIR, SCHEMA_HINTS, SOURCE_LABELS
@@ -215,25 +224,98 @@ def cmd_schema(args: argparse.Namespace) -> None:
         print(text, end="")
 
 
+def _resolve_connection_url(
+    ds_name: str, url: str, encrypted_password: str | None
+) -> tuple[str, str | None]:
+    """回填数据源连接密码（仅进程内存），返回 (连接 URL, 明文密码或 None)。
+
+    脱敏 URL（密码位为 ***）用 decrypt_value(encrypted_password) +
+    reconstruct_url 回填；URL 已带明文密码时直接使用。明文密码只用于报错
+    脱敏（mask_password），不得进入 argv / stdout / 日志 / 异常堆栈
+    （凭据纪律见 docs/tasks/N1-import-schema-all-sources/FRD.md §4）。
+
+    Args:
+        ds_name: 数据源名（仅用于报错）
+        url: config.datasources 中的连接 URL（可能已脱敏）
+        encrypted_password: Fernet 加密的密码（若有）
+
+    Returns:
+        tuple: (连接 URL, 明文密码或 None)。明文密码仅存在返回值中，不得打印
+
+    Raises:
+        ValueError: 脱敏 URL 缺 encrypted_password 或解密失败（可读一行式报错，
+            不回显密文/密码）
+    """
+    _, url_password = parse_password_from_url(url)
+    if url_password and url_password != MASK_PLACEHOLDER:
+        # URL 已带明文密码（手工配置未脱敏）：直接使用，不重复回填
+        return url, url_password
+    if not encrypted_password:
+        if url_password:
+            raise ValueError(
+                f"数据源 '{ds_name}' 的 URL 密码已脱敏但缺少 encrypted_password，"
+                "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+            )
+        return url, None
+    try:
+        password = decrypt_value(encrypted_password)
+    except ValueError:
+        raise ValueError(
+            f"数据源 '{ds_name}' 凭据解密失败（密钥不匹配或密文损坏），"
+            "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+        ) from None
+    return reconstruct_url(url, password), password
+
+
 def cmd_import_schema(args: argparse.Namespace) -> None:
-    """meta import-schema — 从已配置数据源导入元数据到图库（仅 DuckDB）"""
+    """meta import-schema — 从已配置数据源一步导入元数据到图库（duckdb / mysql / postgres / trino）"""
     ds_name = args.datasource
 
     config = ConfigManager().load()
     datasources = config.get("datasources", {})
     if ds_name not in datasources:
-        print(f"❌ 数据源 '{ds_name}' 不存在，请先用 onboard 配置", file=sys.stderr)
-        sys.exit(1)
-
-    url = datasources[ds_name].get("url", "")
-    if not url.startswith("duckdb://"):
+        configured = "、".join(sorted(datasources)) or "（无）"
         print(
-            f"❌ import-schema 仅支持 DuckDB 数据源，'{ds_name}' 的 URL 不是 duckdb:// 开头",
+            f"❌ 数据源 '{ds_name}' 不存在（已配置: {configured}），"
+            "请先用 onboard --add-datasource 配置",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    db_path = url[len("duckdb://") :]
+    ds_cfg = datasources[ds_name] or {}
+    url = (ds_cfg.get("url") or "").strip()
+    if not url:
+        print(
+            f"❌ 数据源 '{ds_name}' 缺少 url 配置项"
+            f"（config.datasources.{ds_name}.url），"
+            "请重新运行 onboard --add-datasource --overwrite",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # 按归一后 scheme（剥 +driver 后缀）分发 source 类型
+    scheme = normalize_scheme(url)
+    source = scheme_to_source(scheme)
+    if source is None:
+        print(
+            f"❌ 数据源 '{ds_name}' 的 URL scheme '{scheme or '（无法识别）'}' 不受支持"
+            "（支持类型: duckdb / mysql / postgres / trino）；"
+            "可回退两步式：meta meta --source <type> --db <url> 后执行 meta graph",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if source == "duckdb":
+        db_path, secret = url.partition("://")[2], None
+    else:
+        try:
+            db_path, secret = _resolve_connection_url(
+                ds_name, url, ds_cfg.get("encrypted_password")
+            )
+        except ValueError as e:
+            print(f"❌ {e}", file=sys.stderr)
+            sys.exit(1)
+
     schemas = [s.strip() for s in args.schemas.split(",") if s.strip()]
     if not schemas:
         print("❌ 需要指定 --schemas", file=sys.stderr)
@@ -242,13 +324,22 @@ def cmd_import_schema(args: argparse.Namespace) -> None:
     output = Path(args.output) if args.output else Path("./output")
     assets_dir = Path(args.assets_dir) if args.assets_dir else DEFAULT_ASSETS_DIR
 
-    result = step_meta_export(
-        output,
-        source="duckdb",
-        db_path=db_path,
-        schemas=schemas,
-        datasource_name=ds_name,
-    )
+    try:
+        result = step_meta_export(
+            output,
+            source=source,
+            db_path=db_path,
+            schemas=schemas,
+            datasource_name=ds_name,
+        )
+    except Exception as e:
+        # 连接/读取失败：一行式报错，URL 已脱敏，不抛堆栈
+        msg = mask_password(" ".join(str(e).split()), secret)
+        print(
+            f"❌ 从数据源 '{ds_name}' 读取元数据失败: {msg}；请检查网络/账号配置",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     if result is None:
         sys.exit(1)
 
