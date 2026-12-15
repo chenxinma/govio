@@ -36,9 +36,9 @@ govio-model（Node 侧建模工具）逆向流水线用 govio-cli `observe explo
 | 量级 | `row_count` | 精确行数（受 §5 行数上限约束） | 非功能需求参考 |
 
 **`max_group_ratio` 语义（owner 决策 7-A，已考证 Shape 源码）**：它**不是输出指标，而是 FD 推断的支持度阈值参数**——决定子必须重复出现（distinct 值数 / 行数 ≤ `max_group_ratio`，默认 **0.5**），否则近唯一列会伪造成「决定一切」的 FD。实现照此语义（模块常量 `MAX_GROUP_RATIO = 0.5`，可留 CLI 旗标但默认值不变）。
-原 issue 表中「分组基数比 → 关系基数/连接扇出证据」的理解与 Shape 原义不符，**扇出证据另立指标**：`max_group_size`（按 FK 候选列分组的最大组行数 / 总行数）与 `distinct_group_count`，供 FK 基数（1:1 / 1:N / M:N 倾向）从 unknown 变有据。
+原 issue 表中「分组基数比 → 关系基数/连接扇出证据」的理解与 Shape 原义不符，**扇出证据另立指标**：`max_group_size`（按 FK 候选列分组的最大组行数）与 `distinct_group_count`、`max_group_share`（= max_group_size / scanned_rows；条目字段，与支持度阈值参数 `max_group_ratio` 不同名不同义），供 FK 基数（1:1 / 1:N / M:N 倾向）从 unknown 变有据。
 
-FD 推断规模上限（照 Shape，模块常量）：`MAX_KEY_SIZE = 2`、`MAX_DETERMINANT = 2`、`MAX_COLUMNS_FOR_PAIRS = 50`（超出列数不出组合证据并标注）、`MAX_GROUPS = 100_000`（决定子分组数上限，超出置 `truncated`，同 Shape `FunctionalDependencyEvidence`）。
+FD 推断规模上限（照 Shape，模块常量）：`MAX_KEY_SIZE = 2`、`MAX_DETERMINANT = 2`、`MAX_COLUMNS_FOR_PAIRS = 50`（超出列数不出组合证据并标注）、`MAX_GROUPS = 100_000`（决定子分组数上限，超出该决定子**不报任何 FD**——宁缺勿假，PR #33 评审修复口径：截断子集上的 0 违例不能作全量证据，非最小决定子判定按全量扫描重算真子集）。
 
 ## 4. 输出契约（owner 决策 8-A：新增 `observe profile` 子命令）
 
@@ -78,7 +78,7 @@ govio-cli observe profile [--dataframes df1 df2 ...] [--max-group-ratio 0.5]
          "determinant_groups": 3, "evidence": "explore:fd=zip->city", "confidence": 1.0, "truncated": false}
       ],
       "fk_fanout": [
-        {"column": "order_id", "distinct_group_count": 12, "max_group_size": 3, "max_group_ratio": 0.37,
+        {"column": "order_id", "distinct_group_count": 12, "max_group_size": 3, "max_group_share": 0.37,
          "evidence": "explore:fanout=order_id", "confidence": 1.0, "truncated": false}
       ]
     }
@@ -86,7 +86,9 @@ govio-cli observe profile [--dataframes df1 df2 ...] [--max-group-ratio 0.5]
 }
 ```
 
-**evidence/confidence token 格式（owner 决策 10，对齐 govio-model spec metadata 键）**：token 形如 `explore:<kind>=<value>`（`explore:unique`、`explore:fd=zip->city`、`explore:null_rate=0.0`、`explore:fanout=order_id`），`confidence` 0–1：**全量精确成立 = 1.0**；受 §5 行数上限截断（样本）时 `truncated: true` 且 `confidence = 0.5`（样本证据 ≠ 精确，约定值）。既有 `explore` FK 证据 token `explore:overlap=0.83` 风格保持不变。
+**evidence/confidence token 格式（owner 决策 10，对齐 govio-model spec metadata 键）**：token 形如 `explore:<kind>=<value>`（`explore:unique`、`explore:fd=zip->city`、`explore:null_rate=0.0`、`explore:fanout=order_id`），`confidence` 0–1：**全量精确成立 = 1.0**；受 §5 行数上限截断（样本）时 `truncated: true` 且 `confidence = 0.5`（样本证据 ≠ 精确，约定值）。既有 `explore` FK 证据 token `explore:overlap=0.83` 风格保持不变。token 仅保证 `[A-Za-z0-9_-]` 列名可解析，结构化字段（`determinant` / `dependent` / `columns` / `name`）为权威（PR #33 评审修复口径）。
+
+契约细节（PR #33 评审修复口径）：`precision_scale` 仅 decimal 列输出（float / integer 置 null，避免 `str(float)` 展开噪声）；全 NULL / 无值列（`dtype=empty`）`inferred_type` 为 null（不误导为 text）；`enum_values` 中非有限浮点以字符串 `"inf"` / `"-inf"` / `"nan"` 输出，保证严格可解析 JSON。
 
 ## 5. 性能上限（owner 决策 9：sql_guard 思路，环境变量配置，默认 1000）
 
@@ -109,6 +111,7 @@ govio-cli observe profile [--dataframes df1 df2 ...] [--max-group-ratio 0.5]
 ## 7. 文档同步（AGENTS.md 同步规则）
 
 - `docs/specs/observe-data.md`：`observe profile` 子命令、输出结构、evidence token、`GOVIO_OBSERVE_PROFILE_MAX_ROWS`、上限与截断语义。
+- `docs/specs/cli.md`：observe 子命令表与退出码契约表补 `profile`（owner 裁决允许的行级补充，见 progress.md 裁决记录）。
 - `AGENTS.md` CLI 速查行（`govio-cli observe ...`）补 `observe profile`。
 - 相关 skill（`skills/govio-observe/` 若有命令速查）同步。
 
