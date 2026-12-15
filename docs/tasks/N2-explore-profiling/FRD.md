@@ -109,6 +109,7 @@ govio-cli observe profile [--dataframes df1 df2 ...] [--max-group-ratio 0.5]
 ## 7. 文档同步（AGENTS.md 同步规则）
 
 - `docs/specs/observe-data.md`：`observe profile` 子命令、输出结构、evidence token、`GOVIO_OBSERVE_PROFILE_MAX_ROWS`、上限与截断语义。
+- `docs/specs/cli.md`：observe 子命令表与退出码契约表补 `profile`（owner 裁决允许的行级补充，见 progress.md 裁决记录）。
 - `AGENTS.md` CLI 速查行（`govio-cli observe ...`）补 `observe profile`。
 - 相关 skill（`skills/govio-observe/` 若有命令速查）同步。
 
