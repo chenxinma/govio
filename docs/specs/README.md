@@ -16,8 +16,7 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 | `govio.core` | [core.md](core.md) | Graph factory, asset generation, SQL builder |
 | `govio.cli` | [cli.md](cli.md) | CLI entry points and subcommands |
 | `govio.observe_data` | [observe-data.md](observe-data.md) | Data observation, comparison, exploration, charting, SQL 只读防护（sql_guard） |
-| `govio.crypto` | (inline) | Credential encryption/decryption for config passwords（含报错脱敏 mask_password） |
-| `govio.dburl` | (inline) | 数据库连接 URL scheme 归一（剥 +driver 后缀）与 source 分发表（meta import-schema 与 observe URL 归一共用） |
+| `govio.crypto` | (inline) | Credential encryption/decryption for config passwords |
 | `govio.errors` | (inline) | 并发锁错误分类与退出码契约（GovioLockError=5 / GovioLockFatal=6） |
 | `govio.locks` | (inline) | 跨平台进程级 advisory 锁（Windows msvcrt / POSIX fcntl，持锁者身份记录） |
 | `govio.fsutil` | (inline) | 崩溃安全原子替换与读取（Windows 句柄竞争退避重试） |

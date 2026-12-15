@@ -10,7 +10,6 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from govio.dburl import normalize_scheme
 from govio.errors import translate_lock_error
 from govio.observe_data.config import DataSourceConfig
 from govio.observe_data.core.sql_guard import ensure_readonly_sql
@@ -44,23 +43,16 @@ def _resolve_sqlalchemy_target(url: str) -> tuple[str, dict[str, Any]]:
     trino+http:// / trino+https:// -> trino:// + connect_args http_scheme
     （trino 方言只注册 trino 驱动）；
     其余 URL（含已限定驱动写法）原样返回。
-
-    scheme 归一（剥 +driver 后缀、小写）复用 govio.dburl.normalize_scheme，
-    与 meta import-schema 的 source 分发共用同一规则。
     """
     scheme, sep, rest = url.partition("://")
     if not sep:
         return url, {}
-    base = normalize_scheme(url)
-    if scheme.lower() != base:
-        # 已限定 +driver 写法原样返回；trino+http / trino+https 提取 http 协议
-        http_scheme = _TRINO_URL_HTTP_SCHEMES.get(scheme.lower())
-        if http_scheme:
-            return f"trino://{rest}", {"http_scheme": http_scheme}
-        return url, {}
-    normalized = _SQLALCHEMY_URL_ALIASES.get(base)
+    normalized = _SQLALCHEMY_URL_ALIASES.get(scheme.lower())
     if normalized:
         return f"{normalized}://{rest}", {}
+    http_scheme = _TRINO_URL_HTTP_SCHEMES.get(scheme.lower())
+    if http_scheme:
+        return f"trino://{rest}", {"http_scheme": http_scheme}
     return url, {}
 
 

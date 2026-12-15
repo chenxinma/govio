@@ -201,16 +201,13 @@ def meta():
     )
     p_recommend.set_defaults(func=cmd_recommend)
 
-    # meta import-schema — 从已配置数据源导入元数据（duckdb / mysql / postgres / trino）
+    # meta import-schema — 从已配置数据源导入元数据（仅 DuckDB）
     p_import = sub.add_parser(
         "import-schema",
-        help="从已配置的数据源（duckdb/mysql/postgres/trino）导入元数据到图库",
+        help="从已配置的 DuckDB 数据源导入元数据到图库",
     )
     p_import.add_argument(
-        "--datasource",
-        type=str,
-        required=True,
-        help="数据源名称（支持 duckdb / mysql / postgres / trino）",
+        "--datasource", type=str, required=True, help="数据源名称（仅支持 DuckDB）"
     )
     p_import.add_argument(
         "--schemas",

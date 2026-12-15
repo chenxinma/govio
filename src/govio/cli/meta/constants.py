@@ -28,7 +28,7 @@ SCHEMA_HINTS = {
 # --source 对应的 --db 连接 URL scheme（含驱动限定写法），见 docs/specs/cli.md
 SOURCE_URL_SCHEMES: dict[str, set[str]] = {
     "mysql": {"mysql", "mysql+pymysql"},
-    "postgres": {"postgres", "postgresql", "postgres+psycopg", "postgresql+psycopg"},
+    "postgres": {"postgres", "postgresql", "postgresql+psycopg"},
     "trino": {"trino", "trino+http", "trino+https"},
 }
 

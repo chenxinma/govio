@@ -21,9 +21,6 @@ DEFAULT_KEY_PATH = Path.home() / ".govio" / ".key"
 # 密码可能包含 @，因此使用贪婪匹配到最后一个 @
 _URL_PASSWORD_RE = re.compile(r"^([^:]+://[^:]+:)(.*)(@[^@]+)$")
 
-# URL 密码打码标记（parse_password_from_url / mask_password 同款打码口径）
-MASK_PLACEHOLDER = "***"
-
 
 def get_or_create_key(key_path: Path | None = None) -> bytes:
     """获取或生成 Fernet 密钥
@@ -101,26 +98,8 @@ def parse_password_from_url(url: str) -> tuple[str, str | None]:
         return url, None
 
     prefix, password, suffix = match.group(1), match.group(2), match.group(3)
-    masked_url = f"{prefix}{MASK_PLACEHOLDER}{suffix}"
+    masked_url = f"{prefix}***{suffix}"
     return masked_url, password
-
-
-def mask_password(text: str, password: str | None) -> str:
-    """把文本中出现的明文密码替换为 ***（报错脱敏）
-
-    打码口径与 parse_password_from_url 一致（`***`）。凭据纪律要求一切报错
-    （含异常堆栈）不得出现明文密码，调用方在打印/抛出前用本函数清洗文本。
-
-    Args:
-        text: 待脱敏文本（异常消息、URL 等）
-        password: 明文密码（None/空串时原样返回）
-
-    Returns:
-        str: 脱敏后的文本
-    """
-    if not password:
-        return text
-    return text.replace(password, MASK_PLACEHOLDER)
 
 
 def reconstruct_url(masked_url: str, password: str) -> str:
