@@ -182,6 +182,47 @@ def cmd_explore(config: dict, dataframes: list[str] | None = None) -> None:
     print(json.dumps({"success": True, **result}, ensure_ascii=False, indent=2))
 
 
+def cmd_profile(
+    config: dict,
+    dataframes: list[str] | None = None,
+    max_group_ratio: float | None = None,
+) -> None:
+    """DataFrame 画像：从实际数据产出证据 token 与置信度"""
+    from ..observe_data.core.profiler import (
+        MAX_GROUP_RATIO,
+        DataFrameProfiler,
+        resolve_max_rows,
+    )
+
+    if max_group_ratio is not None and not 0 < max_group_ratio <= 1:
+        _fail(f"--max-group-ratio 必须在 (0, 1] 区间内: {max_group_ratio}")
+
+    store = ObserveStore()
+
+    if dataframes is None:
+        infos = store.list()
+        dataframes = [info.name for info in infos]
+
+    df_dict = {}
+    for name in dataframes:
+        df = store.get(name)
+        if df is None:
+            _fail(f"DataFrame '{name}' 不存在")
+        df_dict[name] = df
+
+    try:
+        profiler = DataFrameProfiler(
+            max_group_ratio=(
+                MAX_GROUP_RATIO if max_group_ratio is None else max_group_ratio
+            ),
+            max_rows=resolve_max_rows(),
+        )
+        result = profiler.profile_tables(df_dict)
+    except Exception as e:
+        _fail(f"画像执行错误: {e!s}")
+    print(json.dumps({"success": True, "tables": result}, ensure_ascii=False, indent=2))
+
+
 def cmd_visualize(config: dict, relations_file: str) -> None:
     """可视化关系"""
     try:
@@ -347,6 +388,19 @@ def observe():
     p = sub.add_parser("explore", help="探查 DataFrame 之间的关系")
     p.add_argument("--dataframes", nargs="*", help="DataFrame 名称列表")
 
+    # profile --dataframes df1 df2 ... [--max-group-ratio 0.5]
+    p = sub.add_parser(
+        "profile",
+        help="DataFrame 画像：产出证据（唯一性/FD/NULL 率/distinct/扇出/类型/量级）",
+    )
+    p.add_argument("--dataframes", nargs="*", help="DataFrame 名称列表")
+    p.add_argument(
+        "--max-group-ratio",
+        type=float,
+        default=None,
+        help="FD 推断支持度阈值（决定子 distinct 组数/行数 ≤ 阈值，默认 0.5）",
+    )
+
     # visualize-relations --relations-file <path>
     p = sub.add_parser("visualize-relations", help="生成关系图谱")
     p.add_argument(
@@ -413,6 +467,8 @@ def observe():
                 cmd_compare(config, args.source, args.target, cols)
             case "explore":
                 cmd_explore(config, args.dataframes or None)
+            case "profile":
+                cmd_profile(config, args.dataframes or None, args.max_group_ratio)
             case "visualize-relations":
                 cmd_visualize(config, args.relations_file)
             case "chart":

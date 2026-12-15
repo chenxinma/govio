@@ -518,6 +518,7 @@ Data table observation subcommand dispatcher: `govio-cli observe`.
 | `release` | `--name NAME` or `--all` | Release (delete) DataFrames |
 | `compare` | `--source`, `--target`, `--join-columns COLS` | Compare two DataFrames |
 | `explore` | `--dataframes` (optional) | Explore relationships |
+| `profile` | `--dataframes` (optional), `--max-group-ratio F` (optional) | Profile DataFrame evidence (uniqueness/FD/nulls/fanout, `observe-data.md` 为准) |
 | `visualize-relations` | `--relations-file FILE` | Generate visualization |
 | `chart` | `--name`, `--type bar\|line`, `--x`, `--y`, `-o OUTPUT` | Generate PNG chart |
 
@@ -569,6 +570,7 @@ When `-o/--output` is specified, writes DataFrame content as JSON (records orien
 | release：`--name` 指定的 DataFrame 不存在 | 1 | stdout 保留 `{"success": false, "error": ...}` + `❌ {error}` → stderr |
 | release：缺 `--name` 且缺 `--all`，或两者同时指定（参数非法） | 1 | `❌ ...` → stderr |
 | visualize-relations：关系文件不存在 / JSON 解析失败 / 关系数据非法 | 1 | stdout 保留 `{"success": false, "error": ...}` + `❌ {error}` → stderr |
+| profile：DataFrame 不存在 / 画像执行错误 / `--max-group-ratio` 超出 (0, 1] 区间（参数非法） | 1 | stdout 保留 `{"success": false, "error": ...}` + `❌ {error}` → stderr |
 | 未预期异常（observe 入口兜底） | 1 | `❌ 执行失败: ...` → stderr（不裸奔 traceback） |
 
 约定与 query 一致：成功 0 / 失败非 0（统一 1）。失败时 stdout 的结果 JSON 契约向后兼容——保留既有字段（`success: false, error: ...`），仅额外向 stderr 输出 `❌` 错误并以退出码 1 结束；stdout 不出现 `❌` 前缀。工具层（`load_dataframe` / `render_chart` / `release_dataframe` / `visualize_relations` 等）保持 `{'success': True/False}` 返回契约不变，由 CLI 层统一把 `success: false` 转换为退出码 1。
