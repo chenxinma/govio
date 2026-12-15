@@ -1,0 +1,23 @@
+{
+  "task": "N1",
+  "status": "done",
+  "summary": "meta import-schema 扩展到全部 onboard 已配置受支持数据源（duckdb/mysql/postgres/trino）：scheme 归一单点化到根级 govio.dburl（normalize_scheme 剥 +driver + scheme_to_source 分发表，observe_data/core/database.py 复用、行为不变），脱敏 URL 经 decrypt_value + reconstruct_url 进程内回填密码（凭据不进 argv/输出/日志/堆栈，报错 URL 一律 *** 打码），复用 step_meta_export → _update_graph → assets → 校验报告管线一步完成；FRD §5 六类错误分支一行式 ❌ + 退出码 1，不支持 scheme 列支持清单并提示两步式回退。单测 36 passed（分发/回填/六类错误/凭据泄漏断言/DuckDB 零回归），wslc 真实库集成 3 passed（mysql:8/postgres:17/trino:483 端到端与两步式 CSV 逐行等价），门禁三连绿（750 passed / 21 skipped）。",
+  "files": [
+    "src/govio/dburl.py",
+    "src/govio/crypto.py",
+    "src/govio/observe_data/core/database.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/common.py",
+    "src/govio/cli/meta/constants.py",
+    "src/govio/cli/meta/parser.py",
+    "tests/test_import_schema_dispatch.py",
+    "tests/test_real_import_schema.py",
+    "docs/specs/cli.md",
+    "docs/specs/metadata.md",
+    "docs/specs/README.md",
+    "skills/govio-meta/SKILL.md",
+    "AGENTS.md",
+    "docs/tasks/N1-import-schema-all-sources/progress.md",
+    "docs/tasks/N1-import-schema-all-sources/status.json"
+  ]
+}
