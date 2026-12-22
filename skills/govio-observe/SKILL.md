@@ -141,7 +141,7 @@ govio-cli observe load --name high_value_orders --memory --sql "SELECT customer_
 
 返回结果会额外带 `source_tables` 字段，列出本次注入内存 DuckDB 的已加载 DataFrame（store 中全部已注册 df）。
 
-注意：`--memory` 不要求 store 非空——自包含 SQL（`read_csv(...)` / `parquet_scan(...)` / 常量 `SELECT` 等不引用 store 中表的查询）在空 store 下同样可执行，此时 `source_tables` 为 `[]`。SQL 中引用 store 表名时必须与已加载的 DataFrame 名一致，引用未加载/已释放的 DataFrame 返回 `{"success": false, "error": "引用的 DataFrame 'x' 未加载或已释放"}`。
+注意：`--memory` 不要求 store 非空——自包含 SQL（`read_csv(...)` / `parquet_scan(...)` / 常量 `SELECT` 等不引用 store 中表的查询）在空 store 下同样可执行，此时 `source_tables` 为 `[]`。SQL 中引用 store 表名时必须与已加载的 DataFrame 名一致，引用未加载/已释放的 DataFrame 返回 `{"success": false, "error": "引用的 DataFrame 'x' 未加载或已释放"}`。边界提示：`read_csv` / `parquet_scan` 等文件函数可读取进程可访问的任意文件路径（以调用者自身权限执行），下游 agent 使用方请自行把控可构造 SQL 的权限边界。
 
 #### 命名规范
 

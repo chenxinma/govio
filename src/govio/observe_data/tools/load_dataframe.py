@@ -10,7 +10,8 @@ from ..core.observe_store import ObserveStore
 from ..core.sql_guard import ensure_readonly_sql
 
 # DuckDB 缺失表报错中提取表名（Catalog Error: Table with name xxx does not exist!）
-_MISSING_TABLE_RE = re.compile(r"Table with name (\S+) does not exist")
+# 非贪婪到 " does not exist"，覆盖含空格表名（PR #37 评审条 3）
+_MISSING_TABLE_RE = re.compile(r"Table with name (.+?) does not exist")
 
 
 def load_dataframe(

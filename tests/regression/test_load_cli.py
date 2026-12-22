@@ -206,6 +206,53 @@ def test_l06b_memory_missing_dataframe_reference(write_config, run_cli) -> None:
     assert result["success"] is False
     assert "引用的 DataFrame 'released_df' 未加载或已释放" in result["error"]
 
+    # 含空格表名：非贪婪正则捕获完整名（PR #37 评审条 3）
+    code, out, _err = run_cli(
+        "observe", "load", "--name", "x2", "--memory", "--sql", 'SELECT * FROM "my df"'
+    )
+    assert code == 1
+    result = json.loads(out)
+    assert result["success"] is False
+    assert "引用的 DataFrame 'my df' 未加载或已释放" in result["error"]
+
+
+def test_l06c_memory_missing_table_nonempty_store(
+    duckdb_datasources, write_config, run_cli
+) -> None:
+    """L06c: store 非空 + SQL 引用另一不存在的表 → 同样走缺失包装（PR #37 评审条 1）
+
+    旧代码此场景报通用 `SQL 执行错误: Catalog Error: ...`，守卫放宽后统一为
+    「引用的 DataFrame 'x' 未加载或已释放」（不止空 store，用户可见契约变化）。
+    """
+    write_config(datasources=duckdb_datasources)
+    _load(run_cli, "orders", "SELECT * FROM orders")
+
+    code, out, _err = run_cli(
+        "observe",
+        "load",
+        "--name",
+        "x",
+        "--memory",
+        "--sql",
+        "SELECT * FROM not_loaded",
+    )
+    assert code == 1
+    result = json.loads(out)
+    assert result["success"] is False
+    assert "引用的 DataFrame 'not_loaded' 未加载或已释放" in result["error"]
+
+
+def test_l06d_memory_syntax_error_generic_wrapper(write_config, run_cli) -> None:
+    """L06d: memory 模式非缺失表错误 → raise 分支，外层通用 `SQL 执行错误` 包装（PR #37 评审条 2）"""
+    write_config(datasources={})
+    code, out, _err = run_cli(
+        "observe", "load", "--name", "x", "--memory", "--sql", "SELECT FROM WHERE"
+    )
+    assert code == 1
+    result = json.loads(out)
+    assert result["success"] is False
+    assert result["error"].startswith("SQL 执行错误")
+
 
 # ---------------------------------------------------------------------------
 # 错误路径与参数校验
