@@ -1,5 +1,6 @@
 """load_dataframe 工具"""
 
+import re
 from typing import Any
 
 import duckdb
@@ -7,6 +8,10 @@ import duckdb
 from ..core.database import DatabaseManager
 from ..core.observe_store import ObserveStore
 from ..core.sql_guard import ensure_readonly_sql
+
+# DuckDB 缺失表报错中提取表名（Catalog Error: Table with name xxx does not exist!）
+# 非贪婪到 " does not exist"，覆盖含空格表名（PR #37 评审条 3）
+_MISSING_TABLE_RE = re.compile(r"Table with name (.+?) does not exist")
 
 
 def load_dataframe(
@@ -50,10 +55,13 @@ def load_from_memory(
     name: str,
     sql: str,
 ) -> dict[str, Any]:
-    """从已加载的 DataFrame 中查询
+    """在内存 DuckDB 上执行 SQL 查询
 
     将 ObserveStore 中所有注册的 DataFrame 加载进 DuckDB 内存，
-    按名称注册为表后执行 SQL 查询。
+    按名称注册为表后执行 SQL 查询。store 里有几个就注册几个（允许 0 个），
+    自包含 SQL（read_csv / parquet_scan / 常量 SELECT 等）不依赖已加载
+    DataFrame，空 store 下同样可执行（issue #36）；SQL 引用了未注册的表
+    时由 DuckDB 报错，包装为「引用的 DataFrame 'x' 未加载或已释放」。
 
     Args:
         store: DataFrame 存储
@@ -65,23 +73,26 @@ def load_from_memory(
     """
     try:
         ensure_readonly_sql(sql)
-        infos = store.list()
-        if not infos:
-            return {"success": False, "error": "没有已加载的 DataFrame"}
-
         df_dict: dict[str, Any] = {}
-        for info in infos:
+        for info in store.list():
             df = store.get(info.name)
             if df is not None:
                 df_dict[info.name] = df
 
-        if not df_dict:
-            return {"success": False, "error": "没有可用的 DataFrame 文件"}
-
         conn = duckdb.connect(":memory:")
         for tbl_name, tbl_df in df_dict.items():
             conn.register(tbl_name, tbl_df)
-        result_df = conn.execute(sql).df()
+        try:
+            result_df = conn.execute(sql).df()
+        except duckdb.Error as e:
+            # 缺失表 → 可读性包装；其余 SQL 错误交给外层通用处理
+            missing = _MISSING_TABLE_RE.search(str(e))
+            if missing is None:
+                raise
+            return {
+                "success": False,
+                "error": f"引用的 DataFrame '{missing.group(1)}' 未加载或已释放",
+            }
 
         result_info = store.store(name, result_df, "memory", sql)
 

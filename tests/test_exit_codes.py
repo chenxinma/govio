@@ -232,16 +232,28 @@ def test_observe_load_failure_exits_one(tmp_path, monkeypatch, capsys, db_error)
 
 
 def test_observe_load_memory_failure_exits_one(tmp_path, monkeypatch, capsys):
-    """内存加载失败（无已加载 DataFrame）退出码 1，错误走 stderr。"""
+    """内存加载失败（引用未加载/已释放的 DataFrame）退出码 1，错误走 stderr。"""
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit) as exc:
-        observe_mod.cmd_load({}, "t1", "SELECT 1", memory=True)
+        observe_mod.cmd_load({}, "t1", "SELECT * FROM missing_df", memory=True)
 
     assert exc.value.code == 1
     captured = capsys.readouterr()
     assert "❌" in captured.err
-    assert "没有已加载的 DataFrame" in captured.err
+    assert "引用的 DataFrame 'missing_df' 未加载或已释放" in captured.err
+
+
+def test_observe_load_memory_selfcontained_exits_zero(tmp_path, monkeypatch, capsys):
+    """空 store + 自包含 SQL（常量 SELECT）成功退出码 0（issue #36）。"""
+    monkeypatch.chdir(tmp_path)
+
+    result = observe_mod.cmd_load({}, "t1", "SELECT 1", memory=True)
+
+    assert result is None
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["success"] is True
+    assert payload["source_tables"] == []
 
 
 # ---------------------------------------------------------------------------
