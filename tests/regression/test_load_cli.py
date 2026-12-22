@@ -144,17 +144,67 @@ def test_l05_memory_join_over_loaded_dataframes(
     assert df["customer_name"].tolist() == ["张三", "张三", "李四", "王五"]
 
 
-def test_l06_memory_without_loaded_data(write_config, run_cli) -> None:
-    """L06: --memory 但 store 为空 → 友好报错"""
+def test_l06_memory_selfcontained_sql_on_empty_store(
+    write_config, run_cli, isolated_env: Path
+) -> None:
+    """L06: --memory 空 store 下自包含 SQL 可执行（issue #36，守卫放宽）"""
+    write_config(datasources={})
+
+    # read_csv 自包含查询：不引用 store 中任何 DataFrame，空 store 下直接可执行
+    csv_path = isolated_env / "sample.csv"
+    csv_path.write_text("a,b\n1,x\n2,y", encoding="utf-8")
+    sql = f"SELECT * FROM read_csv('{csv_path.as_posix()}')"
+    code, out, _err = run_cli(
+        "observe", "load", "--name", "from_csv", "--memory", "--sql", sql
+    )
+    assert code == 0
+    result = json.loads(out)
+    assert result["success"] is True
+    assert result["rows"] == 2
+    assert result["columns"] == 2
+    assert result["source_tables"] == []
+    df = ObserveStore().get("from_csv")
+    assert df is not None
+    assert df["a"].tolist() == [1, 2]
+
+    # 下游场景（govio-map#76）：释放 df 后重跑同一条自包含 SQL，仍应成功
+    code, _out, _err = run_cli("observe", "release", "--all")
+    assert code == 0
+    code, out, _err = run_cli(
+        "observe", "load", "--name", "from_csv2", "--memory", "--sql", sql
+    )
+    assert code == 0
+    assert json.loads(out)["success"] is True
+
+    # 常量 SELECT：空 store 不再被 fail-fast 拒绝
+    code, _out, _err = run_cli("observe", "release", "--all")
+    assert code == 0
+    code, out, _err = run_cli(
+        "observe", "load", "--name", "const", "--memory", "--sql", "SELECT 1 AS x"
+    )
+    assert code == 0
+    result = json.loads(out)
+    assert result["success"] is True
+    assert result["rows"] == 1
+    assert result["source_tables"] == []
+
+
+def test_l06b_memory_missing_dataframe_reference(write_config, run_cli) -> None:
+    """L06b: --memory SQL 引用未加载/已释放的 DataFrame → exit 1，错误指明缺失名"""
     write_config(datasources={})
     code, out, _err = run_cli(
-        "observe", "load", "--name", "x", "--memory", "--sql", "SELECT 1"
+        "observe",
+        "load",
+        "--name",
+        "x",
+        "--memory",
+        "--sql",
+        "SELECT * FROM released_df",
     )
-    # 加载失败退出 1（docs/specs/cli.md 退出码契约；退出 0 与契约表及 test_exit_codes 冲突）
     assert code == 1
     result = json.loads(out)
     assert result["success"] is False
-    assert "没有已加载的 DataFrame" in result["error"]
+    assert "引用的 DataFrame 'released_df' 未加载或已释放" in result["error"]
 
 
 # ---------------------------------------------------------------------------

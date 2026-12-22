@@ -374,7 +374,7 @@ or `{"success": false, "error": "..."}` on failure.
 | `list_dataframes(store)` | `ObserveStore` | `{'dataframes': [{name, rows, columns, column_info}]}` |
 | `list_datasources(db_manager)` | `DatabaseManager` | `[{name, driver, url}]` |
 | `load_dataframe(store, db_manager, datasource, name, sql)` | mixed | `{'success': True/False, ...}`；失败时 `{'success': False, 'error': ...}`（ValueError 原文透传，其余包 `SQL 执行错误: ...`） |
-| `load_from_memory(store, name, sql)` | `ObserveStore` | Loads all registered DataFrames into in-memory DuckDB, executes SQL, stores result. Returns `{'success': True/False, ..., source_tables: [...]}`；失败时 `{'success': False, 'error': ...}` |
+| `load_from_memory(store, name, sql)` | `ObserveStore` | Loads all registered DataFrames into in-memory DuckDB, executes SQL, stores result. Returns `{'success': True/False, ..., source_tables: [...]}`；失败时 `{'success': False, 'error': ...}`。store 允许为空：自包含 SQL（`read_csv` / `parquet_scan` / 常量 SELECT）直接执行（`source_tables: []`）；引用未注册表时 DuckDB 报错包装为 `引用的 DataFrame 'x' 未加载或已释放`（issue #36，不再有空 store fail-fast 守卫） |
 | `release_dataframe(store, name)` | `ObserveStore` | `{'success': True/False}` |
 | `release_all_dataframes(store)` | `ObserveStore` | `{'success': True, 'released': [], 'count': int}` |
 | `visualize_relations(relations)` | list or dict | `{'success': True, 'nodes': [], 'edges': []}` |

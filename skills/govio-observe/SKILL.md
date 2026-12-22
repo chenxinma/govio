@@ -139,9 +139,9 @@ govio-cli observe load --name orders --datasource prod_db --sql "SELECT order_id
 govio-cli observe load --name high_value_orders --memory --sql "SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id HAVING SUM(amount) > 10000"
 ```
 
-返回结果会额外带 `source_tables` 字段，列出本次查询实际用到的已加载 DataFrame。
+返回结果会额外带 `source_tables` 字段，列出本次注入内存 DuckDB 的已加载 DataFrame（store 中全部已注册 df）。
 
-注意：`--memory` 要求 store 里至少有一个已加载的 DataFrame，否则返回 `{"success": false, "error": "没有已加载的 DataFrame"}`。SQL 中的表名必须与已加载的 DataFrame 名一致。
+注意：`--memory` 不要求 store 非空——自包含 SQL（`read_csv(...)` / `parquet_scan(...)` / 常量 `SELECT` 等不引用 store 中表的查询）在空 store 下同样可执行，此时 `source_tables` 为 `[]`。SQL 中引用 store 表名时必须与已加载的 DataFrame 名一致，引用未加载/已释放的 DataFrame 返回 `{"success": false, "error": "引用的 DataFrame 'x' 未加载或已释放"}`。
 
 #### 命名规范
 

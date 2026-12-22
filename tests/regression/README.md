@@ -41,7 +41,8 @@
 | L03 | 同名覆盖加载 | 只保留最新结果 |
 | L04 | 0 行结果 | 成功入库，rows=0，列结构保留 |
 | L05 | `--memory` 跨 DataFrame JOIN | 已加载表注册为同名表，source_tables 完整，结果正确 |
-| L06 | `--memory` 但 store 为空 | success=false，友好报错 |
+| L06 | `--memory` 空 store + 自包含 SQL（常量 SELECT / read_csv） | success=true，source_tables=[]（issue #36） |
+| L06b | `--memory` SQL 引用未加载/已释放的 DataFrame | success=false，错误指明缺失名，exit 1 |
 | L07 | SQL 执行失败 | success=false，不落盘 |
 | L08 | 数据源未配置 | success=false |
 | L09 | `--datasource` 与 `--memory` 同用 | 参数互斥，退出码 2 |

@@ -536,7 +536,7 @@ Merges previous `show-datasource`, `list`, and `show` into one unified command:
 
 ### `load --memory` Mode
 
-Loads all registered DataFrames into an in-memory DuckDB, executes SQL against them, and stores result back. Enables DataFrame-to-DataFrame transformations without database access.
+Loads all registered DataFrames into an in-memory DuckDB, executes SQL against them, and stores result back. Enables DataFrame-to-DataFrame transformations without database access. The store may be empty: self-contained SQL (`read_csv(...)` / `parquet_scan(...)` / constant `SELECT`) executes without any loaded DataFrame (`source_tables: []`); SQL referencing a table that is not loaded/released fails with `引用的 DataFrame 'x' 未加载或已释放` (exit 1, issue #36).
 
 ```bash
 # Load from DB
@@ -566,7 +566,7 @@ When `-o/--output` is specified, writes DataFrame content as JSON (records orien
 | 场景 | 退出码 | 输出 |
 |---|---|---|
 | 成功（含空结果/无匹配/无差异：0 行 DataFrame、空关系列表、`released: []`、空概览） | 0 | stdout 结果 JSON（`success: true` 或列表/概览 JSON） |
-| load：SQL 错误 / 连接失败 / 内存加载失败 | 1 | stdout 保留结果 JSON（`success: false, error: ...`，契约向后兼容）+ `❌ {error}` → stderr |
+| load：SQL 错误 / 连接失败 / 内存加载失败（引用未加载/已释放的 DataFrame；自包含 SQL 空 store 可成功） | 1 | stdout 保留结果 JSON（`success: false, error: ...`，契约向后兼容）+ `❌ {error}` → stderr |
 | compare / explore / chart / show（info --name）：DataFrame 不存在 | 1 | stdout 保留 `{"success": false, "error": ...}`（字段契约不变）+ `❌ {error}` → stderr |
 | compare：比对执行错误（如 join 列不存在）；explore：探查执行错误 | 1 | stdout `{"success": false, "error": "比对执行错误: ..."}` + `❌ ...` → stderr |
 | chart：列不存在 / 图表类型非法（render_chart 返回 success:false）/ 渲染异常 | 1 | stdout 保留 `{"success": false, "error": ...}` + `❌ {error}` → stderr |
