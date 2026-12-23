@@ -8,6 +8,7 @@ test_real_dbtest.py（GOVIO_REAL_DB=1）。
 
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import FrozenInstanceError
 
@@ -227,15 +228,24 @@ def test_trino_probe_stage_connection_error_classified_as_unreachable(
 
 
 def test_timeout_injection_rejected_falls_back_with_note(sa_stub):
-    """驱动拒绝超时参数（TypeError）：回退无超时重试，message 如实标注。"""
+    """驱动拒绝超时参数（TypeError）：移除后重试成功，message 升级为无超时口径。"""
     sa_stub["reject_keys"] = {"connect_timeout"}
     result = _test_connection("mysql+pymysql://u:p@h/db")
     assert result.ok
     assert len(sa_stub["calls"]) == 2
     assert "connect_timeout" in sa_stub["calls"][0]["connect_args"]
     assert "connect_timeout" not in sa_stub["calls"][1]["connect_args"]
-    assert "超时参数 connect_timeout 注入失败" in result.message
-    assert "无超时连接" in result.message
+    assert "超时参数 connect_timeout 被驱动拒绝，实际以无超时连接" in result.message
+
+
+def test_probe_failure_carries_upgraded_timeout_note(sa_stub):
+    """note 三出口一致（评审 N2）：重试建连成功后，探测失败出口同样携带升级 note。"""
+    sa_stub["reject_keys"] = {"connect_timeout"}
+    sa_stub["probe_error"] = RuntimeError("SELECT command denied")
+    result = _test_connection("mysql+pymysql://u:p@h/db")
+    assert not result.ok
+    assert result.message.startswith("连上但探测语句失败:")
+    assert "超时参数 connect_timeout 被驱动拒绝，实际以无超时连接" in result.message
 
 
 def test_engine_and_conn_disposed_after_test(sa_stub):
@@ -315,7 +325,10 @@ def test_duckdb_url_object_branch(tmp_path):
 
 def test_real_driver_bogus_connect_args_readable_failure():
     """真实驱动路径（不打桩）：非法 connect_args 键的 TypeError 收敛为可读
-    「连不上」一行消息，不抛堆栈（dbapi 参数绑定先于网络 I/O，快速失败）。"""
+    「连不上」一行消息，不抛堆栈（dbapi 参数绑定先于网络 I/O，快速失败）。
+
+    note 钉住（评审 M4）：重试仍失败时只陈述「被拒绝、已移除重试」事实，
+    不得声称「实际以无超时连接」（那会误归因超时注入且暗示建连成功）。"""
     result = _test_connection(
         "mysql+pymysql://u:p@127.0.0.1:1/db", connect_args={"bogus_arg": 1}
     )
@@ -323,6 +336,8 @@ def test_real_driver_bogus_connect_args_readable_failure():
     assert result.message.startswith("连不上:")
     assert "bogus_arg" in result.message
     assert "\n" not in result.message
+    assert "超时参数 connect_timeout 被驱动拒绝，已移除后重试" in result.message
+    assert "实际以无超时连接" not in result.message
 
 
 def test_duckdb_locked_same_process_readable_error(tmp_path):
@@ -340,17 +355,38 @@ def test_duckdb_locked_same_process_readable_error(tmp_path):
 
 
 def test_duckdb_locked_cross_process_readable_error(tmp_path):
-    """外部写进程占用（真实锁冲突场景）：可读报错，消息收敛为一行。"""
+    """外部写进程占用（真实锁冲突场景）：可读报错，消息收敛为一行。
+
+    哨兵同步消除固定 sleep（评审 M3 防 CI flake）：holder 子进程
+    duckdb.connect 成功后打印 LOCK_HELD 哨兵行，父进程读线程 + join(timeout)
+    等待（deadline 兑底）；子进程崩溃时 stderr 合流进 stdout，readline 读到
+    traceback 首行或 EOF，断言消息直接给出诊断。
+    """
     db = _make_duckdb_file(tmp_path / "x.duckdb")
+    script = (
+        "import duckdb, time\n"
+        f"conn = duckdb.connect(r'{db}')\n"
+        "print('LOCK_HELD', flush=True)\n"
+        "time.sleep(60)\n"
+    )
     holder = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            f"import duckdb, time; c = duckdb.connect(r'{db}'); time.sleep(20)",
-        ]
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
     )
     try:
-        time.sleep(3)  # 等子进程拿到写锁
+        sentinel: list[str] = []
+        reader = threading.Thread(
+            target=lambda: sentinel.append(holder.stdout.readline()), daemon=True
+        )
+        reader.start()
+        reader.join(timeout=60)  # deadline 兑底：冷启动重载也不致于永久阻塞
+        assert not reader.is_alive(), "等待 holder 进程持锁哨兵超时"
+        assert sentinel and sentinel[0].strip() == "LOCK_HELD", (
+            f"holder 进程未能持有写锁: {sentinel}"
+        )
         result = _test_connection(f"duckdb://{db}")
     finally:
         holder.kill()

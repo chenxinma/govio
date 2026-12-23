@@ -19,10 +19,14 @@ connect_args=None, timeout=10)`` 建连实测 ``SELECT 1``，返回结构化
   兼容表时回退引擎原始消息——如 Windows 跨进程占用的「另一个程序正在使用此文件」）。
 - 连接超时按方言尽力注入：mysql（pymysql）/ postgres（psycopg3）用
   ``connect_timeout``（秒）；trino 探测驱动 ``Connection`` 签名注入
-  ``request_timeout``（回退 ``timeout``，签名探测失败则不注入）。注入被驱动
-  拒绝（TypeError）时回退无超时重试，并在 message 标注。用户显式 connect_args
-  同名键优先，不被覆盖。trino 方言 connect() 惰性（HTTP 无握手），主机不可达 /
-  认证失败在探测请求时才抛错——按异常类型归入「连不上」而非「探测语句失败」。
+  ``request_timeout``（回退 ``timeout``，签名探测失败则不注入）。trino 超时为
+  **单请求口径**：HTTP 客户端（urllib3）对连接失败内部重试，不可达主机总耗时
+  可达 ≈timeout×3（默认 10s → 最长 ~30s；实测 timeout=3 耗时 9.97s）。注入被
+  驱动拒绝（TypeError）时移除超时键重试，并在 message 如实标注（重试建连
+  成功才声称「实际以无超时连接」，避免用户非法 connect_args 同样抛 TypeError
+  时误归因超时注入）。用户显式 connect_args 同名键优先，不被覆盖。trino
+  方言 connect() 惰性（HTTP 无握手），主机不可达 / 认证失败在探测请求时才
+  抛错——按异常类型归入「连不上」而非「探测语句失败」。
 - 报错区分「连不上」与「连上但探测语句失败」（有连接权但无 SELECT 权的受限
   账号属后者）；异常经 ``mask_password`` 收敛为一行可读消息，不抛堆栈、
   不含明文密码。
@@ -185,16 +189,18 @@ def _test_sqlalchemy(
 
     masked_url = sa_url.render_as_string(hide_password=True)
     note = ""
-    engine = None
     try:
         try:
             engine = create_engine(sa_url, connect_args=args)
             conn = engine.connect()
         except TypeError:
-            # 超时注入被驱动拒绝（参数名不匹配）：回退无超时重试并如实标注
+            # 驱动拒绝 connect_args（多为注入的超时参数名不匹配）：移除超时键重试。
+            # note 此时只陈述「被拒绝、已移除重试」事实，重试真建连后才升级为
+            # 「实际以无超时连接」——用户非法 connect_args 同样抛 TypeError，
+            # 不能把失败误归因超时注入（评审 M4）
             if injected_key is None:
                 raise
-            note = f"（超时参数 {injected_key} 注入失败，实际以无超时连接）"
+            note = f"（超时参数 {injected_key} 被驱动拒绝，已移除后重试）"
             args.pop(injected_key, None)
             engine = create_engine(sa_url, connect_args=args)
             conn = engine.connect()
@@ -202,6 +208,9 @@ def _test_sqlalchemy(
         return ConnectionTestResult(
             False, f"连不上: {_reason(e, plaintext)}（URL: {masked_url}）{note}"
         )
+    if note:
+        # 移除超时键后建连成功：事实成立，升级为无超时连接口径
+        note = f"（超时参数 {injected_key} 被驱动拒绝，实际以无超时连接）"
     try:
         try:
             conn.execute(text("SELECT 1"))
@@ -211,7 +220,8 @@ def _test_sqlalchemy(
                 "连不上" if _is_trino_connection_level(e) else "连上但探测语句失败"
             )
             return ConnectionTestResult(
-                False, f"{category}: {_reason(e, plaintext)}（URL: {masked_url}）"
+                False,
+                f"{category}: {_reason(e, plaintext)}（URL: {masked_url}）{note}",
             )
         return ConnectionTestResult(
             True, f"连接成功: {masked_url}（SELECT 1 通过）{note}"

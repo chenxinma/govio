@@ -110,8 +110,12 @@
    （TrinoConnectionError/TrinoAuthError，检查 exc/.orig/__cause__/__context__
    链，名称匹配不硬依赖 trino 导入）归「连不上」；其余探测失败（如权限受限
    的 TrinoUserError）仍归「连上但探测语句失败」。trino request_timeout 实测
-   不可达主机耗时 ≈ timeout×3（HTTP 客户端内部重试）——超时为「尽力而为」
-   单请求口径，已在 dbtest 模块注释与 observe-data.md 如实写明（risks 2）。
+   不可达主机耗时 ≈ timeout×3（HTTP 客户端内部重试，实测 9.97s@timeout=3）
+   ——超时为「尽力而为」单请求口径。【评审 M2 修正】首次交付时 dbtest 模块
+   注释与 observe-data.md 两处实际只有一般性「尽力而为」表述，本段「已如实
+   写明」声称与事实不符；处置后单请求口径与 ×3 放大事实已补入 dbtest.py
+   模块 docstring（超时 bullet）与 docs/specs/observe-data.md govio.dbtest 节
+   （trino 超时单元格），risks 2 要求的两处落点自此成立。
 4. **duckdb 锁的 Windows 文案不在 errors.py 兼容表**：实测跨进程占用报
    "IO Error: Cannot open file …: 另一个程序正在使用此文件"（同进程双开报
    "Can't open a connection to same database file…"），均不命中 `_LOCK_MARKERS`
@@ -192,10 +196,11 @@
 
 ## 遗留风险
 
-1. **trino 超时的重试放大**：trino HTTP 客户端对不可达主机内部重试，实测总
-   耗时 ≈ request_timeout×3；「尽力而为」口径已写明（模块注释 + spec），若
-   后续要求总时长硬上限需引入 http_session 定制（本轮 nonGoal：不做连接池/
-   复用优化）。
+1. **trino 超时的重试放大**：trino 超时为单请求口径，HTTP 客户端（urllib3）
+   对连接失败内部重试，实测总耗时 ≈ request_timeout×3（默认 10s → 不可达
+   主机最长 ~30s）；该事实已写入 dbtest.py 模块 docstring 与 observe-data.md
+   govio.dbtest 节（评审 M2 处置后补齐），若后续要求总时长硬上限需引入
+   http_session 定制（本轮 nonGoal：不做连接池/复用优化）。
 2. **duckdb 锁文案兼容表未含 Windows 形态**（取舍 4）：translate_lock_error
    对 Windows 跨进程占用返回 None，dbtest 回退引擎原始消息（可读但无 govio
    统一指引文案）；errors.py 不在本轮 ownFiles，加固（_LOCK_MARKERS 补
@@ -204,6 +209,60 @@
 3. **--test-datasource 不支持按已落盘数据源名测试**（owner 决策 1 /
    nonGoals）：已落盘数据源的程序化测试走 DatabaseManager.ping，CLI 面无
    对应子命令（后续有需求再立项命令面）。
+4. **dbtest ↔ database.py 函数级循环边（评审 M1，不修，父代理裁决记录）**：
+   `_resolve_sqlalchemy_target` 与两张别名表（`_SQLALCHEMY_URL_ALIASES` /
+   `_TRINO_URL_HTTP_SCHEMES`）住在 observe_data/core/database.py，dbtest（基座
+   层）函数内导入复用形成函数级循环边。父代理确认：「直接复用 P1 基座
+   （_resolve_sqlalchemy_target）」指令出自任务 brief（非 task-plan round10 P2
+   文本），dburl.py 不在 P2 ownFiles 且 N1 FRD §3 禁止复制别名表——函数级
+   导入是约束下合理解，评审判定 minor 不阻塞。**reviewer 纠正的事实**：
+   lint-imports「5 kept, 0 broken」是因五份契约均不覆盖根级模块（govio.dbtest
+   不在任何契约的 source/forbidden 清单），而非函数级导入躲过静态检查
+   （import-linter 同样解析函数内 import）。**后续轮次建议**：把
+   `_SQLALCHEMY_URL_ALIASES`/`_TRINO_URL_HTTP_SCHEMES`/`_resolve_sqlalchemy_target`
+   下沉 dburl.py（基座层单点），database.py re-export 保兼容，彻底消除
+   dbtest→observe_data 函数级边。
+
+## 评审处置记录（父代理验收 reviewer findings）
+
+父代理验收结论 OK with notes（门禁独立复跑全绿 + 真实库 15 用例独立复跑
+通过；无 blocker/major，4 minor），处置如下（单个新 commit，不改写既有 6 个
+提交）：
+
+1. **M2 — trino ×3 口径记录不实（采纳，已修）**：progress.md 取舍 3 与
+   status.json 自称「已写入 dbtest 模块注释与 observe-data.md」，但两处实际
+   只有泛化「尽力而为」、无 ×3/内部重试/单请求事实（plan risks 2 字面要求
+   两处如实写明）。修复：dbtest.py 模块 docstring 超时 bullet 与
+   observe-data.md trino 超时单元格均补「单请求口径，HTTP 客户端（urllib3）
+   内部重试致不可达主机总耗时可达 ≈timeout×3（默认 10s → 最长 ~30s）」；
+   progress.md 取舍 3 与遗留风险 1 同步改为如实表述（记录位置补齐后再
+   声称）。
+2. **M3 — 跨进程锁用例固定 sleep(3) 的 CI flake 风险（采纳，已修）**：
+   `test_duckdb_locked_cross_process_readable_error` 改哨兵同步——holder 子进程
+   `duckdb.connect` 成功后 print LOCK_HELD 哨兵行（stderr 合流 stdout 便于崩溃
+   诊断），父进程读线程 `readline()` + `join(timeout=60)` deadline 兑底；子进程
+   崩溃时读到 traceback 首行/EOF，断言消息直接给出诊断。固定 sleep 消除，
+   冷启动重载不再翻车（本机实测该用例由 ~3s 降至 ~1s）。
+3. **M4 — TypeError 回退 note 语义失真（采纳，已修）**：原实现在首次
+   TypeError 即设「注入失败，实际以无超时连接」，用户非法 connect_args 同样
+   抛 TypeError 时误归因超时注入且暗示建连成功。改为两段式：重试前只陈述
+   「超时参数 xx 被驱动拒绝，已移除后重试」事实，重试真建连成功后才升级为
+   「超时参数 xx 被驱动拒绝，实际以无超时连接」；顺手项 N2：升级后 note 在
+   三出口（成功/探测失败/建连失败）行为一致（探测失败出口原本丢 note，已
+   补）；N1：`engine = None` 死绑定已删。用例：
+   `test_timeout_injection_rejected_falls_back_with_note` 断言改新文案、
+   `test_real_driver_bogus_connect_args_readable_failure` 补 note 钉住（含
+   「实际以无超时连接」不得出现的反向断言）、新增
+   `test_probe_failure_carries_upgraded_timeout_note`（test_dbtest.py 34→35）；
+   observe-data.md 行为约定 bullet 同步新文案。
+4. **M1 — dbtest↔database.py 函数级循环边（不修，记录）**：父代理裁决见
+   遗留风险 4（含指令出处确认、lint-imports 事实纠正、后续下沉 dburl.py
+   建议），不改代码。
+
+处置后门禁复跑：`ruff check .` All checks passed、`ruff format --check .` 138
+files already formatted、`pytest tests/ -q` **935 passed / 37 skipped**（较交付
+基线 934 +1，为 M4 钉住 note 一致性的新增用例，零回退；M3 改造后锁用例
+仍过）、`lint-imports` 5 kept 0 broken；uv.lock 未被改写（git status 复核）。
 
 ## 提交记录
 
@@ -218,4 +277,8 @@
 - `a6c2ba4` test(real-db): 连接测试 wslc 真实库端到端用例（round10 P2）
 - `b394941` fix(dbtest): duckdb URL 对象防御分支剥 Windows 盘符首斜杠 +
   真实驱动补测（自测发现，test_dbtest.py 32→34）
-- （本记录）docs(tasks): round10 P2 过程记录与状态
+- `c99a305` docs(tasks): round10 P2 过程记录与状态（progress.md + status.json，
+  后经评审处置 amend 修正用例计数）
+- （评审处置提交）fix(dbtest): P2 评审处置——trino 超时口径如实记录 +
+  跨进程锁用例哨兵同步去 flake + TypeError note 语义修正——M2/M3/M4 代码
+  与文档 + M1 记录 + 本评审处置记录

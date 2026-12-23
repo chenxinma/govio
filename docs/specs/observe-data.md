@@ -222,7 +222,7 @@ test_connection(
 |---|---|---|
 | `duckdb://` | 单独路径（不走 SQLAlchemy）：文件/目录存在性校验 + `read_only` 打开 + `SELECT 1`；目录模式为内存连接 + `file_search_path`（与 `_ensure` 口径一致）；路径不存在 / 被外部进程占用分别可读报错（锁冲突经 `errors.translate_lock_error` 转译，未命中锁文案兼容表时回退引擎原始消息） | 不适用（本地文件） |
 | `mysql://` / `postgres(ql)://` | scheme 归一复用 `_resolve_sqlalchemy_target`，`create_engine(URL 对象).connect()` + `SELECT 1` | `connect_args.connect_timeout`（秒） |
-| `trino://` / `trino+http(s)://` | 同上（`trino+http(s)` 归一为 `trino://` + `http_scheme`） | 探测驱动 `Connection` 签名注入 `request_timeout`（旧版回退 `timeout`），签名探测失败则不注入 |
+| `trino://` / `trino+http(s)://` | 同上（`trino+http(s)` 归一为 `trino://` + `http_scheme`） | 探测驱动 `Connection` 签名注入 `request_timeout`（旧版回退 `timeout`），签名探测失败则不注入。**单请求口径**：HTTP 客户端（urllib3）对连接失败内部重试，不可达主机总耗时可达 ≈timeout×3（默认 10s → 最长 ~30s） |
 
 行为约定：
 
@@ -230,8 +230,10 @@ test_connection(
   语句失败」（如有连接权但无 SELECT 权的受限账号）；trino 方言 `connect()`
   惰性（HTTP 无握手），主机不可达/认证失败在探测时才抛错，按异常类型
   （TrinoConnectionError/TrinoAuthError）归入「连不上」；
-- 超时注入被驱动拒绝（TypeError）时回退无超时重试，并在 message 标注
-  「超时参数 xx 注入失败，实际以无超时连接」；
+- 超时注入被驱动拒绝（TypeError）时移除超时键重试，message 如实标注：重试
+  建连成功为「超时参数 xx 被驱动拒绝，实际以无超时连接」，仍失败则只陈述
+  「超时参数 xx 被驱动拒绝，已移除后重试」（用户非法 connect_args 同样抛
+  TypeError，不把失败误归因超时注入）；
 - 凭据纪律（N1 FRD §4）：异常经 `crypto.mask_password` 收敛为一行脱敏消息
   （剥 SQLAlchemy 背景链接尾缀），URL 以 `render_as_string(hide_password=True)`
   展示，明文密码不进任何出参；
