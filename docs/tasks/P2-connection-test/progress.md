@@ -283,22 +283,22 @@ owner 对 PR #40 人工评审（1 blocker + 3 minor），处置如下（单个�
    字面量）tip 仍需清理。修复（均改运行期 secrets 生成 + f-string 拼接，语义
    不减、断言更强——生成明文/编码形态不得出现在输出）：
    - tests/test_dbtest.py `test_connect_failure_single_line_masked`（模拟
-     pymysql Access denied 报错串内 "s3cret"）；
+     pymysql Access denied 报错串内假密码字面量）；
    - tests/test_dbtest.py `test_no_plaintext_password_in_exception_path`
-     （p%40ss%3Aw0rd / p@ss:w0rd → secrets 基础串拼 @/: 后 quote 派生编码
+     （旧「编码形态/明文形态」假密码对 → secrets 基础串拼 @/: 后 quote 派生编码
      形态，保「双形态兑底脱敏」意图）；
    - tests/test_onboard.py `test_failure_output_masked_with_real_test_connection`
      与 tests/test_onboard_noninteractive.py `test_cli_failure_output_masks_password`
-     （"s3cretPw"）。
+     （同款假密码字面量）。
    另按「扫描器口径存疑以更严格为准」自加清理：PR diff 内（test_dbtest.py
    整文件新增）其余字面量同步运行期化——`test_mysql_normalized_url_and_timeout_injected`
-   与 `test_invalid_url_masked_failure` 的 URL 内嵌 "s3cret"、
-   `test_password_param_backfilled_into_url_object` 的 "p@ss:w0rd/中文#"、
-   `test_ping_reuses_resolve_credential` 的 "s3cret@päss"（非 ASCII 往返意图
+   与 `test_invalid_url_masked_failure` 的 URL 内嵌假密码、
+   `test_password_param_backfilled_into_url_object` 的特殊字符假密码、
+   `test_ping_reuses_resolve_credential` 的非 ASCII 假密码（往返意图
    保留，基础串运行期生成）。
    同思路 grep 自查（password 键值字面量≥ 6 位 / using password: 字面量 /
    diff 内文件 URL 内嵌字面量）：后两类清零；第一类仅剩 3 处 main 存量
-   （test_onboard.py:322、test_postgres_loader.py:332/340 的 "s3cret"，均不在
+   （test_onboard.py:322、test_postgres_loader.py:332/340 的低熵假密码，均不在
    PR #40 diff 内——git diff main...HEAD 复核，属既有低熵打桩口径豁免范围，
    不扩 scope 修改）。
 2. **minor — --test-datasource --password 缺 userinfo 校验（采纳，已修）**：
