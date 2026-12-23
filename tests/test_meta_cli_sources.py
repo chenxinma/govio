@@ -16,11 +16,12 @@ import sys
 
 import pandas as pd
 import pytest
+from sqlalchemy.engine import URL, make_url
 from trino.auth import BasicAuthentication
 
 from govio.cli.meta import cmd_meta, meta, step_meta_export
 from govio.cli.meta import common as meta_common
-from govio.crypto import parse_password_from_url
+from govio.crypto import mask_password, parse_password_from_url
 
 
 def _table_df() -> pd.DataFrame:
@@ -465,6 +466,56 @@ def test_malformed_url_error_has_no_cause_chain_and_masks_password():
     assert err.__suppress_context__ is True
     assert secret not in str(err)
     assert "root:***@h:notaport/db" in str(err)
+
+
+# ---------------------------------------------------------------------------
+# PR #39 owner 评审处置：Finding 3 钉住（str 链文案对齐 main）+ 缺测②（URL 对象链错误分支）
+# ---------------------------------------------------------------------------
+
+
+def test_missing_host_error_str_input_byte_identical_to_main():
+    """PR #39 评审 Finding 3 钉住：str 输入链（meta meta --db）缺 host 报错的
+    展示串与 main 逐字节一致——用用户原串经 parse_password_from_url 打码，
+    不用 render_as_string（后者会对 username/host 重新 percent-encode，
+    如 u%2ser → u%252ser，文案不再是用户原串形态）。
+    """
+    secret = secrets.token_urlsafe(8)
+    db = f"mysql+pymysql://u%2ser:{secret}@/db"  # 无 host + username 含无需重编码的 % 序列
+    with pytest.raises(ValueError) as exc_info:
+        meta_common._build_metadata_loader("mysql", db, ["appdb"], "test_ds")
+    msg = str(exc_info.value)
+    # main 的表达式逐字节重算：mask_password(f"--db 的 URL 缺少 host: {原串打码}", 原串密码)
+    masked_db, db_password = parse_password_from_url(db)
+    assert msg == mask_password(f"--db 的 URL 缺少 host: {masked_db}", db_password)
+    assert "u%2ser" in msg  # 用户原串形态保留
+    assert "u%252ser" not in msg  # render 重编码形态不出现
+    assert secret not in msg
+
+
+def test_build_metadata_loader_url_object_scheme_mismatch():
+    """PR #39 评审缺测②：URL 对象输入（import-schema 链）走 scheme 与 --source
+    不匹配分支（此前仅真实库 e2e 间接覆盖）。"""
+    url = make_url("mysql+pymysql://u@h:3306/db")
+    with pytest.raises(ValueError) as exc_info:
+        meta_common._build_metadata_loader("postgres", url, ["appdb"], "test_ds")
+    msg = str(exc_info.value)
+    assert "不匹配" in msg
+    assert "mysql+pymysql" in msg
+    assert "postgresql" in msg  # 期望清单
+
+
+def test_build_metadata_loader_url_object_missing_host_masked():
+    """PR #39 评审缺测②：URL 对象输入走缺 host 分支，展示用对象字段渲染
+    （render_as_string(hide_password=True)）且密码不泄漏。"""
+    secret = secrets.token_urlsafe(8)
+    url = URL.create("mysql+pymysql", username="u", password=secret, database="db")
+    assert url.host is None
+    with pytest.raises(ValueError) as exc_info:
+        meta_common._build_metadata_loader("mysql", url, ["appdb"], "test_ds")
+    msg = str(exc_info.value)
+    assert "缺少 host" in msg
+    assert secret not in msg
+    assert "***" in msg  # 对象链打码口径
 
 
 def test_step_meta_export_empty_guard_message_never_prints_connection_string(

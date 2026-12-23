@@ -13,13 +13,9 @@ import psycopg
 import pymysql.err
 import sqlalchemy.exc
 import trino.exceptions
+from sqlalchemy.engine import URL
 
-from govio.crypto import (
-    MASK_PLACEHOLDER,
-    decrypt_value,
-    parse_password_from_url,
-    reconstruct_url,
-)
+from govio.crypto import parse_password_from_url, resolve_credential
 from govio.dburl import normalize_scheme, scheme_to_source
 
 from ..config import ConfigManager
@@ -282,13 +278,14 @@ def cmd_schema(args: argparse.Namespace) -> None:
 
 def _resolve_connection_url(
     ds_name: str, url: str, encrypted_password: str | None
-) -> tuple[str, str | None]:
-    """回填数据源连接密码（仅进程内存），返回 (连接 URL, 明文密码或 None)。
+) -> tuple[URL, str | None]:
+    """回填数据源连接密码（仅进程内存），返回 (URL 对象, 明文密码或 None)。
 
-    脱敏 URL（密码位为 ***）用 decrypt_value(encrypted_password) +
-    reconstruct_url 回填；URL 已带明文密码时直接使用。明文密码只存在于返回值
-    （进程内存），不得进入 argv / stdout / 日志 / 异常堆栈；报错消息只用脱敏
-    展示名，不携带异常原文（凭据纪律见
+    委托 crypto.resolve_credential（凭据「解密回填」单点）：脱敏 URL 解密回填为
+    SQLAlchemy URL 对象，URL 已带明文密码时直接使用。返回 URL 对象而非明文 URL
+    字符串：str/repr 自动打码（***）、percent-encoding 由 SQLAlchemy 处理，明文
+    密码只存在于返回的 URL 对象与明文密码值中（进程内存），不得进入 argv /
+    stdout / 日志 / 异常堆栈；报错消息一律脱敏（凭据纪律见
     docs/tasks/N1-import-schema-all-sources/FRD.md §4）。
 
     Args:
@@ -297,31 +294,13 @@ def _resolve_connection_url(
         encrypted_password: Fernet 加密的密码（若有）
 
     Returns:
-        tuple: (连接 URL, 明文密码或 None)。明文密码仅存在返回值中，不得打印
+        tuple: (SQLAlchemy URL 对象, 明文密码或 None)。URL 对象 str/repr 自动打码
 
     Raises:
-        ValueError: 脱敏 URL 缺 encrypted_password 或解密失败（可读一行式报错，
-            不回显密文/密码）
+        ValueError: 脱敏 URL 缺 encrypted_password、解密失败或 URL 不合法
+            （可读一行式报错，不回显密文/密码）
     """
-    _, url_password = parse_password_from_url(url)
-    if url_password and url_password != MASK_PLACEHOLDER:
-        # URL 已带明文密码（手工配置未脱敏）：直接使用，不重复回填
-        return url, url_password
-    if not encrypted_password:
-        if url_password:
-            raise ValueError(
-                f"数据源 '{ds_name}' 的 URL 密码已脱敏但缺少 encrypted_password，"
-                "请重新运行 onboard --add-datasource --overwrite 配置凭据"
-            )
-        return url, None
-    try:
-        password = decrypt_value(encrypted_password)
-    except ValueError:
-        raise ValueError(
-            f"数据源 '{ds_name}' 凭据解密失败（密钥不匹配或密文损坏），"
-            "请重新运行 onboard --add-datasource --overwrite 配置凭据"
-        ) from None
-    return reconstruct_url(url, password), password
+    return resolve_credential(ds_name, url, encrypted_password)
 
 
 def cmd_import_schema(args: argparse.Namespace) -> None:

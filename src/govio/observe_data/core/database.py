@@ -10,6 +10,7 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from govio.crypto import mask_password
 from govio.dburl import normalize_scheme
 from govio.errors import translate_lock_error
 from govio.observe_data.config import DataSourceConfig
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     import pandas as pd
     from duckdb import DuckDBPyConnection
     from sqlalchemy import Engine
+    from sqlalchemy.engine import URL
 
 # 需要归一的 SQLAlchemy scheme：无驱动限定的默认方言未随项目安装，
 # trino 的 http/https 由 dbapi 的 http_scheme 控制（trino 方言只注册 trino 驱动，
@@ -36,8 +38,8 @@ _TRINO_URL_HTTP_SCHEMES: dict[str, str] = {
 }
 
 
-def _resolve_sqlalchemy_target(url: str) -> tuple[str, dict[str, Any]]:
-    """归一 SQLAlchemy 连接目标：返回 (URL, 追加的 connect_args)。
+def _resolve_sqlalchemy_target(url: URL) -> tuple[URL, dict[str, Any]]:
+    """归一 SQLAlchemy 连接目标：返回 (URL 对象, 追加的 connect_args)。
 
     mysql:// -> mysql+pymysql://（默认 mysqldb 驱动未安装）；
     postgresql:// / postgres:// -> postgresql+psycopg://（项目使用 psycopg3）；
@@ -45,22 +47,22 @@ def _resolve_sqlalchemy_target(url: str) -> tuple[str, dict[str, Any]]:
     （trino 方言只注册 trino 驱动）；
     其余 URL（含已限定驱动写法）原样返回。
 
-    scheme 归一（剥 +driver 后缀、小写）复用 govio.dburl.normalize_scheme，
-    与 meta import-schema 的 source 分发共用同一规则。
+    scheme 改写用 URL 对象操作（url.set(drivername=...)），不做字符串拼接，
+    密码随 URL 对象保留（str/repr 自动打码）。scheme 归一（剥 +driver 后缀、
+    小写）复用 govio.dburl.normalize_scheme（接受裸 drivername 串），与 meta
+    import-schema 的 source 分发共用同一规则。
     """
-    scheme, sep, rest = url.partition("://")
-    if not sep:
-        return url, {}
-    base = normalize_scheme(url)
-    if scheme.lower() != base:
+    drivername = url.drivername
+    base = normalize_scheme(drivername)
+    if drivername.lower() != base:
         # 已限定 +driver 写法原样返回；trino+http / trino+https 提取 http 协议
-        http_scheme = _TRINO_URL_HTTP_SCHEMES.get(scheme.lower())
+        http_scheme = _TRINO_URL_HTTP_SCHEMES.get(drivername.lower())
         if http_scheme:
-            return f"trino://{rest}", {"http_scheme": http_scheme}
+            return url.set(drivername="trino"), {"http_scheme": http_scheme}
         return url, {}
     normalized = _SQLALCHEMY_URL_ALIASES.get(base)
     if normalized:
-        return f"{normalized}://{rest}", {}
+        return url.set(drivername=normalized), {}
     return url, {}
 
 
@@ -93,11 +95,11 @@ class DatabaseManager:
         from sqlalchemy import create_engine
 
         config = self._datasources[name]
+        password: str | None = None
         try:
-            # 使用 resolved_url 自动解密密码
-            url = config.resolved_url
-            if url.startswith("duckdb://"):
-                db_path = url[9:]
+            if config.url.startswith("duckdb://"):
+                # duckdb 分支不动：无凭据，文件路径直取（duckdb:// 共 9 字符）
+                db_path = config.url[9:]
                 if not Path(db_path).exists():
                     raise ValueError(f"目录不存在: {db_path}")
                 if Path(db_path).is_dir():
@@ -119,13 +121,20 @@ class DatabaseManager:
                     self._duckdb_conns[name] = conn
                     self._duckdb_dirs[name] = str(Path(db_path).parent)
             else:
-                sa_url, extra_connect_args = _resolve_sqlalchemy_target(url)
+                # SQLAlchemy 数据源：用 URL 对象建连（密码随对象，str/repr 自动打码）
+                url_obj = config.sqlalchemy_url
+                password = url_obj.password
+                sa_url, extra_connect_args = _resolve_sqlalchemy_target(url_obj)
                 self._engines[name] = create_engine(
                     sa_url,
                     connect_args={**extra_connect_args, **config.connect_args},
                 )
         except Exception as e:
-            raise RuntimeError(f"初始化数据源 '{name}' 失败: {e}") from e
+            # mask_password 兜底：URL 对象 str 已打码、resolve_credential 报错已脱敏，
+            # 此处再清洗一道防驱动/解析异常内嵌密码（凭据纪律）
+            raise RuntimeError(
+                f"初始化数据源 '{name}' 失败: {mask_password(str(e), password)}"
+            ) from e
 
     def get_engine(self, datasource: str) -> Engine:
         """获取数据源引擎（仅用于 SQLAlchemy 数据源）"""

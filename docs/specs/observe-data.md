@@ -11,7 +11,7 @@ Data exploration, comparison, charting, and relationship inference for loaded Da
 | 模块 | 公开符号 | 职责 |
 |---|---|---|
 | `observe_store.py` | `ObserveStore`、`DataFrameInfo`、`Manifest` | parquet 落盘的 DataFrame 存储（`store` / `get` / `list` / `release` / `exists`）与 manifest 读写（`load` / `save` / `add` / `remove`） |
-| `database.py` | `DatabaseManager`、`_resolve_sqlalchemy_target` | 多数据源连接与只读 SQL 执行（`datasources` 只读属性 / `get_engine` / `execute_sql`）、URL scheme 归一 |
+| `database.py` | `DatabaseManager`、`_resolve_sqlalchemy_target` | 多数据源连接与只读 SQL 执行（`datasources` 只读属性 / `get_engine` / `execute_sql`）、URL scheme 归一（URL 对象进 / URL 对象出，运行期不产生明文密码 URL 字符串） |
 | `comparator.py` | `TableComparator` | 结构比对与数据比对（`compare_schema` / `compare_data` / `compare`），数据比对用 datacompy `Compare` |
 | `explorer.py` | `RelationExplorer` | 外键推断与列名相似度（`infer_foreign_keys` / `find_column_similarity` / `explore`） |
 | `profiler.py` | `DataFrameProfiler`、`resolve_max_rows`、`infer_logical_type` | 画像证据推断（候选键 / 精确 FD / NULL 率 / distinct / 扇出 / 类型长度 / 量级，只出证据不出结论） |
@@ -22,7 +22,7 @@ Data exploration, comparison, charting, and relationship inference for loaded Da
 
 ### config.py —— 两层共用的配置类型
 
-`DataSourceConfig`（`url` / `connect_args` / `encrypted_password`，`resolved_url` 还原真实密码）与 `Config` 是内核的输入类型。`load_config(path)` 读 JSON 配置文件，目前只被测试用来构造 `Config`；CLI 实际走 `cli/config.py` 的 `ConfigManager`，在 `cli/observe.py` 的 `get_db_manager()` 里把 `datasources` 段逐条转成 `DataSourceConfig`。
+`DataSourceConfig`（`url` / `connect_args` / `encrypted_password`）是内核的输入类型，`sqlalchemy_url` 属性委托 `govio.crypto.resolve_credential`（凭据「解密回填」单点，见 [config.md](config.md#凭据单点与解析规则goviocrypto)）返回 SQLAlchemy URL 对象（密码已回填、str/repr 自动打码），兼容 `DataSourceConfig(url="mysql://u:p@h/db")` 明文直构；脱敏 URL 缺 `encrypted_password` 或解密失败抛可读 ValueError。历史的 JSON 读取器 `load_config`/`Config`（生产链路零调用）已删除（owner 决策 2）；CLI 实际走 `cli/config.py` 的 `ConfigManager`，在 `cli/observe.py` 的 `get_db_manager()` 里把 `datasources` 段逐条转成 `DataSourceConfig`。
 
 ### tools —— CLI / Agent 适配薄层
 
@@ -65,7 +65,13 @@ class DataSourceConfig:
     url: str
     connect_args: dict[str, Any] = field(default_factory=dict)
     encrypted_password: str | None = None  # Encrypted password from config
+
+    @property
+    def sqlalchemy_url(self) -> URL:
+        """委托 crypto.resolve_credential 返回 URL 对象（密码已回填，str/repr 自动打码）"""
 ```
+
+明文 URL 直构（`DataSourceConfig(url="mysql://u:p@h/db")`，tests 既有用法）与 onboard 落盘形态（脱敏 `***` + `encrypted_password`）均由 `sqlalchemy_url` 统一解析为 URL 对象；运行期不再产生明文密码 URL 字符串。
 
 ---
 
@@ -139,16 +145,17 @@ Multi-datasource database connection manager.
 DatabaseManager(datasources: dict[str, DataSourceConfig])
 ```
 
-- DuckDB URLs: `duckdb://path` -- supports file and directory modes
-- Other URLs: SQLAlchemy engines（scheme 先经 `_resolve_sqlalchemy_target` 归一）
+- DuckDB URLs: `duckdb://path` -- supports file and directory modes（duckdb 分支不走 SQLAlchemy，仍用字符串路径；duckdb 判定与路径提取直接读 `config.url` 不经解密——已知变化：带损坏 `encrypted_password` 的 duckdb 条目旧版（resolved_url 先解密）报解密失败，现按文件路径正常连接，PR #39 评审判定 arguably 更合理，记录不改）
+- Other URLs: SQLAlchemy engines（`config.sqlalchemy_url` 取 URL 对象，scheme 经 `_resolve_sqlalchemy_target` 归一后 `create_engine(URL 对象, connect_args=...)`，运行期无明文密码 URL 字符串进入 create_engine；报错经 `mask_password` 兜底脱敏）
 - Connections are lazy: the constructor only records configs, each datasource is connected on first `execute_sql` / `get_engine` call (`_ensure(name)`). Listing datasources never opens a connection.
 - `duckdb` / `sqlalchemy` / `pandas` are imported on demand, not at module import.
 
 ### URL Scheme Normalization
 
 ```python
-_resolve_sqlalchemy_target(url: str) -> tuple[str, dict[str, Any]]
-# 返回 (归一后的 SQLAlchemy URL, 追加的 connect_args)；其余 URL 原样返回
+_resolve_sqlalchemy_target(url: URL) -> tuple[URL, dict[str, Any]]
+# URL 对象进 / URL 对象出（scheme 改写用 url.set(drivername=...)，密码随对象保留）；
+# 返回 (归一后的 URL 对象, 追加的 connect_args)；其余 URL 原样返回
 ```
 
 | Config URL scheme | 实际连接 | 说明 |

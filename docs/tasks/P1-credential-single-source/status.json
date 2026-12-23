@@ -1,0 +1,31 @@
+{
+  "task": "P1",
+  "status": "done",
+  "summary": "凭据单点化 + 运行期密码去字符串化（round10 P1）：「URL→脱敏+加密」收敛为 crypto.extract_and_encrypt（onboard._encrypt_url_password 与 ConfigManager._migrate_passwords 共用），「解密→回填」收敛为 crypto.resolve_credential（返回 SQLAlchemy URL 对象，吸收 _resolve_connection_url 全部边界：明文直用/脱敏缺密文可读报错/解密失败可读报错，make_url 函数内导入不破坏 import-linter 契约）；observe 链 DataSourceConfig.resolved_url→sqlalchemy_url 属性（明文直构兼容，脱敏缺密文从静默 *** 改可读报错）、DatabaseManager._ensure 改 create_engine(URL 对象)、_resolve_sqlalchemy_target 改 url.set(drivername=...) 归一语义逐项不变、duckdb 分支不动、mask_password 兜底；import-schema 链 step_meta_export/_build_metadata_loader 的 db 放宽 str|URL（URL 对象消除拼→拆往返，meta meta --db 用户字符串形态逐字节不变）；删除 reconstruct_url/_attach_password/load_config/Config 四处冗余或有害实现，onboard --password 改独立加密存储（修复特殊字符密码不编码拼 URL 真 bug）。测试：特殊字符密码（@ : / # % 及非 ASCII）onboard→落盘→observe/import-schema 往返无损（打桩 + 真实 Fernet + mysql:8 真实认证三层）、三个可读报错分支、str(engine.url)/URL 解析异常自动脱敏、create_engine 收 URL 对象非字符串、输出无明文密码断言；测试密码全部运行期生成（GitGuardian）。文档同步 config/observe-data/metadata/AGENTS + 父代理授权最小修正 cli.md 两处已删函数引用（Documentation Sync Rule 与 ownFiles 冲突裁决，见 progress.md 关键取舍 1）。门禁三连全绿（评审处置后 873 passed / 22 skipped，lint-imports 5 kept 0 broken）；wslc 真实库 mysql:8/postgres:17/trino:483 共 21 用例通过（含特殊字符密码真实认证往返），容器清理无残留；uv.lock 零变更。已知边界：非 ASCII 密码真实库认证受 pymysql latin1 驱动限制（打桩层已锁定 URL 往返无损，见 progress.md 关键取舍 8）。父代理验收评审处置（OK with notes）：cli.md L107 --password 旗标与 L292 step_meta_export db_path 两处口径修正（授权范围扩展，Documentation Sync Rule 裁决）+ tests/test_config_manager.py 补 TestPasswordMigration 两例（迁移脱敏/落盘/备份/不覆写既有密文）+ _URL_USERINFO_RE 空用户名边缘失配记遗留风险（main 存量继承，不改代码，加固方向见 progress.md 评审处置记录 Finding 4）。PR #39 owner 评审处置（1 major + 2 minor + 1 nit + 3 缺测）：onboard --password 路径恢复 userinfo 校验（make_url(username) 判空即抛、文案沿旧口径、make_url 失败转可读报错、mask_password 兜底，major）；resolve_credential 明文直用分支 percent-decoded 返回形态钉住（用例 + config.md 规则 1 注明）；_build_metadata_loader str 链脱敏展示恢复 main 逐字节口径（render_as_string 重编码漂移修复，URL 对象链才用对象字段）；_ensure duckdb 判定不经解密记已知变化（observe-data.md 注记，不改代码）；缺测三项全部补齐（onboard userinfo 3 例、URL 对象错误分支 2 例、percent-encoded 直用 1 例），处置后门禁全绿 880 passed / 22 skipped。",
+  "files": [
+    "src/govio/crypto.py",
+    "src/govio/observe_data/config.py",
+    "src/govio/observe_data/core/database.py",
+    "src/govio/cli/config.py",
+    "src/govio/cli/onboard.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/common.py",
+    "src/govio/cli/meta/steps.py",
+    "tests/test_crypto.py",
+    "tests/test_mcp_config.py",
+    "tests/test_observe_multi_db.py",
+    "tests/test_import_schema_dispatch.py",
+    "tests/test_onboard.py",
+    "tests/test_onboard_noninteractive.py",
+    "tests/test_config_manager.py",
+    "tests/test_meta_cli_sources.py",
+    "tests/test_real_import_schema.py",
+    "docs/specs/config.md",
+    "docs/specs/observe-data.md",
+    "docs/specs/metadata.md",
+    "docs/specs/cli.md",
+    "AGENTS.md",
+    "docs/tasks/P1-credential-single-source/progress.md",
+    "docs/tasks/P1-credential-single-source/status.json"
+  ]
+}

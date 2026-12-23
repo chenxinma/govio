@@ -16,6 +16,7 @@ import duckdb
 import pandas as pd
 import pymysql.err
 import pytest
+from sqlalchemy.engine import URL
 
 from govio import crypto
 from govio.cli.meta import cmd_import_schema
@@ -233,27 +234,31 @@ def test_scheme_normalization_shared_with_observe():
 
 
 def test_resolve_connection_url_backfills_masked_password(fake_key):
-    """脱敏 URL + encrypted_password → 回填明文密码（仅进程内存）。"""
+    """脱敏 URL + encrypted_password → URL 对象（密码回填、str 自动打码）。"""
     db_path, secret = meta_commands._resolve_connection_url(
         "mydb", MYSQL_URL_MASKED, _encrypted()
     )
-    assert db_path == f"mysql+pymysql://root:{PASSWORD}@db.example.com:3306/appdb"
+    assert isinstance(db_path, URL)
+    assert db_path.password == PASSWORD
     assert secret == PASSWORD
+    assert PASSWORD not in str(db_path)  # str/repr 自动打码
 
 
 def test_resolve_connection_url_keeps_plaintext_password_in_url(fake_key):
-    """URL 已带明文密码时直接使用，不重复回填。"""
+    """URL 已带明文密码时直接使用，不重复回填（返回 URL 对象）。"""
     url = "mysql+pymysql://root:plain-pw@db.example.com:3306/appdb"
     db_path, secret = meta_commands._resolve_connection_url("mydb", url, _encrypted())
-    assert db_path == url
+    assert isinstance(db_path, URL)
+    assert db_path.password == "plain-pw"
     assert secret == "plain-pw"
 
 
 def test_resolve_connection_url_without_credentials_returns_url():
-    """无密码位且无 encrypted_password：URL 原样返回（如 trust 认证）。"""
+    """无密码位且无 encrypted_password：URL 对象原样返回（如 trust 认证）。"""
     url = "trino://analyst@h:8080/hive"
     db_path, secret = meta_commands._resolve_connection_url("mydb", url, None)
-    assert db_path == url
+    assert isinstance(db_path, URL)
+    assert db_path.render_as_string(hide_password=False) == url
     assert secret is None
 
 

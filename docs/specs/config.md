@@ -43,10 +43,35 @@ datasources:
 
 `ConfigManager.load()` automatically migrates:
 
-**Plaintext passwords → encrypted storage**: Passwords embedded in datasource URLs are extracted, encrypted via `govio.crypto`, and stored in the `encrypted_password` field. The URL is masked. A backup is saved to `config.yaml.bak`.
+**Plaintext passwords → encrypted storage**: Passwords embedded in datasource URLs are extracted and encrypted via `govio.crypto.extract_and_encrypt`（凭据「提取加密」单点，与 onboard 写入共用）, stored in the `encrypted_password` field. The URL is masked. A backup is saved to `config.yaml.bak`.
 
 > 历史配置段 `graph.networkx`（networkx 后端）已随 0.9.0 后端裁剪废弃，不提供迁移：
 > 存量配置落到 `不支持的 backend` 校验报错，由用户重跑 `onboard --backend ladybug` 重建。
+
+## 凭据单点与解析规则（govio.crypto）
+
+凭据逻辑收敛为 `govio/crypto.py` 的两个单点函数（round10 P1）；存储格式不变
+（`url` 脱敏 `***` + `encrypted_password` + `connect_args`），既有配置文件向后兼容、无需迁移：
+
+| 方向 | 单点函数 | 使用方 |
+|---|---|---|
+| 提取加密（URL → 脱敏 + 密文） | `extract_and_encrypt(url) -> dict` | `ConfigManager._migrate_passwords`（迁移）、`onboard._encrypt_url_password`（写入） |
+| 解密回填（脱敏 + 密文 → 建连） | `resolve_credential(ds_name, url, encrypted_password) -> (sqlalchemy.URL, password \| None)` | `cli/meta/commands.py::_resolve_connection_url`（import-schema）、`DataSourceConfig.sqlalchemy_url`（observe） |
+
+`resolve_credential` 解析规则（两条链路一致，消除旧 resolved_url / _resolve_connection_url 的边界不一致）：
+
+1. URL 已带明文密码（手工配置未脱敏）→ 直接使用，不重复回填；返回的 URL 对象与明文密码均为 **percent-decoded 形态**（配置写 `p%40ss` 时 `URL.password` 返回 `p@ss`——解码形态才是交给驱动的真实密码；旧 `_resolve_connection_url` 曾返回 `parse_password_from_url` 原样串 `p%40ss`，该语义变化经 PR #39 评审判定方向正确并由用例钉住）；
+2. 脱敏 URL（密码位 `***`）缺 `encrypted_password` → 可读报错（提示重新 `onboard --add-datasource --overwrite`），不再静默返回含 `***` 的 URL 让 create_engine 难解地失败；
+3. 解密失败（密钥不匹配 / 密文损坏）→ 可读报错，不回显密文/密码；
+4. 无密码位且无密文（如 trino trust 认证）→ URL 原样、密码 `None`；
+5. URL 无密码位但有 `encrypted_password`（`onboard --password` 独立存储形态）→ `URL.set(password=...)` 回填（percent-encoding 由 SQLAlchemy 处理，特殊字符密码往返无损）。
+
+运行期密码去字符串化：`resolve_credential` 返回 SQLAlchemy `URL` 对象而非明文 URL 字符串——
+`str()`/`repr()` 自动打码（`***`），`create_engine(URL 对象)` 不再经手明文密码字符串；
+`onboard --password` 不再拼接 URL（旧 `_attach_password` 对特殊字符密码不编码直接拼接，
+已删除）。报错文本仍由 `mask_password` 兜底脱敏（驱动层异常不受 URL 对象打码保护）。
+`make_url` 在 `resolve_credential` 内为函数内导入（基座层不新增模块级 sqlalchemy 依赖，
+import-linter 契约不变）。
 
 ## Validation Rules
 
@@ -69,7 +94,7 @@ datasources:
 
 ## Datasource URL Formats
 
-scheme 匹配大小写不敏感；归一规则由 `_resolve_sqlalchemy_target` 统一处理，与 [observe-data.md](observe-data.md#url-scheme-normalization) 的归一表一致。
+scheme 匹配大小写不敏感；归一规则由 `_resolve_sqlalchemy_target`（URL 对象进 / URL 对象出，scheme 改写用 `url.set(drivername=...)`）统一处理，与 [observe-data.md](observe-data.md#url-scheme-normalization) 的归一表一致。
 
 | Type | URL Pattern | Notes |
 |---|---|---|

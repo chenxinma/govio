@@ -289,7 +289,7 @@ path.read_text()
 ```
 src/govio/
 ├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, main, build_metric_sql)
-├── crypto.py                # Credential encryption/decryption
+├── crypto.py                # Credential encryption/decryption + 凭据单点（extract_and_encrypt / resolve_credential，返回 URL 对象）
 ├── dburl.py                 # 数据库连接 URL scheme 归一（剥 +driver）与 source 分发表（基座层共享）
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
 ├── exprnorm.py              # 表达式归一（canonical_expr / resolve_formula_refs，caliber 与 sql_builder 共用）
@@ -351,7 +351,7 @@ src/govio/
 │   └── type_parser.py       # 列类型 -> (size, precision, scale) 共享解析
 └── observe_data/            # Data observation module
     ├── __init__.py
-    ├── config.py            # DataSourceConfig, load_config
+    ├── config.py            # DataSourceConfig（sqlalchemy_url 属性返回 URL 对象）
     └── core/
         ├── __init__.py
         ├── chart.py          # render_chart (bar/line PNG)

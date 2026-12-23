@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from govio.crypto import encrypt_value, parse_password_from_url
+from govio.crypto import extract_and_encrypt, parse_password_from_url
 from govio.fsutil import atomic_replace
 from govio.locks import advisory_lock
 
@@ -82,11 +82,11 @@ class ConfigManager:
         for ds_data in datasources.values():
             if not isinstance(ds_data, dict):
                 continue
-            url = ds_data.get("url", "")
-            masked_url, password = parse_password_from_url(url)
-            if password and not ds_data.get("encrypted_password"):
-                ds_data["url"] = masked_url
-                ds_data["encrypted_password"] = encrypt_value(password)
+            # 凭据「提取加密」单点：extract_and_encrypt（与 onboard 写入共用）；
+            # 迁移语义与备份行为不变（仅当提取到密码且尚无密文时才覆写）
+            fields = extract_and_encrypt(ds_data.get("url", ""))
+            if "encrypted_password" in fields and not ds_data.get("encrypted_password"):
+                ds_data.update(fields)
 
         self.save(config)
         return config
