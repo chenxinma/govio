@@ -104,7 +104,7 @@ govio-cli onboard --backend ladybug --add-datasource mydb --url "duckdb:///x.db"
 | `--add-datasource NAME` | Add datasource (requires `--url`) |
 | `--remove-datasource NAME` | Delete datasource |
 | `--url URL` | Connection URL, e.g. `mysql+pymysql://user:pass@host:3306/db` (password auto-masked + Fernet-encrypted) |
-| `--password P` | Password provided separately, injected into a password-less `scheme://user@host` URL |
+| `--password P` | Password provided separately (the `--url` must not embed one): the URL is stored as-is (no password slot) and the password is Fernet-encrypted into `encrypted_password`; backfilled at connect time via `URL.set(password=...)` in `govio.crypto.resolve_credential`（percent-encoding 由 SQLAlchemy 处理，特殊字符密码无需手工编码） |
 | `--connect-args KEY=VALUE` | Repeatable extra connection args (values coerced to bool/int/float) |
 | `--overwrite` | Replace existing datasource with the same name |
 
@@ -289,7 +289,7 @@ step_rel_export(output, relationship_file) -> None
 step_metric_export(output, metric_file) -> bool
 ```
 
-`step_meta_export` 的 `db_path` 即 `--db` 值：duckdb 为文件路径，mysql / postgres / trino 为连接 URL。`db_path` 是**连接串**（mysql 等含明文密码），只进加载器，不进任何用户可见消息；`db_display` 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识（凭据纪律，PR #32 评审风险 1 的处置）。
+`step_meta_export` 的 `db_path`（`str | URL`）随链路变化：`meta meta` 链传用户 `--db` 字符串（duckdb 为文件路径，mysql / postgres / trino 为连接 URL，形态逐字节不变）；`meta import-schema` 链传 `crypto.resolve_credential` 回填后的 `sqlalchemy.URL` 对象（明文密码随 URL 对象、str/repr 自动打码，不进 URL 字符串；口径与 docs/specs/metadata.md「URL scheme 归一与 source 分发」一致）。`db_path` 是**连接目标**（mysql 等含明文密码），只进加载器，不进任何用户可见消息；`db_display` 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识（凭据纪律，PR #32 评审风险 1 的处置）。
 
 加载器构造由 `_build_metadata_loader` 完成（`src/govio/cli/meta/common.py`）：
 

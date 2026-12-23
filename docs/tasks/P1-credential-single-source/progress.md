@@ -115,7 +115,7 @@
 
 - **门禁三连全绿**：`uv run ruff check .`（All checks passed）、
   `uv run ruff format --check .`（135 files already formatted）、
-  `uv run pytest tests/`（**871 passed, 22 skipped**，skip 均为 GOVIO_REAL_DB 门控的
+  `uv run pytest tests/`（**873 passed, 22 skipped**，含评审处置补测后计数；skip 均为 GOVIO_REAL_DB 门控的
   integration 用例）；`uv run lint-imports`（**Contracts: 5 kept, 0 broken**，
   crypto.py 的 make_url 函数内导入不破坏基座层契约）。
 - **acceptance 逐条**：
@@ -151,11 +151,47 @@
 - **uv.lock 纪律**：全程 `uv run --no-sync`，`git status uv.lock` 干净，两个 commit
   均不含 lock 变更。
 
+## 评审处置记录（父代理验收 reviewer findings）
+
+父代理验收结论 OK with notes（本地门禁全绿 + 真实库 21 用例独立复跑通过），
+四项 Finding 处置如下（处置提交见下方提交记录末条）：
+
+1. **major — cli.md:107 `--password` 旗标描述残留旧口径（采纳，已修）**：原文仍是
+   已删除 `_attach_password` 的「injected into a password-less URL」口径，与同文件
+   Key Functions（P1 已修正处）自相矛盾。改为实况：URL 原样落盘（无密码位）+
+   密码独立加密存 `encrypted_password`，建连时经 `crypto.resolve_credential` 的
+   `URL.set(password=...)` 回填（percent-encoding 由 SQLAlchemy 处理）。
+   **cli.md 授权范围扩展**：P1 首次授权仅覆盖 Key Functions / Credential handling
+   两处，本次父代理在验收环节将授权扩展到 L107 与 L292 两行（理由同前：
+   Documentation Sync Rule 优先于 ownFiles 边界，P1→P2 串行无并行冲突）。
+2. **minor — cli.md:292 `step_meta_export` 的 db_path 描述过时（采纳，已修）**：
+   原文「db_path 即 --db 值……是连接串（mysql 等含明文密码）」对 import-schema 链
+   已不成立（steps.py 签名已放宽 `str | URL`）。补正为：meta meta 链传用户 --db
+   字符串（形态逐字节不变）、import-schema 链传 resolve_credential 回填后的
+   URL 对象（明文密码随对象、str/repr 自动打码，不进字符串），与 metadata.md
+   「URL scheme 归一与 source 分发」口径对齐。
+3. **minor — _migrate_passwords 缺直接覆盖（采纳，已补测）**：tests/test_config_manager.py
+   新增 `TestPasswordMigration` 两例（9→11）：明文密码 config.yaml → load() 后
+   url 脱敏 + encrypted_password 落盘（真实 Fernet 解密往返一致）+
+   `config.yaml.bak` 备份生成且为迁移前原文；已有 encrypted_password 的条目
+   不被覆写（含 main 存量守卫语义「已有密文但 URL 含明文 → 整条跳过」的钉住，
+   P1 收敛到 extract_and_encrypt 后行为不变）。测试密码运行期生成（GitGuardian）。
+4. **nit — crypto.py `_URL_USERINFO_RE` 空用户名失配（不修，记录为遗留风险）**：
+   `mask_password` 的 userinfo 段整体打码正则
+   `([A-Za-z][A-Za-z0-9+.\-]*://[^/\s:@]+:)([^@/\s]*)` 要求 user 段非空，空用户名
+   （如 `mysql://:pw@h/db`）且畸形 URL 形态下该正则失配，兜底打码对该形态失效
+   （字面替换层仍覆盖已知密码形态）。**main 存量继承、非本轮 diff 引入**，
+   极边缘组合；本轮不改代码。加固方向（留后续轮次）：`_URL_USERINFO_RE`
+   user 段改 `[^/\s:@]*` 并补空用户名边界用例。
+
 ## 提交记录
 
 - `f370aef` refactor(credential): 凭据单点化与运行期密码去字符串化（round10 P1）
   ——代码 + 测试
 - `8e0a2cb` docs(specs): round10 P1 文档同步——凭据单点与 URL 对象建连口径
-  ——config/observe-data/metadata/AGENTS + 授权修正的 cli.md
-- （本目录 progress.md / status.json + test_real_import_schema.py 特殊字符真实库用例
-  随第三个提交）
+  ——config/observe-data/metadata/AGENTS + 授权修正的 cli.md（两处）
+- `cb1addc` test(real-db): round10 P1 特殊字符密码真实库往返用例
+- `6f9acf5` docs(tasks): round10 P1 过程记录与状态（progress.md + status.json）
+- （评审处置提交）docs(specs)+test(config): P1 评审处置——cli.md 旗标/db_path
+  口径修正（Finding 1/2，授权扩展）+ TestPasswordMigration 迁移用例
+  （Finding 3）+ 本记录（Finding 4 遗留风险）
