@@ -6,10 +6,12 @@ SQLAlchemy 源打桩 create_engine（不真连）；duckdb 走真实本地文件
 test_real_dbtest.py（GOVIO_REAL_DB=1）。
 """
 
+import secrets
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from dataclasses import FrozenInstanceError
 
 import duckdb
@@ -49,6 +51,13 @@ class _FakeEngine:
         self.disposed = False
 
     def connect(self):
+        if self._state["connect_type_error_once"]:
+            # 模拟真实驱动形态：TypeError 在 engine.connect()（dbapi 参数绑定）
+            # 阶段才抛，此时 engine 已构造（PR #40 评审 minor 3 的 dispose 路径）
+            self._state["connect_type_error_once"] = False
+            raise TypeError(
+                "connect() got an unexpected keyword argument 'connect_timeout'"
+            )
         if self._state["connect_error"] is not None:
             raise self._state["connect_error"]
         conn = _FakeConn(self._state)
@@ -75,6 +84,8 @@ def sa_stub(monkeypatch):
         "probe_error": None,
         # 含这些键的 connect_args 触发 TypeError（模拟驱动拒绝超时注入）
         "reject_keys": None,
+        # True 时首个 engine 的 connect() 抛一次性 TypeError（engine 已构造）
+        "connect_type_error_once": False,
     }
 
     def _fake_create_engine(url, connect_args=None):
@@ -109,19 +120,24 @@ def fake_key(tmp_path, monkeypatch):
 
 
 def test_mysql_normalized_url_and_timeout_injected(sa_stub):
-    """mysql:// 归一为 mysql+pymysql://（URL 对象建连），默认注入 connect_timeout=10。"""
-    result = _test_connection("mysql://u:s3cret@h:3306/db")
+    """mysql:// 归一为 mysql+pymysql://（URL 对象建连），默认注入 connect_timeout=10。
+
+    密码运行期生成（GitGuardian：不落明文字面量，PR #40 owner 评审 blocker
+    处置同款口径，按更严格标准覆盖 URL 内嵌形态）。
+    """
+    secret = f"sec-{secrets.token_urlsafe(6)}"
+    result = _test_connection(f"mysql://u:{secret}@h:3306/db")
     assert result.ok
     call = sa_stub["calls"][0]
     assert isinstance(call["url"], URL)
     assert call["url"].render_as_string(hide_password=False) == (
-        "mysql+pymysql://u:s3cret@h:3306/db"
+        f"mysql+pymysql://u:{secret}@h:3306/db"
     )
     assert call["connect_args"] == {"connect_timeout": DEFAULT_TIMEOUT}
     assert "连接成功" in result.message
     assert "SELECT 1 通过" in result.message
     # 出参脱敏：URL 对象渲染自动打码，明文密码不进 message
-    assert "s3cret" not in result.message
+    assert secret not in result.message
     assert "u:***@h" in result.message
 
 
@@ -167,8 +183,13 @@ def test_user_connect_args_merged_after_driver_args(sa_stub):
 
 
 def test_password_param_backfilled_into_url_object(sa_stub):
-    """password 参数经 URL.set(password=...) 回填（不拼接 URL 字符串）。"""
-    secret = "p@ss:w0rd/中文#"
+    """password 参数经 URL.set(password=...) 回填（不拼接 URL 字符串）。
+
+    特殊字符密码运行期构造（secrets 基础串拼 @ : / 中文 #；GitGuardian：
+    不落明文字面量，PR #40 owner 评审 blocker 处置）。
+    """
+    base = secrets.token_urlsafe(6)
+    secret = f"{base[:3]}@{base[3:]}:w/中文#"
     result = _test_connection("mysql+pymysql://u@h:3306/db", password=secret)
     assert result.ok
     call = sa_stub["calls"][0]
@@ -186,19 +207,26 @@ def test_url_object_input_accepted(sa_stub):
 
 
 def test_connect_failure_single_line_masked(sa_stub):
-    """建连失败归「连不上」，异常收敛为一行、剥背景链接尾缀、明文密码脱敏。"""
+    """建连失败归「连不上」，异常收敛为一行、剥背景链接尾缀、明文密码脱敏。
+
+    密码运行期生成并 f-string 拼入模拟报错（GitGuardian：不落明文字面量，
+    PR #40 owner 评审 blocker 处置）；断言更强：生成明文不得出现在消息中。
+    """
+    secret = f"sec-{secrets.token_urlsafe(9)}"
     sa_stub["connect_error"] = RuntimeError(
         "(pymysql.err.OperationalError) (1045, \"Access denied for user 'root'@'h' "
-        '(using password: s3cret)")\n'
+        f'(using password: {secret})")\n'
         "(Background on this error at: https://sqlalche.me/e/20/e3q8)"
     )
-    result = _test_connection("mysql+pymysql://root:s3cret@h:3306/db")
+    result = _test_connection(f"mysql+pymysql://root:{secret}@h:3306/db")
     assert not result.ok
     assert result.message.startswith("连不上:")
     assert "\n" not in result.message
-    assert "s3cret" not in result.message
+    assert secret not in result.message
     assert "sqlalche.me" not in result.message
     assert "Access denied" in result.message
+    # 建连失败时已构造的 engine 即弃（PR #40 评审 minor 3）
+    assert sa_stub["engines"][0].disposed
 
 
 def test_probe_failure_distinguished_from_connect_failure(sa_stub):
@@ -238,6 +266,22 @@ def test_timeout_injection_rejected_falls_back_with_note(sa_stub):
     assert "超时参数 connect_timeout 被驱动拒绝，实际以无超时连接" in result.message
 
 
+def test_typeerror_at_connect_disposes_old_engine(sa_stub):
+    """TypeError 在 engine.connect() 阶段抛出时：旧 engine 替换前即弃。
+
+    真实驱动的 TypeError 多在 connect()（dbapi 参数绑定）而非 create_engine
+    阶段抛出，此时旧 engine 已构造，不 dispose 即违反「每次测试独立建连
+    即弃」纪律（PR #40 评审 minor 3）。
+    """
+    sa_stub["connect_type_error_once"] = True
+    result = _test_connection("mysql+pymysql://u:p@h/db")
+    assert result.ok
+    assert len(sa_stub["engines"]) == 2
+    assert sa_stub["engines"][0].disposed  # 旧 engine 重试前已即弃
+    assert sa_stub["engines"][1].disposed  # 新 engine 正常收尾即弃
+    assert "被驱动拒绝，实际以无超时连接" in result.message
+
+
 def test_probe_failure_carries_upgraded_timeout_note(sa_stub):
     """note 三出口一致（评审 N2）：重试建连成功后，探测失败出口同样携带升级 note。"""
     sa_stub["reject_keys"] = {"connect_timeout"}
@@ -266,11 +310,12 @@ def test_unsupported_scheme_readable_failure(sa_stub):
 
 def test_invalid_url_masked_failure():
     """URL 字符串解析失败：可读报错，只展示脱敏 URL、不泄明文密码。"""
-    result = _test_connection("mysql://u:s3cret@:bad:port/db")
+    secret = f"sec-{secrets.token_urlsafe(6)}"
+    result = _test_connection(f"mysql://u:{secret}@:bad:port/db")
     assert not result.ok
     assert result.message.startswith("连不上:")
     assert "连接 URL 不合法" in result.message
-    assert "s3cret" not in result.message
+    assert secret not in result.message
     assert "mysql://u:***@:bad:port/db" in result.message
 
 
@@ -437,7 +482,9 @@ def test_ping_reuses_resolve_credential(ping_stub, fake_key, monkeypatch):
 
     monkeypatch.setattr(config_module, "resolve_credential", _spy)
 
-    secret = crypto.encrypt_value("s3cret@päss")
+    # 特殊字符（@ 与非 ASCII）明文密码运行期生成（GitGuardian：不落明文字面量）
+    plaintext = f"{secrets.token_urlsafe(4)}@päss-{secrets.token_urlsafe(3)}"
+    secret = crypto.encrypt_value(plaintext)
     manager = DatabaseManager(
         {
             "my": DataSourceConfig(
@@ -453,8 +500,8 @@ def test_ping_reuses_resolve_credential(ping_stub, fake_key, monkeypatch):
     assert spy_calls == [("", "mysql+pymysql://root:***@h:3306/db", secret)]
     call = ping_stub[0]
     assert isinstance(call["url"], URL)
-    assert call["url"].password == "s3cret@päss"
-    assert "s3cret" not in str(call["url"])
+    assert call["url"].password == plaintext  # 特殊字符往返无损
+    assert plaintext not in str(call["url"])
     assert call["connect_args"] == {"charset": "utf8mb4"}
 
 
@@ -549,12 +596,21 @@ def test_result_is_frozen_dataclass():
 
 
 def test_no_plaintext_password_in_exception_path(sa_stub):
-    """特殊字符密码在驱动报错内嵌编码形态时同样脱敏（mask_password 双形态兜底）。"""
+    """特殊字符密码在驱动报错内嵌编码形态时同样脱敏（mask_password 双形态兜底）。
+
+    基础串运行期生成（secrets）后拼 @/: 特殊字符，编码形态由 quote 派生
+    （GitGuardian：不落明文字面量，PR #40 owner 评审 blocker 处置），保持
+    「双形态兜底脱敏」测试意图不变。
+    """
+    base = secrets.token_urlsafe(8)
+    secret = f"{base[:3]}@{base[3:6]}:{base[6:]}"  # 含 @ 与 : → quote 形态异于明文
+    quoted = urllib.parse.quote(secret, safe="")
+    assert quoted != secret  # 特殊字符前提自证
     sa_stub["connect_error"] = RuntimeError(
-        "Access denied for user 'root'@'h' (using password: p%40ss%3Aw0rd)"
+        f"Access denied for user 'root'@'h' (using password: {quoted})"
     )
-    result = _test_connection("mysql+pymysql://root@h/db", password="p@ss:w0rd")
+    result = _test_connection("mysql+pymysql://root@h/db", password=secret)
     assert not result.ok
-    assert "p@ss:w0rd" not in result.message
-    assert "p%40ss%3Aw0rd" not in result.message
+    assert secret not in result.message
+    assert quoted not in result.message
     assert "***" in result.message

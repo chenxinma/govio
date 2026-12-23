@@ -4,6 +4,7 @@ TestTestDatasource 为 round10 P2 新增：--test-datasource 只测不落盘
 （owner 决策 1：独立测试入口，不与 --add-datasource 保存语义组合）。
 """
 
+import secrets
 import sys
 from pathlib import Path
 
@@ -387,6 +388,23 @@ class TestTestDatasource:
         assert excinfo.value.code == 1
         assert "已包含密码" in capsys.readouterr().err
 
+    def test_password_without_userinfo_rejected(self, cm, capsys):
+        """userinfo 校验与 _apply_add_datasource 同口径（PR #40 评审 minor 2）：
+        无 username 的 URL 拒绝 --password（URL.set 回填后 str/render 静默丢密码）。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://h:3306/db", password="x")
+        assert excinfo.value.code == 1
+        assert "URL 不含用户信息(@)" in capsys.readouterr().err
+
+    def test_password_with_invalid_url_rejected_readable(self, cm, capsys):
+        """--password + 非法 URL：make_url 失败转可读报错退出，不抛堆栈。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://u@:bad:port/db", password="x")
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        assert "URL 格式无效" in err
+        assert "Traceback" not in err
+
     def test_password_forwarded_to_test_connection(self, cm, monkeypatch):
         calls = _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
         _run_test_cli(url="mysql+pymysql://u@h/db", password="pw")
@@ -468,12 +486,17 @@ class TestTestDatasource:
         assert "不能与" in capsys.readouterr().err
 
     def test_cli_failure_output_masks_password(self, cli, cm, capsys, monkeypatch):
-        """不打桩 test_connection：驱动报错内嵌明文密码，CLI 输出全程脱敏。"""
+        """不打桩 test_connection：驱动报错内嵌明文密码，CLI 输出全程脱敏。
+
+        密码运行期生成并 f-string 拼入模拟报错与 URL（GitGuardian：不落明文
+        字面量，PR #40 owner 评审 blocker 处置）。
+        """
+        secret = f"sec-{secrets.token_urlsafe(9)}"
 
         def _fake_create_engine(url, connect_args=None):
             raise RuntimeError(
                 '(pymysql.err.OperationalError) (1045, "Access denied for user '
-                "'root'@'h' (using password: s3cretPw)\")"
+                f"'root'@'h' (using password: {secret})\")"
             )
 
         monkeypatch.setattr("sqlalchemy.create_engine", _fake_create_engine)
@@ -482,12 +505,12 @@ class TestTestDatasource:
                 "onboard",
                 "--test-datasource",
                 "--url",
-                "mysql+pymysql://root:s3cretPw@h:3306/db",
+                f"mysql+pymysql://root:{secret}@h:3306/db",
             )
         assert excinfo.value.code == 1
         captured = capsys.readouterr()
         combined = captured.out + captured.err
-        assert "s3cretPw" not in combined
+        assert secret not in combined
         assert "***" in combined
         assert "❌" in captured.err
 

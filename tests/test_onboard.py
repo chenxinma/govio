@@ -1,3 +1,4 @@
+import secrets
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -691,12 +692,17 @@ class TestInteractiveConnectionTest:
     def test_failure_output_masked_with_real_test_connection(
         self, monkeypatch, env, capsys
     ):
-        """不打桩 test_connection：驱动报错内嵌明文密码，交互输出全程脱敏。"""
+        """不打桩 test_connection：驱动报错内嵌明文密码，交互输出全程脱敏。
+
+        密码运行期生成并 f-string 拼入模拟报错与 URL（GitGuardian：不落明文
+        字面量，PR #40 owner 评审 blocker 处置）。
+        """
+        secret = f"sec-{secrets.token_urlsafe(9)}"
 
         def _fake_create_engine(url, connect_args=None):
             raise RuntimeError(
                 '(pymysql.err.OperationalError) (1045, "Access denied for user '
-                "'root'@'h' (using password: s3cretPw)\")"
+                f"'root'@'h' (using password: {secret})\")"
             )
 
         monkeypatch.setattr("sqlalchemy.create_engine", _fake_create_engine)
@@ -714,7 +720,7 @@ class TestInteractiveConnectionTest:
             mock_q.select.return_value.ask.side_effect = ["add", "done"]
             mock_q.text.return_value.ask.side_effect = [
                 "mydb",
-                "mysql+pymysql://root:s3cretPw@h:3306/db",
+                f"mysql+pymysql://root:{secret}@h:3306/db",
                 "",
             ]
             mock_q.confirm.side_effect = _confirm
@@ -722,6 +728,6 @@ class TestInteractiveConnectionTest:
 
         assert datasources is None  # 放弃不落盘
         out = capsys.readouterr().out
-        assert "s3cretPw" not in out
+        assert secret not in out
         assert "***" in out
         assert "❌ 连接测试失败: 连不上:" in out

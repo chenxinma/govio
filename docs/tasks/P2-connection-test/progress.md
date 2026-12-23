@@ -222,6 +222,13 @@
    `_SQLALCHEMY_URL_ALIASES`/`_TRINO_URL_HTTP_SCHEMES`/`_resolve_sqlalchemy_target`
    下沉 dburl.py（基座层单点），database.py re-export 保兼容，彻底消除
    dbtest→observe_data 函数级边。
+5. **超时用例依赖 10.255.255.1 不可达假设（PR #40 评审 minor 4，记录不改）**：
+   `test_timeout_unreachable_host_returns_within_budget` 以 10.255.255.1 为不可达
+   地址；在 10.x 可路由的内网环境下该地址语义可能漂移（若可路由则行为
+   不再是「超时」而是普通连接拒绝/成功，时间断言语义随之变化）。评审原话
+   口径：ubuntu CI 已过；如后续门禁变慢/挂起，优先怀疑此例。未改代码
+   （本轮未引入环境探测/标记机制，若未来漂移可改环回地址端口或加
+   网络能力探测 skip）。
 
 ## 评审处置记录（父代理验收 reviewer findings）
 
@@ -264,6 +271,64 @@ files already formatted、`pytest tests/ -q` **935 passed / 37 skipped**（较�
 基线 934 +1，为 M4 钉住 note 一致性的新增用例，零回退；M3 改造后锁用例
 仍过）、`lint-imports` 5 kept 0 broken；uv.lock 未被改写（git status 复核）。
 
+## PR #40 owner 评审处置
+
+owner 对 PR #40 人工评审（1 blocker + 3 minor），处置如下（单个新 commit，
+不改写既有历史）：
+
+1. **blocker — GitGuardian 4 处假密码字面量（owner dashboard 已标 ignored，
+   tip 仍清理）**：owner 已在 GitGuardian dashboard 将 4 处命中标为 ignored
+   （检查转 skipping），但评审指出 PR 正文「测试密码全部运行期生成/环境变量
+   传入」表述与实际矛盾，且按仓库既有口径（round9 N1：测试密码不落明文
+   字面量）tip 仍需清理。修复（均改运行期 secrets 生成 + f-string 拼接，语义
+   不减、断言更强——生成明文/编码形态不得出现在输出）：
+   - tests/test_dbtest.py `test_connect_failure_single_line_masked`（模拟
+     pymysql Access denied 报错串内 "s3cret"）；
+   - tests/test_dbtest.py `test_no_plaintext_password_in_exception_path`
+     （p%40ss%3Aw0rd / p@ss:w0rd → secrets 基础串拼 @/: 后 quote 派生编码
+     形态，保「双形态兑底脱敏」意图）；
+   - tests/test_onboard.py `test_failure_output_masked_with_real_test_connection`
+     与 tests/test_onboard_noninteractive.py `test_cli_failure_output_masks_password`
+     （"s3cretPw"）。
+   另按「扫描器口径存疑以更严格为准」自加清理：PR diff 内（test_dbtest.py
+   整文件新增）其余字面量同步运行期化——`test_mysql_normalized_url_and_timeout_injected`
+   与 `test_invalid_url_masked_failure` 的 URL 内嵌 "s3cret"、
+   `test_password_param_backfilled_into_url_object` 的 "p@ss:w0rd/中文#"、
+   `test_ping_reuses_resolve_credential` 的 "s3cret@päss"（非 ASCII 往返意图
+   保留，基础串运行期生成）。
+   同思路 grep 自查（password 键值字面量≥ 6 位 / using password: 字面量 /
+   diff 内文件 URL 内嵌字面量）：后两类清零；第一类仅剩 3 处 main 存量
+   （test_onboard.py:322、test_postgres_loader.py:332/340 的 "s3cret"，均不在
+   PR #40 diff 内——git diff main...HEAD 复核，属既有低熵打桩口径豁免范围，
+   不扩 scope 修改）。
+2. **minor — --test-datasource --password 缺 userinfo 校验（采纳，已修）**：
+   cli/onboard.py `onboard_test_datasource_cli` 原注释声称「与
+   _apply_add_datasource 同款校验」但只做了「URL 已含密码拒绝」一半。补齐
+   P1（PR #39）同口径：make_url 失败转可读报错（mask_password 兑底、不抛
+   堆栈）；`make_url(url).username` 为空即拒绝（文案与 _apply_add_datasource
+   一致的「URL 不含用户信息(@)…」、打码键用 parsed.password 覆盖预检正则
+   失配边缘形态）；注释/docstring 修正。新增矩阵用例
+   `test_password_without_userinfo_rejected` + `test_password_with_invalid_url_rejected_readable`；
+   docs/specs/cli.md 两处 --password 口径补「URL 需含用户信息 @username」
+   （datasource 旗标表行 + --test-datasource Ruling 段，同时了结 PR 正文
+   待定项 4，owner 评审明示两条一起改）。
+3. **minor — TypeError 重试路径旧 engine 未 dispose（采纳，已修）**：
+   dbtest.py `_test_sqlalchemy` 新增 `_dispose_quietly` 兑底（engine 可能因
+   create_engine 自身抛错为 None 的防御；dispose 异常不掩盖主错误），三处
+   收尾：TypeError 重试前旧 engine 即弃、建连失败出口已构造 engine 即弃
+   （顺带覆盖首次 connect 失败/重试二次失败两个原本同样泄漏的路径），与
+   `test_engine_and_conn_disposed_after_test` 钉住的「用完即弃」纪律对齐；
+   新增 `test_typeerror_at_connect_disposes_old_engine`（TypeError 在 connect()
+   阶段抛、engine 已构造的真实形态）+ `test_connect_failure_single_line_masked`
+   补 dispose 断言（test_dbtest.py 35→36）。
+4. **minor — 10.255.255.1 不可达假设（不修，记录）**：写入遗留风险 5
+   （评审原话口径：ubuntu 已过、如后续慢/挂优先怀疑此例），不改代码。
+
+处置后门禁复跑：`ruff check .` All checks passed、`ruff format --check .` 138
+files already formatted、`pytest tests/ -q` **945 passed / 37 skipped**（较
+942 基线 +3：userinfo/非法 URL 矩阵 2 例 + engine dispose 1 例，零回退）、
+`lint-imports` 5 kept 0 broken；uv.lock 未被改写（git status 复核）。
+
 ## 提交记录
 
 - `de024f1` feat(dbtest): 连接测试基座 test_connection + DatabaseManager.ping
@@ -279,6 +344,9 @@ files already formatted、`pytest tests/ -q` **935 passed / 37 skipped**（较�
   真实驱动补测（自测发现，test_dbtest.py 32→34）
 - `c99a305` docs(tasks): round10 P2 过程记录与状态（progress.md + status.json，
   后经评审处置 amend 修正用例计数）
-- （评审处置提交）fix(dbtest): P2 评审处置——trino 超时口径如实记录 +
-  跨进程锁用例哨兵同步去 flake + TypeError note 语义修正——M2/M3/M4 代码
-  与文档 + M1 记录 + 本评审处置记录
+- （评审处置提交）`598cfea` fix(dbtest): P2 评审处置——trino 超时口径如实
+  记录 + 跨进程锁用例哨兵同步去 flake + TypeError note 语义修正
+- （其后父代理操作：`53eb7ff` P1 PR #39 owner 评审处置 + `a1dfaaf` merge 同步
+  进 P2，非本任务提交）
+- （PR #40 评审处置提交）fix(dbtest): PR #40 owner 评审处置——测试假密码
+  运行期化 + --test-datasource userinfo 校验 + engine 即弃兑底

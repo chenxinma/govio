@@ -41,6 +41,7 @@ sqlalchemy / duckdb / trino 均函数内导入（与 crypto.py 同口径：基�
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import re
 from dataclasses import dataclass
@@ -189,6 +190,7 @@ def _test_sqlalchemy(
 
     masked_url = sa_url.render_as_string(hide_password=True)
     note = ""
+    engine = None
     try:
         try:
             engine = create_engine(sa_url, connect_args=args)
@@ -202,9 +204,17 @@ def _test_sqlalchemy(
                 raise
             note = f"（超时参数 {injected_key} 被驱动拒绝，已移除后重试）"
             args.pop(injected_key, None)
+            # 旧 engine 替换前即弃（PR #40 评审 minor 3：与「每次测试独立建连
+            # 即弃」纪律一致）：TypeError 可能来自 create_engine 本身（engine
+            # 构造失败为 None）或 engine.connect()（已构造，须 dispose）
+            _dispose_quietly(engine)
+            engine = None
             engine = create_engine(sa_url, connect_args=args)
             conn = engine.connect()
     except Exception as e:
+        # 建连失败：已构造的 engine 同样即弃（重试路径二次失败时新 engine
+        # 可能已构造而 connect 未成）
+        _dispose_quietly(engine)
         return ConnectionTestResult(
             False, f"连不上: {_reason(e, plaintext)}（URL: {masked_url}）{note}"
         )
@@ -320,6 +330,17 @@ def _is_trino_connection_level(exc: BaseException) -> bool:
 def _reason(exc: BaseException, plaintext: str | None) -> str:
     """异常 → 一行脱敏可读原因（剥 SQLAlchemy 背景链接尾缀）"""
     return _one_line(mask_password(str(exc), plaintext))
+
+
+def _dispose_quietly(engine: Any) -> None:
+    """engine 兜底即弃（PR #40 评审 minor 3：用完即弃纪律的防御性收尾）
+
+    engine 可能因构造失败为 None；dispose 异常不得掩盖主错误（连接测试的
+    失败原因）。
+    """
+    if engine is not None:
+        with contextlib.suppress(Exception):
+            engine.dispose()
 
 
 def _one_line(exc_or_text: Any) -> str:

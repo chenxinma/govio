@@ -549,7 +549,8 @@ def onboard_test_datasource_cli(
 
     Args:
         url: 连接 URL（--url，必填；可含密码，出参自动脱敏）
-        password: 独立密码（--password，URL 已含密码时不允许）
+        password: 独立密码（--password，URL 已含密码时不允许，且 URL 需含
+            用户信息 @username——与 _apply_add_datasource 同款校验）
         connect_args: key=value 参数列表（--connect-args，可重复）
         backend: 图后端类型（--backend，与本入口互斥，仅用于校验）
         db_path: ladybug 旗标（--db-path，互斥，仅用于校验）
@@ -589,10 +590,36 @@ def onboard_test_datasource_cli(
     if not url:
         _fail("--test-datasource 需同时提供 --url")
     if password:
-        # 与 _apply_add_datasource 同款校验：URL 已含密码时不接受独立 --password
+        # 与 _apply_add_datasource 同款校验（含 PR #39 恢复的 userinfo 校验，
+        # PR #40 评审 minor 2 补齐另一半）：URL 已含密码拒绝独立 --password；
+        # 无 username 的 URL 经 URL.set(password=...) 回填后 str()/render 会
+        # 静默丢弃密码（SQLAlchemy 行为，owner 实测）产生难解认证失败，
+        # 测试入口同样拒绝
         _, embedded = parse_password_from_url(url)
         if embedded:
             _fail("URL 中已包含密码，请勿同时使用 --password")
+        from sqlalchemy.engine import make_url
+
+        try:
+            parsed = make_url(url)
+        except Exception:
+            # 解析失败转可读报错退出（不抛堆栈）。URL 已过「不含密码」预检，
+            # 文案内嵌原 URL 无凭据泄漏；mask_password 兑底（预检正则对边缘
+            # 形态失配时尽力打码），文案与 _apply_add_datasource 一致
+            _fail(
+                mask_password(
+                    f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
+                    None,
+                )
+            )
+        if not parsed.username:
+            # 打码键用 make_url 解析出的 password：覆盖预检正则失配的边缘形态
+            _fail(
+                mask_password(
+                    f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
+                    parsed.password,
+                )
+            )
     try:
         parsed_args = parse_cli_connect_args(connect_args)
     except ValueError as e:
