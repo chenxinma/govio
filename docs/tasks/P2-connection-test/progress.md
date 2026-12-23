@@ -350,3 +350,25 @@ files already formatted、`pytest tests/ -q` **945 passed / 37 skipped**（较
   进 P2，非本任务提交）
 - （PR #40 评审处置提交）fix(dbtest): PR #40 owner 评审处置——测试假密码
   运行期化 + --test-datasource userinfo 校验 + engine 即弃兑底
+
+## 评审处置补录（父代理验收阶段）
+
+1. **GitGuardian 复扫状态**：处置提交 push 后重扫仍报同 4 个旧 incident
+   （37231305 / 43950250 / 43950251，状态 Triggered，均在初版提交
+   de024f1/23e41c4/8c910a3 内），新提交零新增告警（tip 清理与记录脱敏生效）。
+   dashboard 侧忽略未反映到重扫结果，待 owner 复核 incident 状态置 Ignored
+   或另行授权处置路径。
+2. **处置记录脱敏**（父代理提交 c50e83e）：progress.md / status.json 中对旧
+   假密码字面量的逐字引述改为描述性口径（GitGuardian 会扫 markdown/json，
+   防新 commit 复发误报）；记录保留用例名与位置，不再保留字面量值。
+3. **CodeQL 新告警误报抑制**（父代理提交，本条随提交入库）：
+   `py/clear-text-logging-sensitive-data`（high，sink=onboard.py
+   `onboard_test_datasource_cli::_fail` 的 print）——两条流分别为 --url 与
+   parsed.password 经 mask_password 进入报错文案。判定误报依据：两个调用点
+   均先经 parse_password_from_url 预检确保 URL 不含密码，再经 mask_password
+   双重打码（打码键取 make_url 解析出的 password，覆盖正则失配形态）；
+   CodeQL 无法识别自定义 sanitizer；P1 `_apply_add_datasource` 同款文案未报
+   因走 raise ValueError 而非 print/logging sink。处置：print 行上方加
+   `# codeql[py/clear-text-logging-sensitive-data]` 内联抑制 + _fail
+   docstring 记录依据（评审对 GitGuardian 已认可「扫描器忽略注释」路径，
+   同口径处置）。

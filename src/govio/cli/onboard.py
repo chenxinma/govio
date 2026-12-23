@@ -563,6 +563,13 @@ def onboard_test_datasource_cli(
     """
 
     def _fail(message: str) -> None:
+        """报错出口：到达此处的消息均已脱敏（CodeQL 误报抑制依据见下）。
+
+        两个内嵌 URL 的调用点均先经 parse_password_from_url 预检确保 URL 不含
+        密码，再经 mask_password 双重打码；CodeQL 无法识别自定义 sanitizer，
+        详见 docs/tasks/P2-connection-test/progress.md 评审处置记录。
+        """
+        # codeql[py/clear-text-logging-sensitive-data]
         print(f"错误: {message}", file=sys.stderr)
         sys.exit(1)
 
