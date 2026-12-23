@@ -64,9 +64,15 @@ def _build_metadata_loader(
     if source not in SOURCE_URL_SCHEMES:
         raise ValueError(f"不支持的信息来源: {source}")
 
-    # 把 db 解析为 URL 对象：str 走 make_url（失败给脱敏可读报错），URL 直用
+    # 把 db 解析为 URL 对象：str 走 make_url（失败给脱敏可读报错），URL 直用。
+    # 脱敏展示口径按输入形态二分（PR #39 评审 Finding 3）：str 链（meta meta --db）
+    # 用用户原串经 parse_password_from_url 打码，报错文案与 main 逐字节对齐
+    # （render_as_string 会对 username/host 重新 percent-encode，不再是用户原串形态）；
+    # URL 对象链（import-schema）才用对象字段渲染（str/repr 同款打码口径）。
     if isinstance(db, URL):
         url = db
+        db_password = url.password
+        masked_db = url.render_as_string(hide_password=True)
     else:
         masked_db, db_password = parse_password_from_url(db)
         try:
@@ -80,10 +86,6 @@ def _build_metadata_loader(
                     f"--db 不是合法的连接 URL: {masked_db}（{reason}）", db_password
                 )
             ) from None
-
-    # 报错中的 URL 一律脱敏（凭据纪律）：统一用 URL 对象字段（str/repr 同款打码口径）
-    db_password = url.password
-    masked_db = url.render_as_string(hide_password=True)
 
     # scheme 匹配大小写不敏感（与 observe 的 scheme.lower() 归一行为一致）
     if url.drivername.lower() not in SOURCE_URL_SCHEMES[source]:

@@ -4,7 +4,12 @@ from typing import Any
 
 import questionary
 
-from govio.crypto import encrypt_value, extract_and_encrypt, parse_password_from_url
+from govio.crypto import (
+    encrypt_value,
+    extract_and_encrypt,
+    mask_password,
+    parse_password_from_url,
+)
 
 from .config import ConfigManager
 
@@ -172,6 +177,34 @@ def _apply_add_datasource(
         _, existing = parse_password_from_url(url)
         if existing:
             raise ValueError("URL 中已包含密码，请勿同时使用 --password")
+        # userinfo 校验（PR #39 评审 Finding 1，文案沿旧 _attach_password 口径）：
+        # 无 username 的 URL 经 URL.set(password=...) 回填后 password 属性虽保留，
+        # str()/render_as_string() 却静默丢弃（SQLAlchemy 行为，owner 实测）——
+        # observe 链 pymysql 收 user=None、import-schema 链兜到默认用户认证，
+        # 均产生难解失败，故在配置入口拒绝。make_url 函数内导入（owner 决策 5）。
+        from sqlalchemy.engine import make_url
+
+        try:
+            parsed = make_url(url)
+        except Exception:
+            # 解析失败转可读报错、不抛堆栈（from None 断链）。URL 已过「不含
+            # 密码」预检，文案内嵌原 URL 无凭据泄漏（PR #39 评审注记）；
+            # mask_password 兜底（预检正则对边缘形态失配时尽力打码）
+            raise ValueError(
+                mask_password(
+                    f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
+                    None,
+                )
+            ) from None
+        if not parsed.username:
+            # 打码键用 make_url 解析出的 password：覆盖预检正则失配的边缘形态
+            # （如 mysql://:pw@h 空用户名带密码，见 progress.md 遗留风险 Finding 4）
+            raise ValueError(
+                mask_password(
+                    f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
+                    parsed.password,
+                )
+            )
 
     datasources: dict[str, Any] = dict(config.get("datasources") or {})
     if name in datasources and not overwrite:

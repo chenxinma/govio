@@ -60,7 +60,7 @@ datasources:
 
 `resolve_credential` 解析规则（两条链路一致，消除旧 resolved_url / _resolve_connection_url 的边界不一致）：
 
-1. URL 已带明文密码（手工配置未脱敏）→ 直接使用，不重复回填；
+1. URL 已带明文密码（手工配置未脱敏）→ 直接使用，不重复回填；返回的 URL 对象与明文密码均为 **percent-decoded 形态**（配置写 `p%40ss` 时 `URL.password` 返回 `p@ss`——解码形态才是交给驱动的真实密码；旧 `_resolve_connection_url` 曾返回 `parse_password_from_url` 原样串 `p%40ss`，该语义变化经 PR #39 评审判定方向正确并由用例钉住）；
 2. 脱敏 URL（密码位 `***`）缺 `encrypted_password` → 可读报错（提示重新 `onboard --add-datasource --overwrite`），不再静默返回含 `***` 的 URL 让 create_engine 难解地失败；
 3. 解密失败（密钥不匹配 / 密文损坏）→ 可读报错，不回显密文/密码；
 4. 无密码位且无密文（如 trino trust 认证）→ URL 原样、密码 `None`；
