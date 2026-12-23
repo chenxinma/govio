@@ -1,0 +1,505 @@
+"""dbtest.test_connection 与 DatabaseManager.ping 单元测试（round10 P2）
+
+SQLAlchemy 源打桩 create_engine（不真连）；duckdb 走真实本地文件/目录与
+跨进程锁占用（纯 pip 依赖，离线可跑）；超时真实网络行为用不可达地址
+10.255.255.1 验证（时间断言宽松留余量）。wslc 真实库端到端见
+test_real_dbtest.py（GOVIO_REAL_DB=1）。
+"""
+
+import subprocess
+import sys
+import time
+from dataclasses import FrozenInstanceError
+
+import duckdb
+import pytest
+from sqlalchemy.engine import URL, make_url
+
+from govio import crypto, dbtest
+from govio.dbtest import DEFAULT_TIMEOUT, ConnectionTestResult
+from govio.observe_data.config import DataSourceConfig
+from govio.observe_data.core.database import DatabaseManager
+
+# pytest 会收集模块内一切 test_* 名字（含 import 进来的函数），统一经
+# dbtest.test_connection 调用避免误收集
+_test_connection = dbtest.test_connection
+
+# ---------------------------------------------------------------------------
+# 打桩夹具：sqlalchemy.create_engine
+# ---------------------------------------------------------------------------
+
+
+class _FakeConn:
+    def __init__(self, state: dict) -> None:
+        self._state = state
+        self.closed = False
+
+    def execute(self, *_args, **_kwargs):
+        if self._state["probe_error"] is not None:
+            raise self._state["probe_error"]
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeEngine:
+    def __init__(self, state: dict) -> None:
+        self._state = state
+        self.disposed = False
+
+    def connect(self):
+        if self._state["connect_error"] is not None:
+            raise self._state["connect_error"]
+        conn = _FakeConn(self._state)
+        self._state["conns"].append(conn)
+        return conn
+
+    def dispose(self) -> None:
+        self.disposed = True
+
+
+@pytest.fixture
+def sa_stub(monkeypatch):
+    """打桩 sqlalchemy.create_engine：记录 URL/connect_args，可注入建连/探测异常。
+
+    dbtest._test_sqlalchemy 在函数内 `from sqlalchemy import create_engine`，
+    调用时读取 sqlalchemy 模块属性，故 patch 包属性即生效（与
+    test_observe_multi_db.py 同款口径）。
+    """
+    state: dict = {
+        "calls": [],
+        "engines": [],
+        "conns": [],
+        "connect_error": None,
+        "probe_error": None,
+        # 含这些键的 connect_args 触发 TypeError（模拟驱动拒绝超时注入）
+        "reject_keys": None,
+    }
+
+    def _fake_create_engine(url, connect_args=None):
+        args = dict(connect_args or {})
+        # 先记录再拒绝：回退重试用例需看到两次尝试的 connect_args
+        state["calls"].append({"url": url, "connect_args": args})
+        reject = state["reject_keys"]
+        if reject:
+            for key in reject:
+                if key in args:
+                    raise TypeError(
+                        f"connect() got an unexpected keyword argument '{key}'"
+                    )
+        engine = _FakeEngine(state)
+        state["engines"].append(engine)
+        return engine
+
+    monkeypatch.setattr("sqlalchemy.create_engine", _fake_create_engine)
+    return state
+
+
+@pytest.fixture
+def fake_key(tmp_path, monkeypatch):
+    """真实 Fernet 密钥落 tmp（不触碰 ~/.govio/.key）。"""
+    monkeypatch.setattr(crypto, "DEFAULT_KEY_PATH", tmp_path / ".key")
+    return tmp_path / ".key"
+
+
+# ---------------------------------------------------------------------------
+# SQLAlchemy 源：归一 / 超时注入 / 结果分类
+# ---------------------------------------------------------------------------
+
+
+def test_mysql_normalized_url_and_timeout_injected(sa_stub):
+    """mysql:// 归一为 mysql+pymysql://（URL 对象建连），默认注入 connect_timeout=10。"""
+    result = _test_connection("mysql://u:s3cret@h:3306/db")
+    assert result.ok
+    call = sa_stub["calls"][0]
+    assert isinstance(call["url"], URL)
+    assert call["url"].render_as_string(hide_password=False) == (
+        "mysql+pymysql://u:s3cret@h:3306/db"
+    )
+    assert call["connect_args"] == {"connect_timeout": DEFAULT_TIMEOUT}
+    assert "连接成功" in result.message
+    assert "SELECT 1 通过" in result.message
+    # 出参脱敏：URL 对象渲染自动打码，明文密码不进 message
+    assert "s3cret" not in result.message
+    assert "u:***@h" in result.message
+
+
+def test_postgres_normalized_and_timeout_injected(sa_stub):
+    result = _test_connection("postgres://u:p@h:5432/db", timeout=5)
+    assert result.ok
+    call = sa_stub["calls"][0]
+    assert (
+        call["url"].render_as_string(hide_password=False)
+        == "postgresql+psycopg://u:p@h:5432/db"
+    )
+    assert call["connect_args"] == {"connect_timeout": 5}
+
+
+def test_trino_http_scheme_and_request_timeout(sa_stub):
+    """trino+http:// 归一为 trino:// + http_scheme，超时经驱动签名探测注入 request_timeout。"""
+    result = _test_connection("trino+http://govio@h:8080/memory", timeout=7)
+    assert result.ok
+    call = sa_stub["calls"][0]
+    assert (
+        call["url"].render_as_string(hide_password=False)
+        == "trino://govio@h:8080/memory"
+    )
+    assert call["connect_args"] == {"http_scheme": "http", "request_timeout": 7.0}
+
+
+def test_user_connect_args_timeout_not_overridden(sa_stub):
+    """用户显式 connect_timeout 优先，超时注入不覆盖。"""
+    result = _test_connection(
+        "mysql+pymysql://u:p@h/db", connect_args={"connect_timeout": 30}
+    )
+    assert result.ok
+    assert sa_stub["calls"][0]["connect_args"] == {"connect_timeout": 30}
+
+
+def test_user_connect_args_merged_after_driver_args(sa_stub):
+    """用户 connect_args 与归一注入的驱动参数合并透传（用户显式键优先）。"""
+    result = _test_connection(
+        "trino+http://govio@h:8080/memory", connect_args={"http_scheme": "https"}
+    )
+    assert result.ok
+    assert sa_stub["calls"][0]["connect_args"]["http_scheme"] == "https"
+
+
+def test_password_param_backfilled_into_url_object(sa_stub):
+    """password 参数经 URL.set(password=...) 回填（不拼接 URL 字符串）。"""
+    secret = "p@ss:w0rd/中文#"
+    result = _test_connection("mysql+pymysql://u@h:3306/db", password=secret)
+    assert result.ok
+    call = sa_stub["calls"][0]
+    assert isinstance(call["url"], URL)
+    assert call["url"].password == secret
+    assert secret not in result.message
+    assert secret not in str(call["url"])
+
+
+def test_url_object_input_accepted(sa_stub):
+    """SQLAlchemy URL 对象直接可用（ping 链路口径）。"""
+    result = _test_connection(make_url("mysql+pymysql://u:p@h:3306/db"))
+    assert result.ok
+    assert isinstance(sa_stub["calls"][0]["url"], URL)
+
+
+def test_connect_failure_single_line_masked(sa_stub):
+    """建连失败归「连不上」，异常收敛为一行、剥背景链接尾缀、明文密码脱敏。"""
+    sa_stub["connect_error"] = RuntimeError(
+        "(pymysql.err.OperationalError) (1045, \"Access denied for user 'root'@'h' "
+        '(using password: s3cret)")\n'
+        "(Background on this error at: https://sqlalche.me/e/20/e3q8)"
+    )
+    result = _test_connection("mysql+pymysql://root:s3cret@h:3306/db")
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "\n" not in result.message
+    assert "s3cret" not in result.message
+    assert "sqlalche.me" not in result.message
+    assert "Access denied" in result.message
+
+
+def test_probe_failure_distinguished_from_connect_failure(sa_stub):
+    """连上但 SELECT 1 失败（如权限受限账号）单独归类。"""
+    sa_stub["probe_error"] = RuntimeError(
+        "SELECT command denied to user 'viewer'@'h' (need SELECT privilege)"
+    )
+    result = _test_connection("mysql+pymysql://viewer@h:3306/db")
+    assert not result.ok
+    assert result.message.startswith("连上但探测语句失败:")
+
+
+@pytest.mark.parametrize("exc_cls_name", ["TrinoConnectionError", "TrinoAuthError"])
+def test_trino_probe_stage_connection_error_classified_as_unreachable(
+    sa_stub, exc_cls_name
+):
+    """trino 方言 connect() 惰性：连接级失败在探测时抛出，仍归「连不上」。"""
+    from sqlalchemy.exc import OperationalError
+
+    orig = type(exc_cls_name, (Exception,), {})(
+        "failed to execute: Connection to h timed out"
+    )
+    sa_stub["probe_error"] = OperationalError("SELECT 1", {}, orig)
+    result = _test_connection("trino://govio@h:8080/memory")
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+
+
+def test_timeout_injection_rejected_falls_back_with_note(sa_stub):
+    """驱动拒绝超时参数（TypeError）：回退无超时重试，message 如实标注。"""
+    sa_stub["reject_keys"] = {"connect_timeout"}
+    result = _test_connection("mysql+pymysql://u:p@h/db")
+    assert result.ok
+    assert len(sa_stub["calls"]) == 2
+    assert "connect_timeout" in sa_stub["calls"][0]["connect_args"]
+    assert "connect_timeout" not in sa_stub["calls"][1]["connect_args"]
+    assert "超时参数 connect_timeout 注入失败" in result.message
+    assert "无超时连接" in result.message
+
+
+def test_engine_and_conn_disposed_after_test(sa_stub):
+    """每次测试独立建连即弃：连接关闭、引擎 dispose（不做连接池复用）。"""
+    result = _test_connection("mysql+pymysql://u:p@h/db")
+    assert result.ok
+    assert sa_stub["conns"][0].closed
+    assert sa_stub["engines"][0].disposed
+
+
+def test_unsupported_scheme_readable_failure(sa_stub):
+    """非平台支持的 scheme 可读拒绝，不发起连接。"""
+    result = _test_connection("sqlite:///x.db")
+    assert not result.ok
+    assert "不支持的数据源类型" in result.message
+    assert sa_stub["calls"] == []
+
+
+def test_invalid_url_masked_failure():
+    """URL 字符串解析失败：可读报错，只展示脱敏 URL、不泄明文密码。"""
+    result = _test_connection("mysql://u:s3cret@:bad:port/db")
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "连接 URL 不合法" in result.message
+    assert "s3cret" not in result.message
+    assert "mysql://u:***@:bad:port/db" in result.message
+
+
+# ---------------------------------------------------------------------------
+# duckdb 单独路径（真实本地文件/目录/锁占用）
+# ---------------------------------------------------------------------------
+
+
+def _make_duckdb_file(path):
+    conn = duckdb.connect(str(path))
+    conn.execute("CREATE TABLE t(x INTEGER)")
+    conn.close()
+    return path
+
+
+def test_duckdb_file_success(tmp_path):
+    db = _make_duckdb_file(tmp_path / "x.duckdb")
+    result = _test_connection(f"duckdb://{db}")
+    assert result.ok
+    assert "连接成功" in result.message
+    assert "SELECT 1 通过" in result.message
+    assert str(db) in result.message
+
+
+def test_duckdb_missing_path(tmp_path):
+    result = _test_connection(f"duckdb://{tmp_path / 'nope.duckdb'}")
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "路径不存在" in result.message
+
+
+def test_duckdb_empty_path():
+    result = _test_connection("duckdb://")
+    assert not result.ok
+    assert "缺少路径" in result.message
+
+
+def test_duckdb_directory_mode_success(tmp_path):
+    """目录模式与 DatabaseManager._ensure 口径一致：内存连接 + file_search_path。"""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    result = _test_connection(f"duckdb://{data_dir}")
+    assert result.ok
+
+
+def test_duckdb_locked_same_process_readable_error(tmp_path):
+    """同进程已有读写连接时 read_only 打开失败：可读报错（open 失败分类）。"""
+    db = _make_duckdb_file(tmp_path / "x.duckdb")
+    holder = duckdb.connect(str(db))
+    try:
+        result = _test_connection(f"duckdb://{db}")
+    finally:
+        holder.close()
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "duckdb 打开失败" in result.message
+    assert "\n" not in result.message
+
+
+def test_duckdb_locked_cross_process_readable_error(tmp_path):
+    """外部写进程占用（真实锁冲突场景）：可读报错，消息收敛为一行。"""
+    db = _make_duckdb_file(tmp_path / "x.duckdb")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import duckdb, time; c = duckdb.connect(r'{db}'); time.sleep(20)",
+        ]
+    )
+    try:
+        time.sleep(3)  # 等子进程拿到写锁
+        result = _test_connection(f"duckdb://{db}")
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "duckdb 打开失败" in result.message
+    assert "\n" not in result.message
+    assert str(db) in result.message
+
+
+# ---------------------------------------------------------------------------
+# DatabaseManager.ping（已落盘数据源程序化测试）
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ping_stub(monkeypatch):
+    """打桩 database 模块内绑定的 test_connection，记录入参。"""
+    calls: list[dict] = []
+
+    def _fake(url, password=None, connect_args=None, timeout=DEFAULT_TIMEOUT):
+        calls.append(
+            {
+                "url": url,
+                "password": password,
+                "connect_args": connect_args,
+                "timeout": timeout,
+            }
+        )
+        return ConnectionTestResult(True, "stub ok")
+
+    monkeypatch.setattr("govio.observe_data.core.database.test_connection", _fake)
+    return calls
+
+
+def test_ping_reuses_resolve_credential(ping_stub, fake_key, monkeypatch):
+    """ping 复用凭据单点：脱敏 URL + encrypted_password 经 resolve_credential
+    解密回填为 URL 对象后交给 test_connection，明文密码不进字符串。"""
+    import govio.observe_data.config as config_module
+
+    spy_calls: list[tuple] = []
+    real_resolve = config_module.resolve_credential
+
+    def _spy(ds_name, url, encrypted_password):
+        spy_calls.append((ds_name, url, encrypted_password))
+        return real_resolve(ds_name, url, encrypted_password)
+
+    monkeypatch.setattr(config_module, "resolve_credential", _spy)
+
+    secret = crypto.encrypt_value("s3cret@päss")
+    manager = DatabaseManager(
+        {
+            "my": DataSourceConfig(
+                url="mysql+pymysql://root:***@h:3306/db",
+                encrypted_password=secret,
+                connect_args={"charset": "utf8mb4"},
+            )
+        }
+    )
+    result = manager.ping("my")
+    assert result.ok
+    # resolve_credential 单点被复用（解密回填走凭据单点）
+    assert spy_calls == [("", "mysql+pymysql://root:***@h:3306/db", secret)]
+    call = ping_stub[0]
+    assert isinstance(call["url"], URL)
+    assert call["url"].password == "s3cret@päss"
+    assert "s3cret" not in str(call["url"])
+    assert call["connect_args"] == {"charset": "utf8mb4"}
+
+
+def test_ping_plaintext_url_passthrough(ping_stub):
+    """明文直构 DataSourceConfig（tests 口径）同样可 ping。"""
+    manager = DatabaseManager(
+        {"my": DataSourceConfig(url="postgresql://u:p@h:5432/db")}
+    )
+    assert manager.ping("my").ok
+    assert isinstance(ping_stub[0]["url"], URL)
+
+
+def test_ping_duckdb_passes_raw_string_url(ping_stub):
+    """duckdb 无凭据：字符串 URL 直传（与 _ensure 分支口径一致）。"""
+    manager = DatabaseManager({"d": DataSourceConfig(url="duckdb:///tmp/x.duckdb")})
+    assert manager.ping("d").ok
+    assert ping_stub[0]["url"] == "duckdb:///tmp/x.duckdb"
+
+
+def test_ping_unknown_datasource_raises_value_error(ping_stub):
+    manager = DatabaseManager({})
+    with pytest.raises(ValueError, match="数据源不存在"):
+        manager.ping("nope")
+
+
+def test_ping_credential_failure_returns_masked_result(ping_stub):
+    """凭据解析失败（脱敏 URL 缺密文）收敛为 ok=False 可读结果，不抛堆栈。"""
+    manager = DatabaseManager(
+        {"my": DataSourceConfig(url="mysql+pymysql://root:***@h:3306/db")}
+    )
+    result = manager.ping("my")
+    assert not result.ok
+    assert "凭据解析失败" in result.message
+    assert "'my'" in result.message
+    assert ping_stub == []  # 未建连
+
+
+def test_ping_does_not_cache_connections(ping_stub):
+    """每次 ping 独立建连即弃，不进 _engines/_duckdb_conns 缓存。"""
+    manager = DatabaseManager({"my": DataSourceConfig(url="mysql://u:p@h/db")})
+    manager.ping("my")
+    manager.ping("my")
+    assert len(ping_stub) == 2
+    assert not manager._engines
+    assert not manager._duckdb_conns
+
+
+def test_ping_end_to_end_with_real_duckdb(tmp_path):
+    """不打桩：ping 真实 duckdb 文件数据源（存在 → ok；不存在 → 可读失败）。"""
+    db = _make_duckdb_file(tmp_path / "x.duckdb")
+    manager = DatabaseManager(
+        {
+            "good": DataSourceConfig(url=f"duckdb://{db}"),
+            "bad": DataSourceConfig(url=f"duckdb://{tmp_path / 'nope.duckdb'}"),
+        }
+    )
+    assert manager.ping("good").ok
+    bad = manager.ping("bad")
+    assert not bad.ok
+    assert "路径不存在" in bad.message
+
+
+# ---------------------------------------------------------------------------
+# 超时真实网络行为（不可达地址，宽松时间断言）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "mysql+pymysql://u:p@10.255.255.1:3306/db",
+        "postgresql+psycopg://u:p@10.255.255.1:5432/db",
+    ],
+)
+def test_timeout_unreachable_host_returns_within_budget(url):
+    """不可达主机在设定超时内返回（timeout=2，宽松上限 10s），不长时间挂起。"""
+    start = time.monotonic()
+    result = _test_connection(url, timeout=2)
+    elapsed = time.monotonic() - start
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "\n" not in result.message
+    assert elapsed < 10, f"超时未生效: {elapsed:.1f}s"
+
+
+def test_result_is_frozen_dataclass():
+    """ConnectionTestResult 为不可变结构化结果（ok + message）。"""
+    result = ConnectionTestResult(True, "ok")
+    assert result.ok and result.message == "ok"
+    with pytest.raises(FrozenInstanceError):
+        result.ok = False  # type: ignore[misc]
+
+
+def test_no_plaintext_password_in_exception_path(sa_stub):
+    """特殊字符密码在驱动报错内嵌编码形态时同样脱敏（mask_password 双形态兜底）。"""
+    sa_stub["connect_error"] = RuntimeError(
+        "Access denied for user 'root'@'h' (using password: p%40ss%3Aw0rd)"
+    )
+    result = _test_connection("mysql+pymysql://root@h/db", password="p@ss:w0rd")
+    assert not result.ok
+    assert "p@ss:w0rd" not in result.message
+    assert "p%40ss%3Aw0rd" not in result.message
+    assert "***" in result.message
