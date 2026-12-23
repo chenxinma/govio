@@ -5,6 +5,7 @@ from typing import Any
 import questionary
 
 from govio.crypto import encrypt_value, extract_and_encrypt, parse_password_from_url
+from govio.dbtest import test_connection
 
 from .config import ConfigManager
 
@@ -489,6 +490,87 @@ def onboard_datasource_cli(
         except ValueError as e:
             _fail(str(e))
         print(f"已删除数据源: {remove_name}")
+
+
+def onboard_test_datasource_cli(
+    url: str | None = None,
+    password: str | None = None,
+    connect_args: list[str] | None = None,
+    backend: str | None = None,
+    db_path: str | None = None,
+    host: str | None = None,
+    port: str | None = None,
+    graph_name: str | None = None,
+    add_name: str | None = None,
+    remove_name: str | None = None,
+    overwrite: bool = False,
+) -> None:
+    """onboard 非交互式连接测试入口（--test-datasource：只测不落盘）
+
+    owner 决策 1（round10）：独立测试入口，不与 --add-datasource 的保存语义
+    组合；全程不读写 config.yaml。成功打印 ✅ 退出 0，失败打印 ❌ + 一行脱敏
+    原因退出 1（dbtest.test_connection 已把异常收敛为结构化结果，不抛堆栈）。
+
+    风险提示：--password 走 argv 存在 ps 可见性（与 --add-datasource --password
+    现状一致，不新增泄漏面），优先用交互流输入。
+
+    Args:
+        url: 连接 URL（--url，必填；可含密码，出参自动脱敏）
+        password: 独立密码（--password，URL 已含密码时不允许）
+        connect_args: key=value 参数列表（--connect-args，可重复）
+        backend: 图后端类型（--backend，与本入口互斥，仅用于校验）
+        db_path: ladybug 旗标（--db-path，互斥，仅用于校验）
+        host: falkordb 旗标（--host，互斥，仅用于校验）
+        port: falkordb 旗标（--port，互斥，仅用于校验）
+        graph_name: falkordb 旗标（--graph，互斥，仅用于校验）
+        add_name: 数据源旗标（--add-datasource，互斥，仅用于校验）
+        remove_name: 数据源旗标（--remove-datasource，互斥，仅用于校验）
+        overwrite: 数据源旗标（--overwrite，互斥，仅用于校验）
+    """
+
+    def _fail(message: str) -> None:
+        print(f"错误: {message}", file=sys.stderr)
+        sys.exit(1)
+
+    # 旗标校验矩阵：--test-datasource 与一切读写旗标互斥（只测不落盘）
+    conflicts = [
+        flag
+        for value, flag in (
+            (backend, "--backend"),
+            (db_path, "--db-path"),
+            (host, "--host"),
+            (port, "--port"),
+            (graph_name, "--graph"),
+            (add_name, "--add-datasource"),
+            (remove_name, "--remove-datasource"),
+            (overwrite, "--overwrite"),
+        )
+        if value
+    ]
+    if conflicts:
+        _fail(
+            "--test-datasource 不能与 "
+            + "/".join(conflicts)
+            + " 同时使用（只测不落盘）"
+        )
+    if not url:
+        _fail("--test-datasource 需同时提供 --url")
+    if password:
+        # 与 _apply_add_datasource 同款校验：URL 已含密码时不接受独立 --password
+        _, embedded = parse_password_from_url(url)
+        if embedded:
+            _fail("URL 中已包含密码，请勿同时使用 --password")
+    try:
+        parsed_args = parse_cli_connect_args(connect_args)
+    except ValueError as e:
+        _fail(str(e))
+
+    result = test_connection(url, password=password, connect_args=parsed_args)
+    if result.ok:
+        print(f"✅ {result.message}")
+        return
+    print(f"❌ {result.message}", file=sys.stderr)
+    sys.exit(1)
 
 
 def prompt_datasource_config(

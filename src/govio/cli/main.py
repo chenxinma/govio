@@ -82,6 +82,11 @@ def _dispatch() -> None:
         action="store_true",
         help="允许覆盖同名数据源",
     )
+    p_onboard.add_argument(
+        "--test-datasource",
+        action="store_true",
+        help="非交互式测试数据源连接（需配合 --url，可选 --password/--connect-args；只测试不落盘，成功退出 0、失败退出 1）",
+    )
 
     sub.add_parser("backend", help="显示当前后端类型")
 
@@ -110,10 +115,30 @@ def _dispatch() -> None:
     args, remaining = parser.parse_known_args()
 
     if args.action == "onboard":
-        from .onboard import onboard, onboard_datasource_cli, onboard_graph_cli
+        from .onboard import (
+            onboard,
+            onboard_datasource_cli,
+            onboard_graph_cli,
+            onboard_test_datasource_cli,
+        )
 
         graph_flags_given = any((args.db_path, args.host, args.port, args.graph))
-        if args.backend or graph_flags_given:
+        if args.test_datasource:
+            # 非交互连接测试（只测不落盘，与一切读写旗标互斥，校验在入口内）
+            onboard_test_datasource_cli(
+                url=args.url,
+                password=args.password,
+                connect_args=args.connect_args,
+                backend=args.backend,
+                db_path=args.db_path,
+                host=args.host,
+                port=args.port,
+                graph_name=args.graph,
+                add_name=args.add_datasource,
+                remove_name=args.remove_datasource,
+                overwrite=args.overwrite,
+            )
+        elif args.backend or graph_flags_given:
             # 非交互图后端配置（可与数据源增删组合，单次 save 落盘）
             onboard_graph_cli(
                 backend=args.backend,
