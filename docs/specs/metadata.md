@@ -17,7 +17,7 @@ Pipeline for extracting metadata from databases, loading app/standard info, defi
 
 归一接受任意 `+driver` 后缀，但 loader 只支持白名单写法（`cli/meta/constants.py` `SOURCE_URL_SCHEMES`，如 mysql 仅 `mysql` / `mysql+pymysql`）：`import-schema` 分发后按白名单预检，不匹配报可读错误（受支持写法清单 + 两步式 `meta meta` 回退）。无 `://` 的裸路径（如 `./data/local.duckdb`）按 DuckDB 文件路径处理。
 
-`meta import-schema` 对脱敏 URL（`onboard` 落盘形态）在进程内用 `govio.crypto.decrypt_value` + `reconstruct_url` 回填连接密码；明文密码不进 argv / 输出 / 日志 / 异常堆栈，报错中的 URL 一律按 `parse_password_from_url` 同款口径打码（见 docs/specs/cli.md `import-schema` 小节）。
+`meta import-schema` 对脱敏 URL（`onboard` 落盘形态）在进程内用 `govio.crypto.resolve_credential`（凭据「解密回填」单点，见 [config.md](config.md#凭据单点与解析规则goviocrypto)）回填连接密码，返回 SQLAlchemy URL 对象——str/repr 自动打码、percent-encoding 由 SQLAlchemy 处理；`step_meta_export` / `_build_metadata_loader` 的 `db` 参数接受 `str | URL`（import-schema 链传 URL 对象，消除旧「拼回明文 URL 字符串→再 make_url 拆解」的往返；`meta meta --db` 的用户字符串形态与旗标语义逐字节不变），loader 仍按 host/user/password 独立参数传参。明文密码不进 argv / 输出 / 日志 / 异常堆栈，报错中的 URL 一律按 `parse_password_from_url` 同款口径打码（见 docs/specs/cli.md `import-schema` 小节）。
 
 ## TDSLoader
 

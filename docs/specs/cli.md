@@ -123,9 +123,8 @@ validate_csv_directory(csv_dir: Path) -> bool        # Checks PhysicalTable.csv 
 _coerce_scalar(value) -> Any                         # str -> bool/int/float/value
 prompt_connect_args(existing=None) -> dict           # Interactive key=value input
 parse_cli_connect_args(pairs) -> dict                # Parse CLI key=value pairs (raises ValueError)
-_encrypt_url_password(url) -> dict                   # {url: masked, encrypted_password?}
-_attach_password(url, password) -> str               # Inject password into password-less URL (raises ValueError)
-_apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (no save)
+_encrypt_url_password(url) -> dict                   # {url: masked, encrypted_password?}（委托 crypto.extract_and_encrypt 单点）
+_apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (no save; --password 校验 URL 不含密码后独立加密存储，不拼接 URL)
 _apply_remove_datasource(config, name) -> None           # Mutate config dict (no save)
 add_datasource(name, url, connect_args=None, password=None, overwrite=False, config_manager=None) -> dict
 remove_datasource(name, config_manager=None) -> None
@@ -425,7 +424,7 @@ Supported URL schemes (after normalization) and dispatched `--source` types:
 
 After dispatch the raw URL scheme (with `+driver` suffix) is pre-checked against the loader whitelist (`cli/meta/constants.py` `SOURCE_URL_SCHEMES`): normalization accepts any `+driver`, but loaders only support the whitelisted forms (e.g. `mysql` = `mysql` / `mysql+pymysql`). A non-whitelisted form (e.g. `mysql+mysqldb://`, `postgresql+psycopg2://`) fails with a readable message listing the supported forms and the two-step fallback.
 
-Credential handling (凭据纪律): the masked URL + `encrypted_password` (Fernet) in config are decrypted and recombined (`govio.crypto.decrypt_value` + `reconstruct_url`) **in process memory only**. The plaintext password never appears in argv / stdout / stderr / logs / progress output / exception traces; every URL printed in errors is the masked display name (`***`, same convention as `parse_password_from_url`); no debug output prints the backfilled URL. `govio.crypto.mask_password` masks the literal password in raw / `urllib.parse.quote` / `unquote` forms and rewrites any `scheme://user:<password>@` userinfo segment (PR #32 评审风险 2 处置). Read errors carry only the exception type name + a classified reason (connection failure vs internal defect) — never the raw exception message, which may embed an unmasked URL (PR #32 评审风险 1/5 处置).
+Credential handling (凭据纪律): the masked URL + `encrypted_password` (Fernet) in config are decrypted and recombined via `govio.crypto.resolve_credential` into a SQLAlchemy `URL` object **in process memory only** (str/repr auto-mask the password and percent-encoding is handled by SQLAlchemy, so the plaintext password never enters a URL string). The plaintext password never appears in argv / stdout / stderr / logs / progress output / exception traces; every URL printed in errors is the masked display name (`***`, same convention as `parse_password_from_url`); no debug output prints the backfilled URL. `govio.crypto.mask_password` masks the literal password in raw / `urllib.parse.quote` / `unquote` forms and rewrites any `scheme://user:<password>@` userinfo segment (PR #32 评审风险 2 处置). Read errors carry only the exception type name + a classified reason (connection failure vs internal defect) — never the raw exception message, which may embed an unmasked URL (PR #32 评审风险 1/5 处置).
 
 Error branches (all: one-line `❌` message on stderr, exit code 1, no stack trace):
 
