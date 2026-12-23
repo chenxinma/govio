@@ -89,7 +89,7 @@ rm -rf "$tmp"
 
 ## 前置条件
 
-1. 已运行 `govio-cli onboard` 完成初始化（图后端与数据源由 onboard 写入配置）
+1. 已运行 `govio-cli onboard` 完成初始化（图后端与数据源由 onboard 写入配置；数据源连接可疑时用 `govio-cli onboard --test-datasource --url "<连接URL>"` 验证，只测不落盘）
 2. 导入子命令不读任何配置文件，输入全部由 CLI 参数显式给出；只有 `meta graph` 读 `graph` section
 
 ## 命令速查（最小可运行）

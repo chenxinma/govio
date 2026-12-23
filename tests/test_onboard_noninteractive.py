@@ -1,9 +1,16 @@
-"""onboard 非交互图后端配置测试（FRD: docs/tasks/X33-onboard-noninteractive/FRD.md §7）"""
+"""onboard 非交互图后端配置测试（FRD: docs/tasks/X33-onboard-noninteractive/FRD.md §7）
 
+TestTestDatasource 为 round10 P2 新增：--test-datasource 只测不落盘
+（owner 决策 1：独立测试入口，不与 --add-datasource 保存语义组合）。
+"""
+
+import secrets
 import sys
 from pathlib import Path
 
 import pytest
+
+from govio.dbtest import ConnectionTestResult
 
 
 class _ExplodingQuestionary:
@@ -290,5 +297,244 @@ class TestCliRouting:
             "--host",
             "--port",
             "--graph",
+            "--test-datasource",
         ):
             assert flag in out
+
+
+def _run_test_cli(**kwargs):
+    from govio.cli.onboard import onboard_test_datasource_cli
+
+    onboard_test_datasource_cli(**kwargs)
+
+
+def _stub_connection(monkeypatch, result: ConnectionTestResult) -> list[dict]:
+    """打桩 onboard 模块级 test_connection 引用，记录入参并返回固定结果。"""
+    import govio.cli.onboard as onboard_module
+
+    calls: list[dict] = []
+
+    def _fake(url, password=None, connect_args=None, timeout=10):
+        calls.append({"url": url, "password": password, "connect_args": connect_args})
+        return result
+
+    monkeypatch.setattr(onboard_module, "test_connection", _fake)
+    return calls
+
+
+class TestTestDatasource:
+    """onboard --test-datasource：只测不落盘（round10 P2）"""
+
+    def test_success_prints_checkmark_exit_zero(self, cm, capsys, monkeypatch):
+        calls = _stub_connection(
+            monkeypatch,
+            ConnectionTestResult(
+                True, "连接成功: mysql+pymysql://u:***@h/db（SELECT 1 通过）"
+            ),
+        )
+        _run_test_cli(url="mysql+pymysql://u:p@h/db")  # 正常返回 = 退出 0
+        out = capsys.readouterr().out
+        assert "✅" in out
+        assert "SELECT 1 通过" in out
+        assert calls[0]["url"] == "mysql+pymysql://u:p@h/db"
+
+    def test_failure_prints_cross_exit_nonzero(self, cm, capsys, monkeypatch):
+        _stub_connection(
+            monkeypatch,
+            ConnectionTestResult(
+                False, "连不上: Access denied（URL: mysql+pymysql://u:***@h/db）"
+            ),
+        )
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://u:p@h/db")
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        assert "❌" in err
+        assert "连不上" in err
+
+    @pytest.mark.parametrize(
+        ("kwargs", "expected_flag"),
+        [
+            ({"backend": "ladybug"}, "--backend"),
+            ({"db_path": "x.lbdb"}, "--db-path"),
+            ({"host": "h"}, "--host"),
+            ({"port": "6379"}, "--port"),
+            ({"graph_name": "g"}, "--graph"),
+            ({"add_name": "a"}, "--add-datasource"),
+            ({"remove_name": "a"}, "--remove-datasource"),
+            ({"overwrite": True}, "--overwrite"),
+        ],
+    )
+    def test_conflicting_flags_rejected(self, cm, capsys, kwargs, expected_flag):
+        """旗标校验矩阵：与一切读写旗标互斥（只测不落盘）。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="duckdb:///x.db", **kwargs)
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        assert "--test-datasource 不能与" in err
+        assert expected_flag in err
+        assert "只测不落盘" in err
+
+    def test_missing_url_rejected(self, cm, capsys):
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli()
+        assert excinfo.value.code == 1
+        assert "--test-datasource 需同时提供 --url" in capsys.readouterr().err
+
+    def test_password_conflict_with_url_embedded_password(self, cm, capsys):
+        """与 _apply_add_datasource 同款校验：URL 已含密码时拒绝 --password。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://u:p@h/db", password="x")
+        assert excinfo.value.code == 1
+        assert "已包含密码" in capsys.readouterr().err
+
+    def test_password_without_userinfo_rejected(self, cm, capsys):
+        """userinfo 校验与 _apply_add_datasource 同口径（PR #40 评审 minor 2）：
+        无 username 的 URL 拒绝 --password（URL.set 回填后 str/render 静默丢密码）。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://h:3306/db", password="x")
+        assert excinfo.value.code == 1
+        assert "URL 不含用户信息(@)" in capsys.readouterr().err
+
+    def test_password_with_invalid_url_rejected_readable(self, cm, capsys):
+        """--password + 非法 URL：make_url 失败转可读报错退出，不抛堆栈。"""
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://u@:bad:port/db", password="x")
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        assert "URL 格式无效" in err
+        assert "Traceback" not in err
+
+    def test_password_forwarded_to_test_connection(self, cm, monkeypatch):
+        calls = _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
+        _run_test_cli(url="mysql+pymysql://u@h/db", password="pw")
+        assert calls[0]["password"] == "pw"
+
+    def test_connect_args_parsed_and_forwarded(self, cm, monkeypatch):
+        calls = _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
+        _run_test_cli(
+            url="mysql+pymysql://u@h/db",
+            connect_args=["charset=utf8mb4", "timeout=30"],
+        )
+        assert calls[0]["connect_args"] == {"charset": "utf8mb4", "timeout": 30}
+
+    def test_invalid_connect_args_rejected(self, cm, capsys):
+        with pytest.raises(SystemExit) as excinfo:
+            _run_test_cli(url="mysql+pymysql://u@h/db", connect_args=["bad"])
+        assert excinfo.value.code == 1
+        assert "连接参数格式错误" in capsys.readouterr().err
+
+    def test_config_byte_identical_after_success_and_failure(
+        self, cli, cm, monkeypatch, tmp_path
+    ):
+        """全程 config.yaml 零写入：既有配置逐字节不变（成功/失败两路径）。"""
+        cm.save(
+            {
+                "graph": {
+                    "backend": "ladybug",
+                    "ladybug": {"db_path": str(tmp_path / "a.lbdb")},
+                },
+                "datasources": {"mydb": {"url": "duckdb:///x.db", "connect_args": {}}},
+            }
+        )
+        before = cm.config_path.read_bytes()
+
+        _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
+        cli("onboard", "--test-datasource", "--url", "mysql+pymysql://u:p@h/db")
+        assert cm.config_path.read_bytes() == before
+
+        _stub_connection(monkeypatch, ConnectionTestResult(False, "连不上: x"))
+        with pytest.raises(SystemExit):
+            cli("onboard", "--test-datasource", "--url", "mysql+pymysql://u:p@h/db")
+        assert cm.config_path.read_bytes() == before
+
+    def test_no_config_created(self, cli, cm, monkeypatch):
+        """无配置文件时测试也不创建（只测不落盘）。"""
+        _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
+        cli("onboard", "--test-datasource", "--url", "duckdb:///x.db")
+        assert not cm.exists()
+
+    def test_cli_routes_test_datasource_with_password(
+        self, cli, cm, capsys, monkeypatch
+    ):
+        """main.py 装配：--test-datasource 优先路由，--password 透传，不弹交互。"""
+        calls = _stub_connection(monkeypatch, ConnectionTestResult(True, "连接成功"))
+        cli(
+            "onboard",
+            "--test-datasource",
+            "--url",
+            "mysql+pymysql://u@h/db",
+            "--password",
+            "pw",
+        )
+        assert calls[0]["url"] == "mysql+pymysql://u@h/db"
+        assert calls[0]["password"] == "pw"
+        assert calls[0]["connect_args"] == {}
+        assert "✅" in capsys.readouterr().out
+
+    def test_cli_conflict_with_add_datasource(self, cli, cm, capsys):
+        with pytest.raises(SystemExit) as excinfo:
+            cli(
+                "onboard",
+                "--test-datasource",
+                "--add-datasource",
+                "a",
+                "--url",
+                "duckdb:///x.db",
+            )
+        assert excinfo.value.code == 1
+        assert "不能与" in capsys.readouterr().err
+
+    def test_cli_failure_output_masks_password(self, cli, cm, capsys, monkeypatch):
+        """不打桩 test_connection：驱动报错内嵌明文密码，CLI 输出全程脱敏。
+
+        密码运行期生成并 f-string 拼入模拟报错与 URL（GitGuardian：不落明文
+        字面量，PR #40 owner 评审 blocker 处置）。
+        """
+        secret = f"sec-{secrets.token_urlsafe(9)}"
+
+        def _fake_create_engine(url, connect_args=None):
+            raise RuntimeError(
+                '(pymysql.err.OperationalError) (1045, "Access denied for user '
+                f"'root'@'h' (using password: {secret})\")"
+            )
+
+        monkeypatch.setattr("sqlalchemy.create_engine", _fake_create_engine)
+        with pytest.raises(SystemExit) as excinfo:
+            cli(
+                "onboard",
+                "--test-datasource",
+                "--url",
+                f"mysql+pymysql://root:{secret}@h:3306/db",
+            )
+        assert excinfo.value.code == 1
+        captured = capsys.readouterr()
+        combined = captured.out + captured.err
+        assert secret not in combined
+        assert "***" in combined
+        assert "❌" in captured.err
+
+    def test_cli_duckdb_real_file_success(self, cli, cm, tmp_path, capsys):
+        """不打桩：真实本地 duckdb 文件端到端 ✅ 退出 0。"""
+        import duckdb
+
+        db = tmp_path / "x.duckdb"
+        conn = duckdb.connect(str(db))
+        conn.execute("CREATE TABLE t(x INTEGER)")
+        conn.close()
+        cli("onboard", "--test-datasource", "--url", f"duckdb://{db}")
+        assert "✅" in capsys.readouterr().out
+
+    def test_cli_duckdb_missing_path_fails(self, cli, cm, tmp_path, capsys):
+        """不打桩：duckdb 路径不存在 → ❌ 可读报错退出非零。"""
+        with pytest.raises(SystemExit) as excinfo:
+            cli(
+                "onboard",
+                "--test-datasource",
+                "--url",
+                f"duckdb://{tmp_path / 'nope.duckdb'}",
+            )
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        assert "❌" in err
+        assert "路径不存在" in err

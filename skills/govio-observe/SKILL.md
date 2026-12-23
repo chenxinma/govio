@@ -24,7 +24,7 @@ description: 数据探查与比对命令组。当需要查看数据源、加载�
 
 ## 前置条件
 
-1. 已运行 `govio-cli onboard` 完成初始化配置
+1. 已运行 `govio-cli onboard` 完成初始化配置（数据源连接可疑时用 `govio-cli onboard --test-datasource --url "<连接URL>"` 验证：只测不落盘，成功 ✅ 退出 0、失败 ❌ + 脱敏原因退出非零）
 2. 通过 `govio-cli observe info --datasource` 确认数据源已配置
 3. DataFrame 持久化在 `.govio/observe/dataframes/` 目录下
 

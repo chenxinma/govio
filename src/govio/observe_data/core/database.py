@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from govio.crypto import mask_password
+from govio.dbtest import ConnectionTestResult, test_connection
 from govio.dburl import normalize_scheme
 from govio.errors import translate_lock_error
 from govio.observe_data.config import DataSourceConfig
@@ -142,6 +143,37 @@ class DatabaseManager:
         if datasource not in self._engines:
             raise ValueError(f"数据源不存在或不是 SQLAlchemy 类型: {datasource}")
         return self._engines[datasource]
+
+    def ping(self, datasource: str) -> ConnectionTestResult:
+        """测试已落盘数据源的连通性（程序化入口，不建 CLI 子命令）
+
+        复用凭据单点（DataSourceConfig.sqlalchemy_url → resolve_credential
+        解密回填 URL 对象）与 govio.dbtest.test_connection；每次独立建连即弃，
+        不进 _engines/_duckdb_conns 缓存。
+
+        Args:
+            datasource: 数据源名
+
+        Returns:
+            ConnectionTestResult: ok + 一行脱敏消息（凭据解析失败同样收敛为
+            ok=False 可读结果，不抛堆栈）
+
+        Raises:
+            ValueError: 数据源不存在
+        """
+        if datasource not in self._datasources:
+            raise ValueError(f"数据源不存在: {datasource}")
+        config = self._datasources[datasource]
+        if config.url.startswith("duckdb://"):
+            # duckdb 分支无凭据：字符串 URL 直传（与 _ensure 口径一致）
+            return test_connection(config.url, connect_args=config.connect_args)
+        try:
+            url_obj = config.sqlalchemy_url
+        except ValueError as e:
+            return ConnectionTestResult(
+                False, f"连不上: 数据源 '{datasource}' 凭据解析失败: {e}"
+            )
+        return test_connection(url_obj, connect_args=config.connect_args)
 
     def execute_sql(self, datasource: str, sql: str) -> pd.DataFrame:
         """执行只读 SQL 并返回 DataFrame

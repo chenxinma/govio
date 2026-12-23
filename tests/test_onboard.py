@@ -1,8 +1,11 @@
+import secrets
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from govio.dbtest import ConnectionTestResult
 
 
 def create_test_csv_files(csv_dir: Path):
@@ -558,3 +561,173 @@ class TestPasswordRoundTrip:
         assert url_obj2.port == 5432
         assert url_obj2.database == "db"
         assert password not in str(url_obj2)
+
+
+class TestInteractiveConnectionTest:
+    """prompt_datasource_config 添加数据源后自动测试连接（round10 P2）
+
+    成功一行 ✅ 不打扰；失败展示脱敏错误，可重试或询问是否仍要保存（默认否），
+    放弃不落盘（返回的 datasources 不含该条目）。
+    """
+
+    @pytest.fixture
+    def env(self, monkeypatch):
+        """onboard 模块引用 + encrypt_value 双点位打桩（不触真实密钥）。"""
+        import importlib
+
+        import govio.crypto as crypto_module
+
+        onboard_module = importlib.import_module("govio.cli.onboard")
+        monkeypatch.setattr(onboard_module, "encrypt_value", lambda p: f"enc:{p}")
+        monkeypatch.setattr(crypto_module, "encrypt_value", lambda p: f"enc:{p}")
+        return onboard_module
+
+    def _drive(self, monkeypatch, env, url, results, confirms):
+        """驱动交互流：add(url) → done。
+
+        Args:
+            results: test_connection 打桩按调用顺序返回的结果列表
+            confirms: questionary.confirm 按提问顺序返回的答案列表
+
+        Returns:
+            tuple: (prompt_datasource_config 返回值, test_connection 调用记录,
+                confirm 提问文本列表)
+        """
+        calls: list[dict] = []
+
+        def _fake_test(url_, password=None, connect_args=None, timeout=10):
+            calls.append({"url": url_, "connect_args": connect_args})
+            return results[len(calls) - 1]
+
+        monkeypatch.setattr(env, "test_connection", _fake_test)
+
+        confirm_texts: list[str] = []
+
+        def _confirm(question, default=False):
+            confirm_texts.append(question)
+            m = MagicMock()
+            m.ask.return_value = (
+                confirms[len(confirm_texts) - 1]
+                if len(confirm_texts) <= len(confirms)
+                else default
+            )
+            return m
+
+        with patch.object(env, "questionary") as mock_q:
+            mock_q.select.return_value.ask.side_effect = ["add", "done"]
+            # text 依次：数据源名称、URL、prompt_connect_args 的空行结束
+            mock_q.text.return_value.ask.side_effect = ["mydb", url, ""]
+            mock_q.confirm.side_effect = _confirm
+            datasources = env.prompt_datasource_config()
+        return datasources, calls, confirm_texts
+
+    def test_success_saves_with_single_check(self, monkeypatch, env, capsys):
+        """成功：只测一次、一行 ✅、无额外提问，落盘形态仍为脱敏 URL + 密文。"""
+        datasources, calls, confirm_texts = self._drive(
+            monkeypatch,
+            env,
+            "mysql+pymysql://u:p@h/db",
+            results=[
+                ConnectionTestResult(
+                    True, "连接成功: mysql+pymysql://u:***@h/db（SELECT 1 通过）"
+                )
+            ],
+            confirms=[],
+        )
+        assert len(calls) == 1
+        assert calls[0]["url"] == "mysql+pymysql://u:p@h/db"
+        assert confirm_texts == []
+        assert datasources["mydb"]["url"] == "mysql+pymysql://u:***@h/db"
+        assert datasources["mydb"]["encrypted_password"] == "enc:p"
+        out = capsys.readouterr().out
+        assert "✅" in out
+        assert "u:p@h" not in out  # 明文密码 URL 不进输出
+
+    def test_failure_retry_then_success_saves(self, monkeypatch, env, capsys):
+        """失败 → 重试 → 成功：保存，且确实测了两次。"""
+        datasources, calls, confirm_texts = self._drive(
+            monkeypatch,
+            env,
+            "mysql+pymysql://u:p@h/db",
+            results=[
+                ConnectionTestResult(False, "连不上: Access denied"),
+                ConnectionTestResult(True, "连接成功（SELECT 1 通过）"),
+            ],
+            confirms=[True],
+        )
+        assert len(calls) == 2
+        assert confirm_texts == ["  是否重试连接测试？"]
+        assert "mydb" in datasources
+        assert "❌" in capsys.readouterr().out
+
+    def test_failure_abandon_not_saved(self, monkeypatch, env, capsys):
+        """失败 → 不重试 → 不保存：放弃不落盘（返回 None）。"""
+        datasources, calls, confirm_texts = self._drive(
+            monkeypatch,
+            env,
+            "mysql+pymysql://u:p@h/db",
+            results=[ConnectionTestResult(False, "连不上: Access denied")],
+            confirms=[False, False],
+        )
+        assert datasources is None
+        assert len(calls) == 1
+        assert confirm_texts == [
+            "  是否重试连接测试？",
+            "  连接不可用，是否仍要保存该数据源？",
+        ]
+        assert "已放弃添加数据源" in capsys.readouterr().out
+
+    def test_failure_save_anyway(self, monkeypatch, env, capsys):
+        """失败 → 不重试 → 仍要保存：落盘并标注连接未验证。"""
+        datasources, _calls, _confirms = self._drive(
+            monkeypatch,
+            env,
+            "mysql+pymysql://u:p@h/db",
+            results=[ConnectionTestResult(False, "连不上: Access denied")],
+            confirms=[False, True],
+        )
+        assert "mydb" in datasources
+        assert "连接未验证" in capsys.readouterr().out
+
+    def test_failure_output_masked_with_real_test_connection(
+        self, monkeypatch, env, capsys
+    ):
+        """不打桩 test_connection：驱动报错内嵌明文密码，交互输出全程脱敏。
+
+        密码运行期生成并 f-string 拼入模拟报错与 URL（GitGuardian：不落明文
+        字面量，PR #40 owner 评审 blocker 处置）。
+        """
+        secret = f"sec-{secrets.token_urlsafe(9)}"
+
+        def _fake_create_engine(url, connect_args=None):
+            raise RuntimeError(
+                '(pymysql.err.OperationalError) (1045, "Access denied for user '
+                f"'root'@'h' (using password: {secret})\")"
+            )
+
+        monkeypatch.setattr("sqlalchemy.create_engine", _fake_create_engine)
+
+        confirm_answers = [False, False]  # 不重试、不保存 → 放弃
+        confirm_idx = {"i": 0}
+
+        def _confirm(question, default=False):
+            m = MagicMock()
+            m.ask.return_value = confirm_answers[confirm_idx["i"]]
+            confirm_idx["i"] += 1
+            return m
+
+        with patch.object(env, "questionary") as mock_q:
+            mock_q.select.return_value.ask.side_effect = ["add", "done"]
+            mock_q.text.return_value.ask.side_effect = [
+                "mydb",
+                f"mysql+pymysql://root:{secret}@h:3306/db",
+                "",
+            ]
+            mock_q.confirm.side_effect = _confirm
+            datasources = env.prompt_datasource_config()
+
+        assert datasources is None  # 放弃不落盘
+        out = capsys.readouterr().out
+        assert secret not in out
+        assert "***" in out
+        assert "❌ 连接测试失败: 连不上:" in out

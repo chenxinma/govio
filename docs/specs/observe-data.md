@@ -11,7 +11,7 @@ Data exploration, comparison, charting, and relationship inference for loaded Da
 | 模块 | 公开符号 | 职责 |
 |---|---|---|
 | `observe_store.py` | `ObserveStore`、`DataFrameInfo`、`Manifest` | parquet 落盘的 DataFrame 存储（`store` / `get` / `list` / `release` / `exists`）与 manifest 读写（`load` / `save` / `add` / `remove`） |
-| `database.py` | `DatabaseManager`、`_resolve_sqlalchemy_target` | 多数据源连接与只读 SQL 执行（`datasources` 只读属性 / `get_engine` / `execute_sql`）、URL scheme 归一（URL 对象进 / URL 对象出，运行期不产生明文密码 URL 字符串） |
+| `database.py` | `DatabaseManager`、`_resolve_sqlalchemy_target` | 多数据源连接与只读 SQL 执行（`datasources` 只读属性 / `get_engine` / `execute_sql` / `ping` 连接测试程序化入口）、URL scheme 归一（URL 对象进 / URL 对象出，运行期不产生明文密码 URL 字符串） |
 | `comparator.py` | `TableComparator` | 结构比对与数据比对（`compare_schema` / `compare_data` / `compare`），数据比对用 datacompy `Compare` |
 | `explorer.py` | `RelationExplorer` | 外键推断与列名相似度（`infer_foreign_keys` / `find_column_similarity` / `explore`） |
 | `profiler.py` | `DataFrameProfiler`、`resolve_max_rows`、`infer_logical_type` | 画像证据推断（候选键 / 精确 FD / NULL 率 / distinct / 扇出 / 类型长度 / 量级，只出证据不出结论） |
@@ -174,7 +174,16 @@ _resolve_sqlalchemy_target(url: URL) -> tuple[URL, dict[str, Any]]
 ```python
 get_engine(datasource: str) -> Engine      # Raises ValueError if not SQLAlchemy
 execute_sql(datasource: str, sql: str) -> pd.DataFrame  # DuckDB 或 pandas.read_sql（统一执行路径）
+ping(datasource: str) -> ConnectionTestResult  # 连接测试程序化入口（round10 P2；不建 CLI 子命令）
 ```
+
+`ping` 是已落盘数据源的连接测试薄封装：复用凭据单点（`config.sqlalchemy_url` →
+`crypto.resolve_credential` 解密回填 URL 对象；duckdb 无凭据，字符串 URL 直传，
+与 `_ensure` 分支口径一致）+ `govio.dbtest.test_connection` 实测。每次独立建连
+即弃，不进 `_engines`/`_duckdb_conns` 缓存；凭据解析失败收敛为 `ok=False` 可读
+结果（不抛堆栈）；数据源不存在抛 `ValueError`（与 `execute_sql` 契约一致）。
+CLI 面的配置前测试走 `onboard --test-datasource`（只测不落盘，见 cli.md）；
+`observe` 命令组不提供 ping/test 子命令（round10 nonGoal）。
 
 mysql / postgresql / trino 的查询执行统一走 SQLAlchemy 引擎 + `pandas.read_sql`，`load_dataframe` 无需按后端分支；trino 的 http_scheme / 证书等高级连接参数可经 `config.connect_args` 透传（合并时 config 显式配置优先）。
 
@@ -183,6 +192,56 @@ mysql / postgresql / trino 的查询执行统一走 SQLAlchemy 引擎 + `pandas.
 拦 WITH 前缀夹带写语句，fail-closed）；mysql/postgresql 会话另设只读事务
 （尽力而为）。DuckDB 文件连接 `read_only=True`，被外部写进程占用时抛
 `GovioLockFatal`（退出码 6）。`load_from_memory` 的内存查询同样经白名单校验。
+
+---
+
+## govio.dbtest —— 连接测试标准化（基座层）
+
+`src/govio/dbtest.py`（与 `dburl.py`/`crypto.py` 同层的根级共享模块，round10 P2）
+
+配置前验证数据库连通性的标准功能，三处复用：`onboard --test-datasource`
+（只测不落盘）、onboard 交互流（添加数据源后即测）、`DatabaseManager.ping`。
+
+```python
+@dataclass(frozen=True)
+class ConnectionTestResult:
+    ok: bool        # 连接可用且 SELECT 1 探测通过
+    message: str    # 一行可读消息（已脱敏；失败时不含明文密码与异常堆栈）
+
+test_connection(
+    url: str | URL,                      # 字符串或 SQLAlchemy URL 对象
+    password: str | None = None,         # 优先于 URL 内嵌密码（URL.set 回填）
+    connect_args: dict | None = None,    # 透传驱动；用户显式键优先于超时注入
+    timeout: int = 10,                   # 连接超时秒数（尽力注入）
+) -> ConnectionTestResult                # 不抛异常，一切失败收敛为 ok=False
+```
+
+方言口径（尽力而为，均在 message 中如实标注）：
+
+| 源 | 建连方式 | 超时注入 |
+|---|---|---|
+| `duckdb://` | 单独路径（不走 SQLAlchemy）：文件/目录存在性校验 + `read_only` 打开 + `SELECT 1`；目录模式为内存连接 + `file_search_path`（与 `_ensure` 口径一致）；路径不存在 / 被外部进程占用分别可读报错（锁冲突经 `errors.translate_lock_error` 转译，未命中锁文案兼容表时回退引擎原始消息） | 不适用（本地文件） |
+| `mysql://` / `postgres(ql)://` | scheme 归一复用 `_resolve_sqlalchemy_target`，`create_engine(URL 对象).connect()` + `SELECT 1` | `connect_args.connect_timeout`（秒） |
+| `trino://` / `trino+http(s)://` | 同上（`trino+http(s)` 归一为 `trino://` + `http_scheme`） | 探测驱动 `Connection` 签名注入 `request_timeout`（旧版回退 `timeout`），签名探测失败则不注入。**单请求口径**：HTTP 客户端（urllib3）对连接失败内部重试，不可达主机总耗时可达 ≈timeout×3（默认 10s → 最长 ~30s） |
+
+行为约定：
+
+- 报错分类：「连不上」（建连失败 / URL 不合法 / 类型不支持）与「连上但探测
+  语句失败」（如有连接权但无 SELECT 权的受限账号）；trino 方言 `connect()`
+  惰性（HTTP 无握手），主机不可达/认证失败在探测时才抛错，按异常类型
+  （TrinoConnectionError/TrinoAuthError）归入「连不上」；
+- 超时注入被驱动拒绝（TypeError）时移除超时键重试，message 如实标注：重试
+  建连成功为「超时参数 xx 被驱动拒绝，实际以无超时连接」，仍失败则只陈述
+  「超时参数 xx 被驱动拒绝，已移除后重试」（用户非法 connect_args 同样抛
+  TypeError，不把失败误归因超时注入）；
+- 凭据纪律（N1 FRD §4）：异常经 `crypto.mask_password` 收敛为一行脱敏消息
+  （剥 SQLAlchemy 背景链接尾缀），URL 以 `render_as_string(hide_password=True)`
+  展示，明文密码不进任何出参；
+- 每次测试独立建连即弃（`conn.close()` + `engine.dispose()`），不做连接池复用；
+- 仅支持平台四源类型（`dburl.scheme_to_source` 分发表），其余 scheme 可读拒绝；
+- sqlalchemy / duckdb / trino 均函数内导入（与 crypto.py 同口径，基座层不新增
+  模块级第三方依赖）；`_resolve_sqlalchemy_target` 函数内导入避免与
+  database.py（ping 反向 import 本模块）的模块级循环依赖。
 
 ---
 

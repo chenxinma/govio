@@ -10,6 +10,7 @@ from govio.crypto import (
     mask_password,
     parse_password_from_url,
 )
+from govio.dbtest import test_connection
 
 from .config import ConfigManager
 
@@ -524,6 +525,121 @@ def onboard_datasource_cli(
         print(f"已删除数据源: {remove_name}")
 
 
+def onboard_test_datasource_cli(
+    url: str | None = None,
+    password: str | None = None,
+    connect_args: list[str] | None = None,
+    backend: str | None = None,
+    db_path: str | None = None,
+    host: str | None = None,
+    port: str | None = None,
+    graph_name: str | None = None,
+    add_name: str | None = None,
+    remove_name: str | None = None,
+    overwrite: bool = False,
+) -> None:
+    """onboard 非交互式连接测试入口（--test-datasource：只测不落盘）
+
+    owner 决策 1（round10）：独立测试入口，不与 --add-datasource 的保存语义
+    组合；全程不读写 config.yaml。成功打印 ✅ 退出 0，失败打印 ❌ + 一行脱敏
+    原因退出 1（dbtest.test_connection 已把异常收敛为结构化结果，不抛堆栈）。
+
+    风险提示：--password 走 argv 存在 ps 可见性（与 --add-datasource --password
+    现状一致，不新增泄漏面），优先用交互流输入。
+
+    Args:
+        url: 连接 URL（--url，必填；可含密码，出参自动脱敏）
+        password: 独立密码（--password，URL 已含密码时不允许，且 URL 需含
+            用户信息 @username——与 _apply_add_datasource 同款校验）
+        connect_args: key=value 参数列表（--connect-args，可重复）
+        backend: 图后端类型（--backend，与本入口互斥，仅用于校验）
+        db_path: ladybug 旗标（--db-path，互斥，仅用于校验）
+        host: falkordb 旗标（--host，互斥，仅用于校验）
+        port: falkordb 旗标（--port，互斥，仅用于校验）
+        graph_name: falkordb 旗标（--graph，互斥，仅用于校验）
+        add_name: 数据源旗标（--add-datasource，互斥，仅用于校验）
+        remove_name: 数据源旗标（--remove-datasource，互斥，仅用于校验）
+        overwrite: 数据源旗标（--overwrite，互斥，仅用于校验）
+    """
+
+    def _fail(message: str) -> None:
+        """报错出口：到达此处的消息均已脱敏（CodeQL 误报抑制依据见下）。
+
+        两个内嵌 URL 的调用点均先经 parse_password_from_url 预检确保 URL 不含
+        密码，再经 mask_password 双重打码；CodeQL 无法识别自定义 sanitizer，
+        详见 docs/tasks/P2-connection-test/progress.md 评审处置记录。
+        """
+        # codeql[py/clear-text-logging-sensitive-data]
+        print(f"错误: {message}", file=sys.stderr)
+        sys.exit(1)
+
+    # 旗标校验矩阵：--test-datasource 与一切读写旗标互斥（只测不落盘）
+    conflicts = [
+        flag
+        for value, flag in (
+            (backend, "--backend"),
+            (db_path, "--db-path"),
+            (host, "--host"),
+            (port, "--port"),
+            (graph_name, "--graph"),
+            (add_name, "--add-datasource"),
+            (remove_name, "--remove-datasource"),
+            (overwrite, "--overwrite"),
+        )
+        if value
+    ]
+    if conflicts:
+        _fail(
+            "--test-datasource 不能与 "
+            + "/".join(conflicts)
+            + " 同时使用（只测不落盘）"
+        )
+    if not url:
+        _fail("--test-datasource 需同时提供 --url")
+    if password:
+        # 与 _apply_add_datasource 同款校验（含 PR #39 恢复的 userinfo 校验，
+        # PR #40 评审 minor 2 补齐另一半）：URL 已含密码拒绝独立 --password；
+        # 无 username 的 URL 经 URL.set(password=...) 回填后 str()/render 会
+        # 静默丢弃密码（SQLAlchemy 行为，owner 实测）产生难解认证失败，
+        # 测试入口同样拒绝
+        _, embedded = parse_password_from_url(url)
+        if embedded:
+            _fail("URL 中已包含密码，请勿同时使用 --password")
+        from sqlalchemy.engine import make_url
+
+        try:
+            parsed = make_url(url)
+        except Exception:
+            # 解析失败转可读报错退出（不抛堆栈）。URL 已过「不含密码」预检，
+            # 文案内嵌原 URL 无凭据泄漏；mask_password 兑底（预检正则对边缘
+            # 形态失配时尽力打码），文案与 _apply_add_datasource 一致
+            _fail(
+                mask_password(
+                    f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
+                    None,
+                )
+            )
+        if not parsed.username:
+            # 打码键用 make_url 解析出的 password：覆盖预检正则失配的边缘形态
+            _fail(
+                mask_password(
+                    f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
+                    parsed.password,
+                )
+            )
+    try:
+        parsed_args = parse_cli_connect_args(connect_args)
+    except ValueError as e:
+        _fail(str(e))
+
+    result = test_connection(url, password=password, connect_args=parsed_args)
+    if result.ok:
+        print(f"✅ {result.message}")
+        return
+    print(f"❌ {result.message}", file=sys.stderr)
+    sys.exit(1)
+
+
 def prompt_datasource_config(
     existing_datasources: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
@@ -586,8 +702,28 @@ def prompt_datasource_config(
             # 加密密码并存储脱敏 URL
             ds_entry = _encrypt_url_password(url)
             ds_entry["connect_args"] = connect_args
-            datasources[name] = ds_entry
-            print(f"  已添加数据源: {name}（密码已加密）")
+
+            # 添加后自动测试一次连接（round10 P2）：成功一行 ✅ 不打扰；
+            # 失败展示脱敏错误，可重试或选择仍要保存（默认否），放弃不落盘
+            while True:
+                print("  正在测试数据源连接...")
+                result = test_connection(url, connect_args=connect_args)
+                if result.ok:
+                    print(f"  ✅ {result.message}")
+                    datasources[name] = ds_entry
+                    print(f"  已添加数据源: {name}（密码已加密）")
+                    break
+                print(f"  ❌ 连接测试失败: {result.message}")
+                if questionary.confirm("  是否重试连接测试？", default=True).ask():
+                    continue
+                if questionary.confirm(
+                    "  连接不可用，是否仍要保存该数据源？", default=False
+                ).ask():
+                    datasources[name] = ds_entry
+                    print(f"  已添加数据源: {name}（密码已加密，连接未验证）")
+                    break
+                print(f"  已放弃添加数据源: {name}")
+                break
 
         elif action == "del":
             if not datasources:
