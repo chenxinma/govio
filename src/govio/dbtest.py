@@ -115,9 +115,14 @@ def test_connection(
             "（支持 duckdb/mysql/postgres/trino）",
         )
     if source == "duckdb":
-        # URL 对象形态的 duckdb（如 ping 解密后传入）：duckdb URL 无密码位，渲染后取路径
+        # URL 对象形态的 duckdb（如 ping 解密后传入）：duckdb URL 无密码位，渲染后取路径。
+        # 仅三斜杠形态（duckdb:///C:/… 或 duckdb:////tmp/…）可往返；Windows 盘符前的
+        # 首斜杠 Path 不识别，剥除（字符串入参不经过 make_url，不受此限）
         rendered = url_obj.render_as_string(hide_password=True)
-        return _test_duckdb(rendered.split("://", 1)[1], extra_args)
+        path = rendered.partition("://")[2]
+        if re.match(r"^/[A-Za-z]:", path):
+            path = path[1:]
+        return _test_duckdb(path, extra_args)
 
     return _test_sqlalchemy(url_obj, plaintext, extra_args, timeout, source)
 

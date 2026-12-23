@@ -306,6 +306,25 @@ def test_duckdb_directory_mode_success(tmp_path):
     assert result.ok
 
 
+def test_duckdb_url_object_branch(tmp_path):
+    """URL 对象形态的 duckdb 入参（防御分支）：三斜杠 Windows 盘符剥首斜杠。"""
+    db = _make_duckdb_file(tmp_path / "x.duckdb")
+    result = _test_connection(make_url("duckdb:///" + str(db).replace("\\", "/")))
+    assert result.ok, result.message
+
+
+def test_real_driver_bogus_connect_args_readable_failure():
+    """真实驱动路径（不打桩）：非法 connect_args 键的 TypeError 收敛为可读
+    「连不上」一行消息，不抛堆栈（dbapi 参数绑定先于网络 I/O，快速失败）。"""
+    result = _test_connection(
+        "mysql+pymysql://u:p@127.0.0.1:1/db", connect_args={"bogus_arg": 1}
+    )
+    assert not result.ok
+    assert result.message.startswith("连不上:")
+    assert "bogus_arg" in result.message
+    assert "\n" not in result.message
+
+
 def test_duckdb_locked_same_process_readable_error(tmp_path):
     """同进程已有读写连接时 read_only 打开失败：可读报错（open 失败分类）。"""
     db = _make_duckdb_file(tmp_path / "x.duckdb")
