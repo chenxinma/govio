@@ -183,6 +183,71 @@
    （字面替换层仍覆盖已知密码形态）。**main 存量继承、非本轮 diff 引入**，
    极边缘组合；本轮不改代码。加固方向（留后续轮次）：`_URL_USERINFO_RE`
    user 段改 `[^/\s:@]*` 并补空用户名边界用例。
+   （后续注：PR #39 处置轮已在上游入口缓解——onboard --password 的
+   userinfo 拒绝消息以 make_url 解析出的 password 作 mask_password 打码键，
+   不依赖该正则；正则本身的加固仍留后续轮次。）
+
+## PR #39 owner 评审处置
+
+owner 对 PR #39 人工评审（1 major + 2 minor + 1 nit + 3 缺测），处置如下
+（新增量提交，不改写既有历史）：
+
+1. **major — onboard.py `--password` 路径丢失 userinfo 校验（已修）**：P1 删除
+   `_attach_password` 时连带丢失其「URL 不含用户信息(@)」校验，
+   `onboard --add-datasource x --url "mysql+pymysql://h:3306/db" --password p`
+   静默落盘成功。后果（owner SQLAlchemy 2.1.10 实测）：无 username 的 URL 经
+   `URL.set(password=...)` 回填后 password 属性保留但 str()/render_as_string()
+   静默丢弃——observe 链 pymysql 收 user=None+密码→难解认证失败；
+   import-schema 链 common.py `url.username or default_user` 兜到默认 root
+   拿用户密码去认证更误导。**修复**：`_apply_add_datasource` 的 --password
+   校验块内补 `make_url(url).username` 判空即抛（函数内导入，沿 owner 决策 5），
+   文案沿旧口径「URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}」；
+   make_url 解析失败转可读「URL 格式无效…」from None 断链不抛堆栈；两处消息
+   均过 mask_password 兜底（打码键用 make_url 解析出的 password，覆盖预检正则
+   失配形态如 `mysql://:pw@h` 空用户名带密码，实测消息打码 `:***@` 无泄漏）。
+   补用例三例，既有「已含密码拒绝」零回归。
+2. **minor — resolve_credential 明文分支返回形态语义变化未钉住（已修）**：
+   明文直用分支返回 `url_obj.password`（percent-decoded），旧实现返回
+   parse_password_from_url 原样串（配置写 `p%40ss` 旧返 `p%40ss`、新返 `p@ss`）。
+   owner 判定方向正确（解码形态才是交给驱动的真密码），按要求钉住：
+   test_crypto.py 补 `test_resolve_credential_plaintext_percent_encoded_returns_decoded`
+   （断言返回解码形态、不返原样编码串、str 仍自动打码），
+   docs/specs/config.md 解析规则 1 注明返回形态为 percent-decoded 明文。
+3. **minor — str 链（meta meta --db）报错展示与 main 口径漂移（已修）**：
+   P1 把解析成功后的 masked_db 改为 `url.render_as_string(hide_password=True)`
+   生成，username/host 含需 percent-encode 字符时（实测例 `u%2ser` →
+   重编码 `u%252ser`）「缺少 host」等文案不再与 main 逐字节一致（P1 声称的
+   逐字不变只覆盖了 make_url 失败分支）。先 `git show main:...common.py` 比对
+   旧行为后按最小改法修复：脱敏展示口径按输入形态二分——str 链
+   masked_db/db_password 恢复用 parse_password_from_url（用户原串打码，
+   与 main 逐字节对齐），URL 对象链（import-schema）才用对象字段渲染。
+   补 `test_missing_host_error_str_input_byte_identical_to_main`（按 main 公式
+   逐字节重算断言 + 重编码形态不出现）；test_meta_cli_sources.py 与
+   test_import_schema_dispatch.py 零回归。
+4. **nit — database.py `_ensure` duckdb 判定不再先经解密（记录不改）**：
+   旧版用 resolved_url（先解密 encrypted_password）判定 duckdb，新版直接读
+   config.url——带损坏 encrypted_password 的 duckdb 条目旧报解密失败、
+   新按文件路径静默正常连接。owner 判定 arguably 更合理（duckdb 本无凭据，
+   损坏密文与建连无关），记录为已知变化：docs/specs/observe-data.md
+   Constructor 节 duckdb 行一句注记，不改代码。
+
+**缺测补齐（owner 点名三项）**：
+
+- ① onboard --password + 无 userinfo URL（随 Finding 1）：test_onboard.py
+  `test_add_datasource_password_without_userinfo_rejected`（无 userinfo 拒绝且
+  不落盘 + 空用户名 @ 形态）、`test_add_datasource_password_malformed_url_readable_error`
+  （make_url 失败可读报错 + 断链）、`test_add_datasource_password_empty_username_message_masked`
+  （消息脱敏）；
+- ② _build_metadata_loader 收 URL 对象的错误分支（此前仅真实库 e2e 间接覆盖）：
+  test_meta_cli_sources.py `test_build_metadata_loader_url_object_scheme_mismatch`、
+  `test_build_metadata_loader_url_object_missing_host_masked`；
+- ③ resolve_credential 明文 percent-encoded 直用分支（随 Finding 2）：
+  test_crypto.py `test_resolve_credential_plaintext_percent_encoded_returns_decoded`。
+
+门禁复跑（处置后）：ruff check ✓ / ruff format --check ✓（135 files）/
+pytest **880 passed, 22 skipped**（873 基线不回退，+7 为本轮新增）/
+lint-imports **5 kept, 0 broken**；uv.lock 零改写。cli.md 本轮未动
+（owner 评审未要求；main 时代该校验也未写入 cli.md 旗标表，无新增失真）。
 
 ## 提交记录
 
@@ -195,3 +260,5 @@
 - （评审处置提交）docs(specs)+test(config): P1 评审处置——cli.md 旗标/db_path
   口径修正（Finding 1/2，授权扩展）+ TestPasswordMigration 迁移用例
   （Finding 3）+ 本记录（Finding 4 遗留风险）
+- （PR #39 评审处置提交）fix(credential): PR #39 owner 评审处置——userinfo
+  校验恢复 + str 链文案对齐 main + 返回形态钉住

@@ -157,6 +157,25 @@ def test_resolve_credential_plaintext_url_used_directly(fake_key):
     assert url_obj.password == "plain-pw"
 
 
+def test_resolve_credential_plaintext_percent_encoded_returns_decoded(fake_key):
+    """PR #39 评审 Finding 2 钉住：明文直用分支返回 percent-decoded 形态。
+
+    旧 _resolve_connection_url 返回 parse_password_from_url 的原样字符串
+    （配置写 p%40ss 即返回 p%40ss）；resolve_credential 返回 URL.password
+    （p@ss）——解码形态才是交给驱动的真实密码，owner 判定方向正确，
+    本例钉住该语义变化（与 docs/specs/config.md 解析规则 1 同步）。
+    """
+    raw = secrets.token_urlsafe(6) + "@" + secrets.token_urlsafe(4)
+    encoded = urllib.parse.quote(raw, safe="")  # @ → %40 等编码形态
+    assert encoded != raw
+    url = f"mysql+pymysql://root:{encoded}@h:3306/db"
+    url_obj, secret = resolve_credential("mydb", url, None)
+    assert secret == raw  # 返回解码后的真密码
+    assert secret != encoded  # 不再返回原样编码串（旧行为）
+    assert url_obj.password == raw
+    assert raw not in str(url_obj)  # str 仍自动打码
+
+
 def test_resolve_credential_without_credentials_returns_url(fake_key):
     """无密码位且无 encrypted_password（trust 认证）：URL 原样返回、密码 None。"""
     url_obj, secret = resolve_credential("mydb", "trino://analyst@h:8080/catalog", None)

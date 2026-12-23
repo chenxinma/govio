@@ -334,6 +334,54 @@ class TestCliDatasource:
         with pytest.raises(ValueError, match="URL 中已包含密码"):
             add_datasource("pg", "postgresql://user:pw@host/db", password="other")
 
+    def test_add_datasource_password_without_userinfo_rejected(self, cm):
+        """PR #39 评审 Finding 1：--password + 无用户信息 URL → 报错且不落盘。
+
+        旧 _attach_password 有此校验；P1 一度丢失，导致无 username 的 URL
+        （如 mysql+pymysql://h:3306/db）静默落盘——URL.set(password=...) 回填后
+        str/render 静默丢密码（SQLAlchemy 行为，owner 实测），建连成难解认证
+        失败。文案沿旧口径（URL 不含用户信息(@)…）。
+        """
+        from govio.cli.onboard import add_datasource
+
+        with pytest.raises(ValueError, match="URL 不含用户信息"):
+            add_datasource("mydb", "mysql+pymysql://h:3306/db", password="pw")
+        assert not cm.exists()  # 报错不落盘
+
+        # 空用户名 @ 形态（make_url username=''）同样拒绝
+        with pytest.raises(ValueError, match="URL 不含用户信息"):
+            add_datasource("mydb", "mysql+pymysql://@h:3306/db", password="pw")
+        assert not cm.exists()
+
+    def test_add_datasource_password_malformed_url_readable_error(self, cm):
+        """PR #39 评审 Finding 1：--password + make_url 无法解析的 URL →
+        可读 ValueError，不抛堆栈（from None 断链）。"""
+        from govio.cli.onboard import add_datasource
+
+        with pytest.raises(ValueError) as exc_info:
+            add_datasource("mydb", "mysql+pymysql://u@h:notaport/db", password="pw")
+        assert "URL 格式无效" in str(exc_info.value)
+        assert exc_info.value.__cause__ is None
+        assert not cm.exists()
+
+    def test_add_datasource_password_empty_username_message_masked(self, cm):
+        """PR #39 评审 Finding 1 兜底：正则预检失配形态（空用户名带密码，如
+        mysql://:pw@h）拒绝时经 mask_password（打码键取 make_url 解析结果）
+        脱敏，明文不泄漏。"""
+        import secrets
+
+        from govio.cli.onboard import add_datasource
+
+        secret = secrets.token_urlsafe(8)
+        with pytest.raises(ValueError) as exc_info:
+            add_datasource(
+                "mydb", f"mysql+pymysql://:{secret}@h:3306/db", password="pw"
+            )
+        msg = str(exc_info.value)
+        assert "URL 不含用户信息" in msg
+        assert secret not in msg
+        assert "***" in msg
+
     def test_add_datasource_invalid_url(self, cm):
         """缺少协议前缀的 URL 报错"""
         from govio.cli.onboard import add_datasource

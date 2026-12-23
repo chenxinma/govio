@@ -145,7 +145,7 @@ Multi-datasource database connection manager.
 DatabaseManager(datasources: dict[str, DataSourceConfig])
 ```
 
-- DuckDB URLs: `duckdb://path` -- supports file and directory modes（duckdb 分支不走 SQLAlchemy，仍用字符串路径）
+- DuckDB URLs: `duckdb://path` -- supports file and directory modes（duckdb 分支不走 SQLAlchemy，仍用字符串路径；duckdb 判定与路径提取直接读 `config.url` 不经解密——已知变化：带损坏 `encrypted_password` 的 duckdb 条目旧版（resolved_url 先解密）报解密失败，现按文件路径正常连接，PR #39 评审判定 arguably 更合理，记录不改）
 - Other URLs: SQLAlchemy engines（`config.sqlalchemy_url` 取 URL 对象，scheme 经 `_resolve_sqlalchemy_target` 归一后 `create_engine(URL 对象, connect_args=...)`，运行期无明文密码 URL 字符串进入 create_engine；报错经 `mask_password` 兜底脱敏）
 - Connections are lazy: the constructor only records configs, each datasource is connected on first `execute_sql` / `get_engine` call (`_ensure(name)`). Listing datasources never opens a connection.
 - `duckdb` / `sqlalchemy` / `pandas` are imported on demand, not at module import.
