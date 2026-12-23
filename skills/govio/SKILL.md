@@ -54,7 +54,7 @@ allowed-tools: Read, Grep, Glob
 
 **路由到 `govio-meta` 的场景**：
 - 知识图谱维护："导入元数据"、"更新图库"、"导入指标/关系"、"推荐数据标准"
-- 后端管理：`govio-cli backend`（查看）/ `govio-cli onboard`（初始化）
+- 后端管理：`govio-cli backend`（查看）/ `govio-cli onboard`（初始化）/ `govio-cli onboard --test-datasource --url "..."`（数据源连接测试，只测不落盘）
 
 **路由到 `govio-query` 的场景**：
 - 指标问数："本月账单收入是多少"、"签约覆盖率"、"按部门统计"、"月度趋势"

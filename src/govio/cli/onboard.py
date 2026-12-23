@@ -635,8 +635,28 @@ def prompt_datasource_config(
             # 加密密码并存储脱敏 URL
             ds_entry = _encrypt_url_password(url)
             ds_entry["connect_args"] = connect_args
-            datasources[name] = ds_entry
-            print(f"  已添加数据源: {name}（密码已加密）")
+
+            # 添加后自动测试一次连接（round10 P2）：成功一行 ✅ 不打扰；
+            # 失败展示脱敏错误，可重试或选择仍要保存（默认否），放弃不落盘
+            while True:
+                print("  正在测试数据源连接...")
+                result = test_connection(url, connect_args=connect_args)
+                if result.ok:
+                    print(f"  ✅ {result.message}")
+                    datasources[name] = ds_entry
+                    print(f"  已添加数据源: {name}（密码已加密）")
+                    break
+                print(f"  ❌ 连接测试失败: {result.message}")
+                if questionary.confirm("  是否重试连接测试？", default=True).ask():
+                    continue
+                if questionary.confirm(
+                    "  连接不可用，是否仍要保存该数据源？", default=False
+                ).ask():
+                    datasources[name] = ds_entry
+                    print(f"  已添加数据源: {name}（密码已加密，连接未验证）")
+                    break
+                print(f"  已放弃添加数据源: {name}")
+                break
 
         elif action == "del":
             if not datasources:

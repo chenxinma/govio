@@ -290,6 +290,7 @@ path.read_text()
 src/govio/
 ├── __init__.py              # Public exports (FalkorDBGraph, LadybugGraph, main, build_metric_sql)
 ├── crypto.py                # Credential encryption/decryption + 凭据单点（extract_and_encrypt / resolve_credential，返回 URL 对象）
+├── dbtest.py                # 连接测试标准化（test_connection 建连实测 SELECT 1，onboard --test-datasource/交互流/DatabaseManager.ping 复用）
 ├── dburl.py                 # 数据库连接 URL scheme 归一（剥 +driver）与 source 分发表（基座层共享）
 ├── errors.py                # 并发锁错误分类（GovioLockError=5 / GovioLockFatal=6）与引擎锁异常转译
 ├── exprnorm.py              # 表达式归一（canonical_expr / resolve_formula_refs，caliber 与 sql_builder 共用）

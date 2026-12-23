@@ -8,7 +8,7 @@ Uses `argparse` with subparsers:
 
 | Subcommand | Description |
 |---|---|
-| `onboard` | Interactive setup wizard; non-interactive graph backend config (`--backend`) and datasource add/remove via flags |
+| `onboard` | Interactive setup wizard; non-interactive graph backend config (`--backend`), datasource add/remove via flags, and connection test (`--test-datasource`, test-only) |
 | `backend` | Display current graph backend type |
 | `query -c QUERY` | Knowledge graph query (Cypher or Python) |
 | `meta` | Knowledge graph maintenance command group |
@@ -63,10 +63,11 @@ Interactive setup wizard + non-interactive graph backend / datasource management
 
 ### Routing (dispatch in main.py)
 
-1. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
-2. `--add-datasource`/`--remove-datasource` without `--backend` → `onboard_datasource_cli` (unchanged)
-3. `--url/--password/--connect-args/--overwrite` without `--add-datasource` → error (unchanged)
-4. otherwise → interactive wizard `onboard()` (unchanged)
+1. `--test-datasource` given → connection-test entry (`onboard_test_datasource_cli`): test-only, never touches config; mutually exclusive with every read/write flag, takes precedence over all other routes
+2. `--backend` given (or any backend-specific flag `--db-path/--host/--port/--graph`) → non-interactive graph backend config (`onboard_graph_cli`), combinable with `--add-datasource`/`--remove-datasource` in one process with a single `save()`
+3. `--add-datasource`/`--remove-datasource` without `--backend` → `onboard_datasource_cli` (unchanged)
+4. `--url/--password/--connect-args/--overwrite` without `--add-datasource` → error (unchanged)
+5. otherwise → interactive wizard `onboard()` (unchanged)
 
 Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 contract (zero regression).
 
@@ -75,6 +76,7 @@ Without `--backend` and graph flags, behavior is byte-for-byte the pre-0.8.0 con
 - No config: prompts for graph backend (falkordb/ladybug), then datasource add/delete/edit loop
 - Existing config with graph backend: offers "skip backend, edit datasources only"; otherwise asks before overwriting
 - Datasources-only config (created via `--add-datasource`): configures graph backend while preserving existing datasources
+- Adding a datasource (`prompt_datasource_config`): after collecting name/URL/connect_args, the connection is **tested once automatically** (`govio.dbtest.test_connection`) before saving — success prints a single `✅` line (no extra prompts); failure prints the masked one-line error, then offers retry, or asks whether to save anyway (default **no**); abandoning leaves the datasource unsaved（放弃不落盘）
 
 ### Non-interactive graph backend flags
 
@@ -116,6 +118,23 @@ govio-cli onboard --add-datasource staging --url "postgresql://user@host:5432/db
 govio-cli onboard --remove-datasource staging
 ```
 
+### Connection test flag (`--test-datasource`, test-only)
+
+| Flag | Description |
+|---|---|
+| `--test-datasource` | Non-interactive connection test（只测不落盘）: requires `--url`, optional `--password`（URL 不含密码时）/ `--connect-args`; success prints `✅` + exit 0, failure prints `❌` + masked one-line reason + exit 1 |
+
+Ruling (round10 owner decision 1): an independent test entry that never combines with the saving semantics of `--add-datasource`. Mutually exclusive with `--add-datasource`/`--remove-datasource`/`--backend` and backend-specific flags `--db-path`/`--host`/`--port`/`--graph`, plus `--overwrite`; `--url` is mandatory; a URL embedding a password rejects a separate `--password`（same check as `_apply_add_datasource`）. Never reads or writes `config.yaml` (byte-identical after both success and failure runs). Connection semantics are delegated to `govio.dbtest.test_connection`（default 10s timeout, dialect-specific best-effort injection; error categories「连不上」vs「连上但探测语句失败」; all messages masked via `mask_password` — see [observe-data.md](observe-data.md#goviodbtest--连接测试标准化基座层)）. Testing already-saved datasources goes through the programmatic `DatabaseManager.ping`（no CLI subcommand, round10 nonGoal）.
+
+Risk note: `--password` via argv is visible in `ps`（same exposure as the existing `--add-datasource --password`, no new leak surface）; prefer the interactive wizard for password entry.
+
+```bash
+govio-cli onboard --test-datasource --url "mysql+pymysql://user:pass@host:3306/db"
+govio-cli onboard --test-datasource --url "postgresql://user@host:5432/db" --password secret
+govio-cli onboard --test-datasource --url "duckdb:///data/meta.duckdb"
+govio-cli onboard --test-datasource --url "trino+http://user@host:8080/memory"
+```
+
 ### Key Functions
 
 ```python
@@ -133,6 +152,7 @@ onboard_graph_cli(backend, db_path=None, ..., add_name=None, remove_name=None, u
 prompt_graph_config() -> dict                        # Interactive graph backend section
 prompt_datasource_config(existing=None) -> dict | None
 onboard_datasource_cli(add_name=None, remove_name=None, url=None, password=None, connect_args=None, overwrite=False) -> None
+onboard_test_datasource_cli(url=None, password=None, connect_args=None, backend=None, db_path=None, host=None, port=None, graph_name=None, add_name=None, remove_name=None, overwrite=False) -> None  # 只测不落盘：旗标矩阵互斥校验 → test_connection → ✅ 退出 0 / ❌ 退出 1
 onboard() -> None                                    # Interactive wizard entry
 ```
 
