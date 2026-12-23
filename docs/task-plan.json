@@ -1378,6 +1378,125 @@
       }
     ]
   },
+  "round10": {
+    "goal": "凭据单点化与密码去字符串化（2026-12-16 方案讨论确认）：①凭据「提取加密」「解密回填」两类逻辑各收敛为单点，消除 cli/config.py vs cli/onboard.py、observe_data/config.py vs cli/meta/commands.py 的两对重复实现；②运行期不再产生明文密码 URL 字符串——observe 执行链与 meta import-schema 链改用 SQLAlchemy URL 对象建连（str/repr 自动打码、percent-encoding 由 SQLAlchemy 处理），顺带修复 onboard._attach_password 特殊字符密码不编码直接拼 URL 的真 bug；③连接测试标准化——新增 dbtest.test_connection 标准函数 + DatabaseManager.ping + onboard --test-datasource 只测不落盘入口，配置前即可验证数据库连通性；④清理 observe_data/config.py 的 load_config/Config 历史遗留（JSON 读取器，生产链路零调用）",
+    "execution": "P1 → P2 串行（文件所有权重叠：crypto.py/onboard.py/database.py），每任务独立分支 + 独立 PR，subagent 实现 + 父代理验收回写本计划，CI 全绿后由 owner 合并；真实库端到端验证沿 round9 约定用 wslc 容器（mysql:8/postgres:17/trino:483，integration 标记 + GOVIO_REAL_DB=1，用完清理）；凭据纪律全程沿 N1 FRD §4（明文密码不得进 argv/stdout/stderr/日志/异常堆栈，报错一律 mask_password 脱敏）；升版由 owner 在两 PR 合入后统一决定",
+    "decisions": {
+      "1-测试入口形态": "owner 拍板：onboard --test-datasource --url ... [--password ...] 为独立测试入口，只测试不落盘，不与 --add-datasource 的保存语义组合",
+      "2-load_config清理": "owner 拍板：observe_data/config.py 的 load_config/Config 属历史遗留（JSON 读取器，仅 tests/test_mcp_config.py 在用，生产链路 cli/observe.py 走 ConfigManager YAML），删除",
+      "3-实施范围": "owner 拍板：A（凭据单点化）+ B（database.py 密码去 URL 字符串）+ C（连接测试标准功能）一起做",
+      "4-存储格式": "config.yaml 存储格式不变（url 脱敏 *** + encrypted_password + connect_args），本轮只改运行期实现与代码组织，配置文件向后兼容",
+      "5-凭据单点落点": "resolve_credential / extract_and_encrypt 放 crypto.py（凭据域单点，与既有 parse/mask 函数同域），sqlalchemy.engine.make_url 用函数内导入避免模块级新增依赖、不破坏 import-linter 契约"
+    },
+    "tasks": [
+      {
+        "id": "P1",
+        "dir": "docs/tasks/P1-credential-single-source",
+        "title": "凭据单点化 + 运行期密码去字符串化（SQLAlchemy URL 对象建连）",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "把「URL→脱敏+加密」与「解密→回填建连」两类凭据逻辑各收敛为 crypto.py 单点函数；observe 执行链与 import-schema 链改用 URL 对象建连，明文密码不再进入任何 URL 字符串；删除 reconstruct_url/_attach_password/load_config/Config 四处冗余或有害实现",
+        "background": "现状四处重复/缺陷：①cli/config.py::_migrate_passwords 与 cli/onboard.py::_encrypt_url_password 是同一「URL→(脱敏,加密)」逻辑的两份实现；②observe_data/config.py::resolved_url 与 cli/meta/commands.py::_resolve_connection_url 是同一「解密+回填」的两份实现，且前者缺 encrypted_password 时静默返回含 *** 的 URL，create_engine 以难解方式失败（后者有可读报错，边界处理不一致）；③onboard.py::_attach_password 把 --password 字符串拼接进 URL 后再被正则拆出（先拼再拆绕路），且不做 percent-encoding——密码含 @ : / # % 或非 ASCII 时直接产出坏 URL（真 bug）；④observe_data/core/database.py::_ensure 用 resolved_url 的明文密码字符串 create_engine，密码可能进解析异常/驱动报错消息，目前靠 mask_password 在下游逐点打码补救。对照：meta 链路终点已是好的形态（_build_metadata_loader 用 make_url 拆出 host/user/password，MysqlLoader 走 pymysql.connect(password=...) 独立参数），问题在中间 reconstruct→re-parse 的拼拆往返",
+        "deliverables": [
+          "crypto.py 新增凭据单点函数：extract_and_encrypt(url) -> dict（脱敏 url + encrypted_password，供 ConfigManager 迁移与 onboard 写入共用）；resolve_credential(ds_name, url, encrypted_password) -> (sqlalchemy.URL 对象, 明文密码|None)（吸收 _resolve_connection_url 全部边界处理：URL 已带明文密码直用、脱敏 URL 缺 encrypted_password 可读报错、解密失败可读报错；make_url 函数内导入）",
+          "observe_data/config.py：DataSourceConfig.resolved_url（正则字符串回填）替换为 sqlalchemy_url 属性返回 URL 对象（兼容 tests 中 DataSourceConfig(url=\"mysql://u:p@h/db\") 明文 URL 直构的既有用法）；删除 load_config/Config（owner 决策 2），tests/test_mcp_config.py 同步改造",
+          "observe_data/core/database.py：_ensure 改为 create_engine(URL 对象, connect_args=...)；_resolve_sqlalchemy_target 的 scheme 改写从字符串拼接改为 URL 对象操作（url.set(drivername=...)），mysql→mysql+pymysql / postgres→postgresql+psycopg / trino+http(s)→trino://+http_scheme 语义不变；duckdb 分支不动；mask_password 保留作驱动报错兜底",
+          "cli/onboard.py：删除 _attach_password；--password 独立密码路径改为「校验 URL 不含密码（parse_password_from_url）→ encrypt_value 独立存储」，不再拼接 URL，修复特殊字符密码 bug；_encrypt_url_password 改调 crypto.extract_and_encrypt",
+          "cli/config.py：_migrate_passwords 改调 crypto.extract_and_encrypt（迁移语义与备份行为不变）",
+          "cli/meta/commands.py + steps.py + common.py：_resolve_connection_url 改调 crypto.resolve_credential；step_meta_export/_build_metadata_loader 的 db 参数放宽为 str | URL（import-schema 链路传 URL 对象消除拼→拆往返；meta meta --db 用户字符串形态不变）；_build_metadata_loader 的脱敏报错改用 URL 对象字段，行为等价",
+          "删除 crypto.reconstruct_url（回填方向被 URL.set(password=...) 取代后零调用；提取方向 parse_password_from_url 保留——用户输入就是字符串）；tests/test_crypto.py 往返用例同步改造",
+          "文档同步：docs/specs/config.md（凭据单点函数与解析规则）、docs/specs/observe-data.md（database.py URL 对象化、config.py 清理）、docs/specs/metadata.md（import-schema 回填实现描述）、AGENTS.md File Organization（crypto.py/observe_data/config.py 模块注释）"
+        ],
+        "acceptance": [
+          "observe 执行链（execute_sql/get_engine）与 import-schema 链全程无明文密码 URL 字符串进入 create_engine；str(engine.url) 与 URL 解析异常消息自动脱敏（***）",
+          "含特殊字符密码（@ : / # % 及非 ASCII）经 onboard --password → 落盘 → observe load / import-schema 建连往返无损（新增用例，覆盖 _attach_password 编码 bug 修复）",
+          "DataSourceConfig 明文 URL 直构形态零回归（tests/test_observe_multi_db.py 等既有用例不改语义）",
+          "三个可读报错分支保留且有单测：脱敏 URL 缺 encrypted_password、解密失败（密钥不匹配）、URL 已带明文密码直用",
+          "reconstruct_url/_attach_password/load_config/Config 零调用并删除；_encrypt_url_password 与 _migrate_passwords 收敛到 extract_and_encrypt 单点",
+          "config.yaml 存储格式不变：既有配置文件（脱敏 URL + encrypted_password）无需迁移即可用",
+          "import-linter 契约不破坏（crypto.py 的 sqlalchemy 函数内导入）；门禁三连（ruff check / ruff format --check / pytest）+ 全量测试绿；wslc 真实库（mysql/postgres/trino）import-schema 与 observe load 端到端零回归"
+        ],
+        "nonGoals": [
+          "不改 config.yaml 存储格式（url 脱敏 + encrypted_password 结构不变，owner 决策 4）",
+          "不改 meta meta --db 参数形态与旗标语义（逐字节兼容，A4 FRD 硬约束）",
+          "不做连接测试功能（P2 承接）",
+          "不动 metadata loaders 的独立参数签名（MysqlLoader/PostgresLoader/TrinoLoader 已按 host/user/password 传参，保持）",
+          "不引入外部密钥管理（Fernet + ~/.govio/.key 机制不变）"
+        ],
+        "risks": [
+          "凭据纪律是硬约束：重构过程不得出现「拼回明文 URL 打印排查」的实现；一切报错文本仍经 mask_password 兜底（驱动层异常不受 URL 对象打码保护）",
+          "URL 对象 set(password=...) 与正则回填对历史边缘形态（用户手工配置里残留 *** 但无密文、URL 无 userinfo 段）语义有差异，需边界用例锁定",
+          "cli/meta 链路 db 参数类型放宽（str | URL）波及 steps.py/common.py 多处签名，需保持 meta meta 两步式行为逐字节不变"
+        ],
+        "ownFiles": [
+          "src/govio/crypto.py",
+          "src/govio/observe_data/config.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/config.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/meta/",
+          "tests/",
+          "docs/specs/config.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/metadata.md",
+          "AGENTS.md",
+          "docs/tasks/P1-credential-single-source/"
+        ]
+      },
+      {
+        "id": "P2",
+        "dir": "docs/tasks/P2-connection-test",
+        "title": "连接测试标准化：dbtest.test_connection + DatabaseManager.ping + onboard --test-datasource（只测不落盘）",
+        "status": "pending",
+        "dependsOn": [
+          "P1"
+        ],
+        "batch": 2,
+        "goal": "提供配置前验证数据库连通性的标准功能：test_connection(url, password, connect_args) 以 URL 对象建连实测 SELECT 1 返回结构化结果；onboard --test-datasource 非交互只测不落盘；交互流添加数据源后即测；DatabaseManager.ping 供已落盘数据源程序化测试",
+        "background": "现状 onboard（交互与 --add-datasource 非交互）保存前不验证连接可用性，配错 host/端口/密码要到 observe load 或 import-schema 时才暴露，报错位置远离配置位置；round9 N1 与本轮 P1 已把凭据解析收敛单点（resolve_credential 返回 URL 对象），测试函数可直接复用该基座",
+        "deliverables": [
+          "新增 src/govio/dbtest.py（基座层，与 dburl.py 同层）：test_connection(url, password=None, connect_args=None, timeout=10) -> ConnectionTestResult(ok: bool, message: str)；SQLAlchemy 源 create_engine(URL 对象).connect() + SELECT 1（mysql/postgres/trino 通吃）；duckdb:// 单独路径（文件/目录存在性 + read_only 打开 + SELECT 1）；按方言尽力注入连接超时（mysql/pg connect_timeout、trino http timeout，尽力失败回退无超时并如实标注）；异常经 mask_password 收敛为一行可读消息，不抛堆栈、不含明文密码",
+          "DatabaseManager.ping(datasource) 薄封装：复用 resolve_credential + test_connection，测已落盘数据源（observe 侧程序化入口，本轮不加 CLI 子命令）",
+          "onboard 非交互：--test-datasource 布尔开关（配 --url，可选 --password/--connect-args），只测试不落盘——成功 ✅ 退出 0，失败 ❌ + 脱敏原因退出非零；旗标校验：与 --add-datasource/--remove-datasource/--backend 及图后端专属旗标互斥、--url 必填；cli/main.py 装配与 dispatch",
+          "onboard 交互流（prompt_datasource_config）：添加数据源后自动测试一次连接，失败展示脱敏错误并询问是否仍要保存（默认否，可重试）；成功一行 ✅ 不打扰",
+          "文档同步：docs/specs/cli.md（--test-datasource 旗标与交互测试行为）、docs/specs/observe-data.md（dbtest 模块与 ping）、docs/specs/README.md + AGENTS.md File Organization（dbtest.py 模块清单）、skills 中 onboard 用法相关 SKILL.md"
+        ],
+        "acceptance": [
+          "--test-datasource 可用 URL 退出 0；密码错误/主机不可达/端口错误退出非零且一行可读脱敏报错；全程 config.yaml 零写入（既有配置逐字节不变）",
+          "duckdb/mysql/postgres/trino 四源类型均可测（wslc 真实库 integration 用例 + 本地 duckdb 单元用例）",
+          "测试输出、异常消息、进程内中间态均不含明文密码（用例断言）",
+          "超时生效：不可达主机在设定超时内返回，不长时间挂起",
+          "交互流测试失败可重试或放弃，放弃不落盘；--help 列出新旗标",
+          "新增用例：旗标组合校验矩阵、test_connection 各源类型分支（含 duckdb 路径不存在/被锁）、ping 复用、报错脱敏断言；门禁三连 + 全量 pytest 绿"
+        ],
+        "nonGoals": [
+          "不加 observe ping/test 独立 CLI 子命令（DatabaseManager.ping 为程序化入口，后续有需求再立项命令面）",
+          "--test-datasource 不支持按已落盘数据源名测试（owner 决策 1：只测不落盘；已落盘测试走 ping）",
+          "不测图后端连通性（falkordb/ladybug 不在本任务范围，仅 SQL 数据源）",
+          "不做连接池/复用优化（每次测试独立建连即弃）"
+        ],
+        "risks": [
+          "--password 走 argv 存在 ps 可见性：与现状 --add-datasource --password 一致，不新增泄漏面；文档提示优先交互流输入",
+          "方言超时注入差异大（trino http timeout 与 mysql connect_timeout 机制不同），尽力而为口径需在 dbtest.py 模块注释与 spec 中如实写明",
+          "SELECT 1 对权限受限账号可能失败（有连接权但无 SELECT 权），报错消息需能区分「连不上」与「连上但探测语句失败」"
+        ],
+        "ownFiles": [
+          "src/govio/dbtest.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/main.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/README.md",
+          "AGENTS.md",
+          "skills/",
+          "docs/tasks/P2-connection-test/"
+        ]
+      }
+    ]
+  },
   "backlog": [
     {
       "id": "B1",
