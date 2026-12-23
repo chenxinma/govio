@@ -4,7 +4,7 @@ from typing import Any
 
 import questionary
 
-from govio.crypto import encrypt_value, parse_password_from_url
+from govio.crypto import encrypt_value, extract_and_encrypt, parse_password_from_url
 
 from .config import ConfigManager
 
@@ -121,48 +121,16 @@ def parse_cli_connect_args(pairs: list[str] | None) -> dict[str, Any]:
 def _encrypt_url_password(url: str) -> dict[str, Any]:
     """解析 URL 中的密码并加密，返回存储字段
 
+    委托 crypto.extract_and_encrypt（凭据「提取加密」单点），与 ConfigManager
+    迁移（cli/config.py::_migrate_passwords）共用同一实现。
+
     Args:
         url: 原始连接 URL
 
     Returns:
         dict: 包含 url（脱敏）和 encrypted_password（若有密码）
     """
-    masked_url, password = parse_password_from_url(url)
-    result: dict[str, Any] = {"url": masked_url}
-    if password:
-        result["encrypted_password"] = encrypt_value(password)
-    return result
-
-
-def _attach_password(url: str, password: str) -> str:
-    """将独立传入的密码嵌入无密码的 URL（scheme://user@host 形式）
-
-    Args:
-        url: 不含密码的连接 URL
-        password: 数据源密码
-
-    Returns:
-        str: 嵌入密码后的完整 URL
-
-    Raises:
-        ValueError: URL 中已含密码或格式不支持嵌入
-    """
-    _, existing = parse_password_from_url(url)
-    if existing:
-        raise ValueError("URL 中已包含密码，请勿同时使用 --password")
-
-    scheme_sep = url.find("://")
-    if scheme_sep == -1:
-        raise ValueError(f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）")
-    at_pos = url.find("@", scheme_sep + 3)
-    if at_pos == -1:
-        raise ValueError(f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}")
-
-    user_part = url[scheme_sep + 3 : at_pos]
-    if ":" in user_part:
-        # user: 空密码占位形式，直接在冒号后补密码
-        return f"{url[: scheme_sep + 3]}{user_part}{password}{url[at_pos:]}"
-    return f"{url[: scheme_sep + 3]}{user_part}:{password}{url[at_pos:]}"
+    return extract_and_encrypt(url)
 
 
 def _apply_add_datasource(
@@ -180,7 +148,7 @@ def _apply_add_datasource(
         name: 数据源名称
         url: 连接 URL（可含密码，存储时自动脱敏并加密）
         connect_args: 连接参数
-        password: 独立传入的密码（URL 不含密码时嵌入）
+        password: 独立传入的密码（URL 不含密码时独立加密存储，不拼接进 URL）
         overwrite: 是否允许覆盖同名数据源
 
     Returns:
@@ -196,13 +164,26 @@ def _apply_add_datasource(
         raise ValueError(f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）")
 
     if password:
-        url = _attach_password(url, password)
+        # 独立密码路径：校验 URL 不含密码后独立加密存储（不再拼接 URL）。
+        # 原 _attach_password 把 --password 直接拼进 URL 再被正则拆出（先拼后拆
+        # 绕路），且不做 percent-encoding——密码含 @ : / # % 或非 ASCII 时产出
+        # 坏 URL（真 bug）。现独立存 encrypted_password，建连时由
+        # crypto.resolve_credential 经 URL.set(password=...) 回填，特殊字符往返无损。
+        _, existing = parse_password_from_url(url)
+        if existing:
+            raise ValueError("URL 中已包含密码，请勿同时使用 --password")
 
     datasources: dict[str, Any] = dict(config.get("datasources") or {})
     if name in datasources and not overwrite:
         raise ValueError(f"数据源 '{name}' 已存在，使用 --overwrite 覆盖")
 
-    ds_entry = _encrypt_url_password(url)
+    if password:
+        ds_entry: dict[str, Any] = {
+            "url": url,
+            "encrypted_password": encrypt_value(password),
+        }
+    else:
+        ds_entry = _encrypt_url_password(url)
     ds_entry["connect_args"] = dict(connect_args or {})
     datasources[name] = ds_entry
     config["datasources"] = datasources
@@ -244,7 +225,7 @@ def add_datasource(
         name: 数据源名称
         url: 连接 URL（可含密码，存储时自动脱敏并加密）
         connect_args: 连接参数
-        password: 独立传入的密码（URL 不含密码时嵌入）
+        password: 独立传入的密码（URL 不含密码时独立加密存储，不拼接进 URL）
         overwrite: 是否允许覆盖同名数据源
         config_manager: 配置管理器（默认使用全局配置）
 

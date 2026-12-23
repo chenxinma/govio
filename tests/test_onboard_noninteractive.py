@@ -15,8 +15,13 @@ class _ExplodingQuestionary:
 
 @pytest.fixture
 def cm(monkeypatch, tmp_path):
-    """隔离配置文件与加密，questionary 一律炸掉"""
+    """隔离配置文件与加密，questionary 一律炸掉
+
+    encrypt_value 双点位打桩：onboard 模块级引用（--password 独立存储路径）
+    与 crypto 模块级引用（extract_and_encrypt 内部调用，URL 含密码路径）。
+    """
     import govio.cli.onboard as onboard_module
+    import govio.crypto as crypto_module
     from govio.cli.config import ConfigManager
 
     config_path = tmp_path / ".govio" / "config.yaml"
@@ -24,6 +29,7 @@ def cm(monkeypatch, tmp_path):
         onboard_module, "ConfigManager", lambda: ConfigManager(config_path)
     )
     monkeypatch.setattr(onboard_module, "encrypt_value", lambda p: f"enc:{p}")
+    monkeypatch.setattr(crypto_module, "encrypt_value", lambda p: f"enc:{p}")
     monkeypatch.setattr(onboard_module, "questionary", _ExplodingQuestionary())
     return ConfigManager(config_path)
 

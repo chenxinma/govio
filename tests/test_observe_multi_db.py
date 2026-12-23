@@ -9,12 +9,15 @@
 打桩 create_engine / pandas.read_sql，不依赖真实数据库（仅驱动可用性用例离线创建引擎）。
 """
 
+import secrets
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 import sqlalchemy
+from sqlalchemy.engine import URL, make_url
 
+from govio import crypto
 from govio.observe_data.config import DataSourceConfig
 from govio.observe_data.core.database import DatabaseManager, _resolve_sqlalchemy_target
 from govio.observe_data.tools.load_dataframe import load_dataframe
@@ -75,8 +78,15 @@ from govio.observe_data.tools.load_dataframe import load_dataframe
     ],
 )
 def test_resolve_sqlalchemy_target(url, expected_url, expected_args):
-    """无驱动限定的 scheme 归一到已安装驱动，trino+http(s) 归一为 trino://，其余原样返回。"""
-    assert _resolve_sqlalchemy_target(url) == (expected_url, expected_args)
+    """无驱动限定的 scheme 归一到已安装驱动，trino+http(s) 归一为 trino://，其余原样返回。
+
+    入参 / 返回均为 SQLAlchemy URL 对象（round10 P1：scheme 改写用 url.set(drivername=...)，
+    密码随 URL 对象保留、不做字符串拼接）。
+    """
+    result_url, result_args = _resolve_sqlalchemy_target(make_url(url))
+    assert isinstance(result_url, URL)
+    assert result_url.render_as_string(hide_password=False) == expected_url
+    assert result_args == expected_args
 
 
 def test_normalized_urls_resolve_with_installed_drivers():
@@ -86,7 +96,7 @@ def test_normalized_urls_resolve_with_installed_drivers():
         ("postgresql://u:p@h:5432/db", "postgresql"),
         ("trino://u@h:8080/catalog", "trino"),
     ]:
-        sa_url, _ = _resolve_sqlalchemy_target(url)
+        sa_url, _ = _resolve_sqlalchemy_target(make_url(url))
         engine = sqlalchemy.create_engine(sa_url)
         assert engine.dialect.name == dialect
         engine.dispose()
@@ -135,7 +145,7 @@ def engine_calls(monkeypatch) -> dict:
 
 
 def test_create_engine_receives_normalized_postgres_url(engine_calls):
-    """postgres URL 归一后传给 create_engine，config.connect_args 原样透传。"""
+    """postgres URL 归一后以 URL 对象传给 create_engine，config.connect_args 原样透传。"""
     manager = DatabaseManager(
         {
             "pg": DataSourceConfig(
@@ -145,7 +155,12 @@ def test_create_engine_receives_normalized_postgres_url(engine_calls):
         }
     )
     manager.get_engine("pg")
-    assert engine_calls["url"] == "postgresql+psycopg://u:p@h:5432/db"
+    url = engine_calls["url"]
+    assert isinstance(url, URL)
+    assert (
+        url.render_as_string(hide_password=False)
+        == "postgresql+psycopg://u:p@h:5432/db"
+    )
     assert engine_calls["connect_args"] == {"sslmode": "require"}
 
 
@@ -160,7 +175,9 @@ def test_create_engine_trino_https_merges_connect_args(engine_calls):
         }
     )
     manager.get_engine("trino")
-    assert engine_calls["url"] == "trino://u@h:8443/catalog"
+    url = engine_calls["url"]
+    assert isinstance(url, URL)
+    assert url.render_as_string(hide_password=False) == "trino://u@h:8443/catalog"
     assert engine_calls["connect_args"] == {"http_scheme": "https", "verify": False}
 
 
@@ -175,7 +192,9 @@ def test_create_engine_trino_http_merges_connect_args(engine_calls):
         }
     )
     manager.get_engine("trino")
-    assert engine_calls["url"] == "trino://u@h:8080/catalog"
+    url = engine_calls["url"]
+    assert isinstance(url, URL)
+    assert url.render_as_string(hide_password=False) == "trino://u@h:8080/catalog"
     # config.connect_args 同名键覆盖归一注入值
     assert engine_calls["connect_args"] == {"http_scheme": "https"}
 
@@ -184,7 +203,91 @@ def test_create_engine_mysql_alias_without_driver_suffix(engine_calls):
     """mysql://（无驱动限定）归一为 mysql+pymysql://。"""
     manager = DatabaseManager({"my": DataSourceConfig(url="mysql://u:p@h:3306/db")})
     manager.get_engine("my")
-    assert engine_calls["url"] == "mysql+pymysql://u:p@h:3306/db"
+    url = engine_calls["url"]
+    assert isinstance(url, URL)
+    assert url.render_as_string(hide_password=False) == "mysql+pymysql://u:p@h:3306/db"
+
+
+# ---------------------------------------------------------------------------
+# 凭据纪律：URL 对象建连（无明文密码字符串进 create_engine）+ 特殊字符往返
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_key(tmp_path, monkeypatch):
+    """真实 Fernet 密钥落 tmp（不触碰 ~/.govio/.key）。"""
+    monkeypatch.setattr(crypto, "DEFAULT_KEY_PATH", tmp_path / ".key")
+    return tmp_path / ".key"
+
+
+def test_create_engine_receives_url_object_not_string(engine_calls):
+    """create_engine 收到 URL 对象而非明文密码字符串（运行期密码去字符串化核心）。"""
+    manager = DatabaseManager({"my": DataSourceConfig(url="mysql://u:p@h:3306/db")})
+    manager.get_engine("my")
+    assert isinstance(engine_calls["url"], URL)
+    assert not isinstance(engine_calls["url"], str)
+
+
+def test_observe_special_char_password_round_trip(engine_calls, fake_key):
+    """特殊字符密码（@ : / # % 及非 ASCII）经脱敏+加密落盘 → observe 链建连回填无损。
+
+    覆盖 _attach_password 编码 bug 修复：密码不再直接拼进 URL 字符串，
+    经 URL.set(password=...) 回填，percent-encoding 由 SQLAlchemy 处理。
+    """
+    base = secrets.token_urlsafe(6)
+    secrets_list = [
+        f"{base}@{base}",
+        f"{base}:{base}",
+        f"{base}/{base}",
+        f"{base}#{base}",
+        f"{base}%{base}",
+        f"{base}中文密码{base}",
+    ]
+    for secret in secrets_list:
+        config = DataSourceConfig(
+            url="mysql+pymysql://root:***@h:3306/db",
+            encrypted_password=crypto.encrypt_value(secret),
+        )
+        manager = DatabaseManager({"my": config})
+        manager.get_engine("my")
+        url = engine_calls["url"]
+        assert isinstance(url, URL)
+        assert url.password == secret, secret  # 往返无损
+        assert secret not in str(url), secret  # str 自动打码
+
+
+def test_engine_url_str_auto_masks_password(fake_key):
+    """真实引擎 str(engine.url) 自动脱敏（验收：无明文密码 URL 字符串）。"""
+    secret = secrets.token_urlsafe(8) + "@" + secrets.token_urlsafe(4)
+    config = DataSourceConfig(
+        url="mysql+pymysql://root:***@h:3306/db",
+        encrypted_password=crypto.encrypt_value(secret),
+    )
+    sa_url, _ = _resolve_sqlalchemy_target(config.sqlalchemy_url)
+    engine = sqlalchemy.create_engine(sa_url)  # 离线创建，不发起连接
+    try:
+        assert secret not in str(engine.url)
+        assert "***" in str(engine.url)
+        assert engine.url.password == secret  # 进程内明文可用
+    finally:
+        engine.dispose()
+
+
+def test_ensure_masked_url_without_encrypted_password_readable_error():
+    """observe 链：脱敏 URL 缺 encrypted_password → 带数据源名的可读报错。
+
+    P1 缺陷修复：旧 resolved_url 静默返回含 *** 的 URL，create_engine 以难解
+    方式失败；现由 resolve_credential 边界处理，_ensure 用真实数据源名再包一层。
+    """
+    manager = DatabaseManager(
+        {"mydb": DataSourceConfig(url="mysql+pymysql://u:***@h:3306/db")}
+    )
+    with pytest.raises(RuntimeError) as exc_info:
+        manager.get_engine("mydb")
+    msg = str(exc_info.value)
+    assert "初始化数据源 'mydb' 失败" in msg
+    assert "encrypted_password" in msg
+    assert "onboard --add-datasource --overwrite" in msg
 
 
 # ---------------------------------------------------------------------------

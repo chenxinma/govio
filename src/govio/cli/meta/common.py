@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from trino.auth import BasicAuthentication
 
 from govio.crypto import mask_password, parse_password_from_url
@@ -38,16 +38,18 @@ def _describe_duckdb_schemas(db_path: str) -> str:
 
 
 def _build_metadata_loader(
-    source: str, db: str, schemas: list[str], datasource_name: str
+    source: str, db: str | URL, schemas: list[str], datasource_name: str
 ) -> MetadataLoader:
     """按 --source 构造元数据加载器。
 
     duckdb 的 db 为文件路径；mysql / postgres / trino 的 db 为连接 URL，
-    scheme 必须与 --source 匹配（格式见 docs/specs/cli.md）。
+    可为字符串（meta meta --db 用户形态）或已解析的 SQLAlchemy URL 对象
+    （import-schema 链传 URL 对象，消除拼→拆往返），scheme 必须与 --source
+    匹配（格式见 docs/specs/cli.md）。
 
     Args:
         source: 信息来源（duckdb / mysql / postgres / trino）
-        db: DuckDB 文件路径，或 mysql / postgres / trino 连接 URL
+        db: DuckDB 文件路径，或 mysql / postgres / trino 连接 URL（str | URL）
         schemas: 导入的 schema 列表（非 TDS 导入的实际过滤范围）
         datasource_name: 数据源名（全限定前缀与 Datasource / OWNS 归属）
 
@@ -62,19 +64,26 @@ def _build_metadata_loader(
     if source not in SOURCE_URL_SCHEMES:
         raise ValueError(f"不支持的信息来源: {source}")
 
-    # 报错中的 URL 一律脱敏（凭据纪律，打码口径同 parse_password_from_url）
-    masked_db, db_password = parse_password_from_url(db)
-    try:
-        url = make_url(db)
-    except Exception as e:
-        # from None：不保留 sqlalchemy 原始异常链（其消息含未脱敏 URL，
-        # 任何路径全栈打印都会泄漏；PR #32 评审风险 3）
-        reason = mask_password(" ".join(str(e).split()), db_password)
-        raise ValueError(
-            mask_password(
-                f"--db 不是合法的连接 URL: {masked_db}（{reason}）", db_password
-            )
-        ) from None
+    # 把 db 解析为 URL 对象：str 走 make_url（失败给脱敏可读报错），URL 直用
+    if isinstance(db, URL):
+        url = db
+    else:
+        masked_db, db_password = parse_password_from_url(db)
+        try:
+            url = make_url(db)
+        except Exception as e:
+            # from None：不保留 sqlalchemy 原始异常链（其消息含未脱敏 URL，
+            # 任何路径全栈打印都会泄漏；PR #32 评审风险 3）
+            reason = mask_password(" ".join(str(e).split()), db_password)
+            raise ValueError(
+                mask_password(
+                    f"--db 不是合法的连接 URL: {masked_db}（{reason}）", db_password
+                )
+            ) from None
+
+    # 报错中的 URL 一律脱敏（凭据纪律）：统一用 URL 对象字段（str/repr 同款打码口径）
+    db_password = url.password
+    masked_db = url.render_as_string(hide_password=True)
 
     # scheme 匹配大小写不敏感（与 observe 的 scheme.lower() 归一行为一致）
     if url.drivername.lower() not in SOURCE_URL_SCHEMES[source]:

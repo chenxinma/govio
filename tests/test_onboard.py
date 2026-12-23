@@ -256,8 +256,13 @@ class TestCliDatasource:
 
     @pytest.fixture
     def cm(self, monkeypatch, tmp_path):
-        """隔离配置文件与加密密钥"""
+        """隔离配置文件与加密密钥
+
+        encrypt_value 双点位打桩：onboard 模块级引用（--password 独立存储路径）
+        与 crypto 模块级引用（extract_and_encrypt 内部调用，URL 含密码路径）。
+        """
         import govio.cli.onboard as onboard_module
+        import govio.crypto as crypto_module
         from govio.cli.config import ConfigManager
 
         config_path = tmp_path / ".govio" / "config.yaml"
@@ -265,6 +270,7 @@ class TestCliDatasource:
             onboard_module, "ConfigManager", lambda: ConfigManager(config_path)
         )
         monkeypatch.setattr(onboard_module, "encrypt_value", lambda p: f"enc:{p}")
+        monkeypatch.setattr(crypto_module, "encrypt_value", lambda p: f"enc:{p}")
         return ConfigManager(config_path)
 
     def test_add_datasource_basic(self, cm):
@@ -301,14 +307,23 @@ class TestCliDatasource:
         assert saved["datasources"]["ds1"]["connect_args"] == {}
 
     def test_add_datasource_password_separate(self, cm):
-        """--password 单独提供时嵌入 URL 后加密"""
+        """--password 单独提供时不拼接 URL，独立加密存储（round10 P1）
+
+        旧 _attach_password 把密码直接拼进 URL（特殊字符不编码，真 bug）；
+        现 URL 原样落盘（无密码位），密码独立存 encrypted_password，建连时
+        由 crypto.resolve_credential 经 URL.set(password=...) 回填。
+        """
         from govio.cli.onboard import add_datasource
 
         entry = add_datasource(
             "pg", "postgresql://user@host:5432/db", password="s3cret"
         )
-        assert entry["url"] == "postgresql://user:***@host:5432/db"
+        assert entry["url"] == "postgresql://user@host:5432/db"
         assert entry["encrypted_password"] == "enc:s3cret"
+
+        saved = cm.load()
+        assert saved["datasources"]["pg"]["url"] == "postgresql://user@host:5432/db"
+        assert saved["datasources"]["pg"]["encrypted_password"] == "enc:s3cret"
 
     def test_add_datasource_password_conflict(self, cm):
         """URL 已含密码时再传 password 报错"""
@@ -411,3 +426,87 @@ class TestCliDatasource:
             add_name="prod", url="duckdb:///b.duckdb", overwrite=True
         )
         assert cm.load()["datasources"]["prod"]["url"] == "duckdb:///b.duckdb"
+
+
+class TestPasswordRoundTrip:
+    """round10 P1 验收：特殊字符密码经 onboard --password → 落盘 → 建连往返无损。
+
+    覆盖 _attach_password 编码 bug 修复：密码含 @ : / # % 或非 ASCII 时，旧实现
+    直接拼进 URL 产出坏 URL；新实现独立加密存储，建连时经 URL.set(password=...)
+    回填（percent-encoding 由 SQLAlchemy 处理）。真实 Fernet 密钥落 tmp
+    （不触碰 ~/.govio/.key），测试密码运行期生成（GitGuardian：不落明文字面量）。
+    """
+
+    @pytest.fixture
+    def real_key_cm(self, monkeypatch, tmp_path):
+        """真实加密密钥 + 隔离配置文件（不打桩 encrypt_value，走真 Fernet）。"""
+        import govio.cli.onboard as onboard_module
+        import govio.crypto as crypto_module
+        from govio.cli.config import ConfigManager
+
+        monkeypatch.setattr(crypto_module, "DEFAULT_KEY_PATH", tmp_path / ".key")
+        config_path = tmp_path / ".govio" / "config.yaml"
+        monkeypatch.setattr(
+            onboard_module, "ConfigManager", lambda: ConfigManager(config_path)
+        )
+        return ConfigManager(config_path)
+
+    @pytest.mark.parametrize(
+        "password_factory",
+        [
+            lambda b: f"{b}@{b}",
+            lambda b: f"{b}:{b}",
+            lambda b: f"{b}/{b}",
+            lambda b: f"{b}#{b}",
+            lambda b: f"{b}%{b}",
+            lambda b: f"{b}中文密码{b}",
+        ],
+    )
+    def test_onboard_password_to_observe_and_import_schema_round_trip(
+        self, real_key_cm, password_factory
+    ):
+        """onboard --password 落盘 → observe sqlalchemy_url / import-schema
+        resolve_credential 两条建连链均往返无损，且全程输出无明文密码。"""
+        import secrets
+
+        from govio.cli.onboard import add_datasource
+        from govio.crypto import resolve_credential
+        from govio.observe_data.config import DataSourceConfig
+
+        base = secrets.token_urlsafe(6)
+        password = password_factory(base)
+
+        # 1. onboard --password 独立密码路径落盘（URL 不含密码位）
+        entry = add_datasource(
+            "pg", "postgresql://user@host:5432/db", password=password
+        )
+        assert entry["url"] == "postgresql://user@host:5432/db"
+        assert password not in entry["url"]
+        assert password not in entry["encrypted_password"]
+
+        # 落盘形态复核（config.yaml 不含明文密码）
+        saved = real_key_cm.load()["datasources"]["pg"]
+        assert saved["url"] == "postgresql://user@host:5432/db"
+        assert password not in real_key_cm.config_path.read_text(encoding="utf-8")
+
+        # 2. observe 链：DataSourceConfig.sqlalchemy_url 回填无损
+        cfg = DataSourceConfig(
+            url=saved["url"],
+            connect_args=saved.get("connect_args", {}),
+            encrypted_password=saved["encrypted_password"],
+        )
+        url_obj = cfg.sqlalchemy_url
+        assert url_obj.password == password
+        assert password not in str(url_obj)
+        assert password not in repr(url_obj)
+
+        # 3. import-schema 链：crypto.resolve_credential 回填无损
+        url_obj2, secret = resolve_credential(
+            "pg", saved["url"], saved["encrypted_password"]
+        )
+        assert secret == password
+        assert url_obj2.password == password
+        assert url_obj2.host == "host"
+        assert url_obj2.port == 5432
+        assert url_obj2.database == "db"
+        assert password not in str(url_obj2)

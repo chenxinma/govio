@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+from sqlalchemy.engine import URL
 
 from govio.metadata.database import TDSLoader
 from govio.metadata.datasource import (
@@ -30,7 +31,7 @@ from .constants import SOURCE_LABELS
 def step_meta_export(
     output: Path,
     source: str,
-    db_path: str = "",
+    db_path: str | URL = "",
     db_display: str = "",
     schemas: list[str] | None = None,
     datasource_name: str = "",
@@ -42,8 +43,10 @@ def step_meta_export(
     """步骤：导出元数据（Datasource, PhysicalTable, Col, HAS_COLUMN, OWNS）。
 
     单次运行覆盖一种信息来源（TDS 或一个实际数据源：DuckDB / MySQL / PostgreSQL / Trino）。
-    db_path 语义随 source 变化：duckdb 为文件路径，mysql / postgres / trino 为连接 URL；
-    db_path 是**连接串**（mysql 等含明文密码），只进加载器，不进任何用户可见消息。
+    db_path 语义随 source 变化：duckdb 为文件路径（str），mysql / postgres / trino 为
+    连接目标——meta meta 传用户字符串（str），import-schema 传已回填密码的 SQLAlchemy
+    URL 对象（URL，消除拼→拆往返）。db_path 是**连接目标**（mysql 等含明文密码），
+    只进加载器，不进任何用户可见消息（URL 对象 str/repr 自动打码）。
     db_display 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识
     （凭据纪律见 docs/tasks/N1-import-schema-all-sources/FRD.md §4）。
 

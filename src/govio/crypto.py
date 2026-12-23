@@ -2,7 +2,15 @@
 
 使用 Fernet 对称加密保护配置文件中的数据库密码。
 密钥存储在 ~/.govio/.key，仅当前用户可读。
+
+凭据单点（round10 P1）：「URL→脱敏+加密」收敛为 extract_and_encrypt，
+「解密→回填建连」收敛为 resolve_credential（返回 SQLAlchemy URL 对象，
+str/repr 自动打码、percent-encoding 由 SQLAlchemy 处理，明文密码不再进入
+任何 URL 字符串）。make_url 用函数内导入，避免模块级新增 sqlalchemy 依赖、
+不破坏 import-linter 基座层契约。
 """
+
+from __future__ import annotations
 
 import logging
 import os
@@ -10,8 +18,12 @@ import re
 import stat
 import urllib.parse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cryptography.fernet import Fernet, InvalidToken
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import URL
 
 logger = logging.getLogger(__name__)
 
@@ -143,22 +155,104 @@ def mask_password(text: str, password: str | None) -> str:
     return _URL_USERINFO_RE.sub(rf"\1{MASK_PLACEHOLDER}", masked)
 
 
-def reconstruct_url(masked_url: str, password: str) -> str:
-    """将密码还原回脱敏 URL
+def extract_and_encrypt(url: str) -> dict[str, str]:
+    """从 URL 提取密码并加密，返回落盘存储字段（凭据「提取加密」单点）。
+
+    ConfigManager 迁移（cli/config.py::_migrate_passwords）与 onboard 写入
+    （cli/onboard.py::_encrypt_url_password）共用本函数，消除两处重复实现。
 
     Args:
-        masked_url: 脱敏后的 URL（密码位置为 ***）
-        password: 原始密码
+        url: 原始连接 URL（可能含明文密码）
 
     Returns:
-        str: 完整 URL
+        dict: ``{"url": 脱敏URL}``；URL 含密码时追加 ``"encrypted_password": 密文``。
+        无密码时只含 ``url`` 键（值为原 URL）。
     """
-    match = _URL_PASSWORD_RE.match(masked_url)
-    if not match:
-        return masked_url
+    masked_url, password = parse_password_from_url(url)
+    result: dict[str, str] = {"url": masked_url}
+    if password:
+        result["encrypted_password"] = encrypt_value(password)
+    return result
 
-    prefix, _, suffix = match.group(1), match.group(2), match.group(3)
-    return f"{prefix}{password}{suffix}"
+
+def resolve_credential(
+    ds_name: str, url: str, encrypted_password: str | None
+) -> tuple[URL, str | None]:
+    """把数据源凭据解析为 SQLAlchemy URL 对象（凭据「解密回填」单点）。
+
+    吸收 cli/meta/commands.py::_resolve_connection_url 的全部边界，并与
+    observe_data/config.py::DataSourceConfig.sqlalchemy_url 共用同一单点，
+    消除「解密+回填」的两份实现。返回 URL 对象而非明文 URL 字符串：
+    str()/repr() 自动打码（***）、percent-encoding 由 SQLAlchemy 处理，
+    明文密码不再进入任何 URL 字符串（特殊字符密码往返无损）。
+
+    边界处理：
+
+    - URL 已带明文密码（手工配置未脱敏）：直接使用，不重复回填；
+    - 脱敏 URL（密码位为 ***）缺 encrypted_password：可读报错；
+    - 解密失败（密钥不匹配 / 密文损坏）：可读报错，不回显密文/密码；
+    - 无密码位且无 encrypted_password（如 trino trust 认证）：URL 原样、密码 None；
+    - URL 不合法（make_url 解析失败）：脱敏可读报错，不抛堆栈、不带未脱敏 URL。
+
+    凭据纪律（docs/tasks/N1-import-schema-all-sources/FRD.md §4）：明文密码只
+    存在于返回的 URL 对象（进程内存，str/repr 自动打码）与返回的明文密码值中，
+    不得进入 argv / stdout / stderr / 日志 / 异常堆栈；报错一律脱敏。
+
+    Args:
+        ds_name: 数据源名（仅用于报错消息；空串时产出无名的通用报错，供
+            observe 侧 DatabaseManager 用真实数据源名再包一层）
+        url: config.datasources 中的连接 URL（可能已脱敏或含明文密码）
+        encrypted_password: Fernet 加密的密码（若有）
+
+    Returns:
+        tuple: (SQLAlchemy URL 对象, 明文密码或 None)。URL 对象 str/repr 自动打码
+
+    Raises:
+        ValueError: 脱敏 URL 缺 encrypted_password、解密失败或 URL 不合法
+            （可读一行式报错，不回显密文/密码）
+    """
+    from sqlalchemy.engine import make_url
+
+    label = f"数据源 '{ds_name}'" if ds_name else "数据源"
+    _, url_password = parse_password_from_url(url)
+
+    def _to_url(raw: str) -> URL:
+        """字符串 → URL 对象；解析失败抛脱敏可读报错（不带未脱敏 URL/堆栈）。"""
+        try:
+            return make_url(raw)
+        except Exception as e:
+            # from None：不保留 sqlalchemy 原始异常链（其消息含未脱敏 URL）
+            reason = mask_password(" ".join(str(e).split()), url_password)
+            masked = parse_password_from_url(raw)[0]
+            raise ValueError(
+                mask_password(
+                    f"{label}连接 URL 不合法: {masked}（{reason}）", url_password
+                )
+            ) from None
+
+    if url_password and url_password != MASK_PLACEHOLDER:
+        # URL 已带明文密码（手工配置未脱敏）：直接使用，不重复回填
+        url_obj = _to_url(url)
+        return url_obj, url_obj.password
+    if not encrypted_password:
+        if url_password:
+            # 脱敏 URL（密码位为 ***）但缺少 encrypted_password
+            raise ValueError(
+                f"{label}的 URL 密码已脱敏但缺少 encrypted_password，"
+                "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+            )
+        # 无密码位且无密文（如 trino trust 认证）：URL 原样返回
+        return _to_url(url), None
+    try:
+        password = decrypt_value(encrypted_password)
+    except ValueError:
+        raise ValueError(
+            f"{label}凭据解密失败（密钥不匹配或密文损坏），"
+            "请重新运行 onboard --add-datasource --overwrite 配置凭据"
+        ) from None
+    # 脱敏 URL 回填：URL.set(password=...) 取代 *** 位（percent-encoding 由
+    # SQLAlchemy 处理）；URL 无密码位时同样把密码补进 userinfo
+    return _to_url(url).set(password=password), password
 
 
 def is_encrypted(value: str) -> bool:
