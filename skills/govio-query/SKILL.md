@@ -407,6 +407,20 @@ govio-cli observe load --name bill_data --datasource dw --sql "SELECT sales_unit
 
 3 次后仍无结果，**必须停止**并告知"知识图谱中未找到相关数据"。
 
+## 查询失败处理
+
+`govio-cli query` 失败统一退出码 1，错误已可读，**不要用 `| tail`/`| head` 截断输出**（会丢掉关键原因，属重复试错）：
+
+- 非法 Cypher（保留字别名撞名、节点标签/边类型不存在、语法错误）：stderr 两行——
+  `❌ 查询失败: <原因>`（保留 `Parser exception:` / `Binder exception:` 与 offset，期望列表已折叠）
+  + `   提示: <可操作建议>`；此时 stdout 为空
+- 提示就是下一步动作：
+  - 保留字 → 换别名或用反引号包裹（`AS order_desc` / ``AS `desc` ``）
+  - 标签/边类型不存在 → 先查可用集合：`MATCH (n) RETURN DISTINCT label(n)`、
+    `MATCH ()-[r]->() RETURN DISTINCT type(r)`（或看 Step 0 的 `schema.md`），不要猜标签名
+- 需要完整原始错误与栈帧时用 `GOVIO_DEBUG=1 govio-cli query -c "..."`（退出码仍为 1）；
+  完整错误无论如何都写进 `~/.govio/logs/query_*.log`
+
 ## 输出纪律
 
 - 中间步骤**不要输出思考过程**，直接执行工具调用
