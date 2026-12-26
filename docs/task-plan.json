@@ -1714,6 +1714,8 @@
           "tests/",
           "docs/specs/cli.md",
           "docs/specs/graph.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
           "docs/tasks/Q2-graph-report-honest/"
         ]
       },
@@ -1753,6 +1755,8 @@
           "src/govio/graph/",
           "tests/",
           "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "skills/govio-query/SKILL.md",
           "docs/tasks/Q3-query-error-concise/"
         ]
       }
