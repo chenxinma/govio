@@ -1,7 +1,7 @@
 {
   "task": "Q1",
   "status": "done",
-  "summary": "meta rel 消假成功：表引用先唯一后缀补全（两段式/裸表名，仅内存，日志记映射 + 改写文件提示），0 命中/多候选不猜并给候选与全限定名指引；0 条有效关系不再写盘（既有 RELATES_TO.csv 逐字节不变、不存在则不创建），step_rel_export 返回 False、cmd_rel 退出码 1，成功文案逐字节不变。两份 JSON Schema 收紧四项（PhysicalTable/full_table_name 全限定名 pattern、derived 禁 source_tables、atomic source_tables minItems 1、FormatChecker 使 effective_from format:date 生效），5 份样例数据走真实加载路径逐份 PASS（metrics_sales_compass 8 处改 sales_compass.dws.*，opp_forecast_amt 按裁决补合成来源表）。文档五处同步（SKILL/specs cli/metadata/semantic-layer/install），golden 夹具 dm.orders→billing.dm.orders 后重捕获（diff 仅 node_id 与 full_table_name）。门禁：ruff check/format --check 全绿、lint-imports 5 kept 0 broken、pytest 966 passed/37 skipped（基线 945/37，+21）；真实 CLI e2e 3 条边与 govio-map/data/meta/RELATES_TO.csv 逐字节一致、两段式补全导出同字节、全不匹配退出 1 且 CSV md5 不变。",
+  "summary": "meta rel 消假成功：表引用先唯一后缀补全（两段式/裸表名，仅内存，日志记映射 + 改写文件提示），0 命中/多候选不猜并给候选与全限定名指引；0 条有效关系不再写盘（既有 RELATES_TO.csv 逐字节不变、不存在则不创建），step_rel_export 返回 False、cmd_rel 退出码 1，成功文案逐字节不变。两份 JSON Schema 收紧四项（PhysicalTable/full_table_name 全限定名 pattern、derived 禁 source_tables、atomic source_tables minItems 1、FormatChecker 使 effective_from format:date 生效），5 份样例数据走真实加载路径逐份 PASS（metrics_sales_compass 8 处改 sales_compass.dws.*，opp_forecast_amt 按裁决补合成来源表）。文档五处同步（SKILL/specs cli/metadata/semantic-layer/install），golden 夹具 dm.orders→billing.dm.orders 后重捕获（diff 仅 node_id 与 full_table_name）。门禁：ruff check/format --check 全绿、lint-imports 5 kept 0 broken、pytest 966 passed/37 skipped（基线 945/37，+21）；真实 CLI e2e 3 条边与 govio-map/data/meta/RELATES_TO.csv 逐字节一致、两段式补全导出同字节、全不匹配退出 1 且 CSV md5 不变。 round11 Q1 评审处置（9 项，父代理裁决）：❌ 文案改成因中性「关系文件校验失败（存在无法解析的表引用，或没有有效关系）」，cli.md 退出码表两行各写准输出并删自我引用；补两例「N 条有效 + 1 条表名错 → 整份失败、CSV 逐字节不变、退 1」；表引用无法解析的 warning 去掉误导性「跳过」；metric_schema 两个 allOf.if 补 required type（缺 type 不再假阳性要求在 source_tables）+ 用例；补全汇总告警附最多 3 条映射示例（逐条仍走 logger.info，CLI 默认不输出）；文档补录 metric 不做后缀补全、effective_from 空串非法（写 null）、含点表名 4 段以上限制；govio.metadata 导出 RelationshipValidationError。不修：metric 报错包装（nonGoals）、case-only 不匹配文案（存量口径）。门禁 969 passed/37 skipped，真实 CLI 复跑 bad 文件 rc=1 且 CSV md5 不变、三段式与 govio-map/data/meta/RELATES_TO.csv 逐字节一致。",
   "files": [
     "src/govio/metadata/relationship.py",
     "src/govio/metadata/relationship_schema.json",
@@ -23,6 +23,8 @@
     "docs/install.md",
     "skills/govio-meta/SKILL.md",
     "docs/tasks/Q1-meta-rel-strict/progress.md",
-    "docs/tasks/Q1-meta-rel-strict/status.json"
+    "docs/tasks/Q1-meta-rel-strict/status.json",
+    "src/govio/metadata/__init__.py",
+    "tests/test_lazy_imports.py"
   ]
 }

@@ -25,7 +25,7 @@
 | 文件 | 改动 |
 |---|---|
 | `src/govio/metadata/relationship.py` | 新增 `RelationshipValidationError(reasons: list[str])`；`_validate_table_exists(table_name, context) -> str \| None`（精确命中 → 唯一后缀补全，日志记映射并累计 `_autocompletions`；0/多候选累计 `_rejections`，候选列最多 10 个 + `…`，reason 含全限定名指引）；`_normalize_table_refs()` 在 schema 校验前做内存内归一（不回写用户文件）；`validate_table_and_columns` 用补全后的全限定名校验列/解析 ID；`load_relationships()` 0 关系抛异常（原空 DataFrame 兜底删除）；`_validate_schema` 传 `FormatChecker` |
-| `src/govio/cli/meta/steps.py` | `step_rel_export(...) -> bool`；捕获 `RelationshipValidationError` → stderr `❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv` + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）→ `return False`，**不调用 `repo.apply` / `repo.export_csv`**；既有 ❌ 分支统一 `return False`（文案不变，改走 stderr，与 metric/others 一致） |
+| `src/govio/cli/meta/steps.py` | `step_rel_export(...) -> bool`；捕获 `RelationshipValidationError` → stderr `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv`（评审处置后成因中性） + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）→ `return False`，**不调用 `repo.apply` / `repo.export_csv`**；既有 ❌ 分支统一 `return False`（改走 stderr，与 metric/others 一致） |
 | `src/govio/cli/meta/commands.py` | `cmd_rel`：`if not step_rel_export(...): sys.exit(1)`；成功文案逐字节不变 |
 | `src/govio/metadata/relationship_schema.json` | `table_ref.PhysicalTable` 增 `pattern: "^[^.]+\\.[^.]+\\.[^.]+$"` |
 | `src/govio/metadata/metric_schema.json` | `source_table.full_table_name` 同 pattern；`allOf` 的 `type=atomic` then 增 `source_tables.minItems: 1`；`type=derived` then 增 `not: {required: ["source_tables"]}` |
@@ -90,12 +90,12 @@ uv run python -m govio.cli meta rel --file data/chocolate_relationships.json --o
 # cmp → BYTE-IDENTICAL
 
 # 3) 两段式临时 JSON（chocolate.fact_sales 等 6 处引用）
-# 该文件表引用未使用全限定名 <datasource>.<schema>.<table>，已在内存中补全 6 处，建议直接改写文件
+# 该文件表引用未使用全限定名 <datasource>.<schema>.<table>，已在内存中补全 6 处（如 chocolate.fact_sales → chocolate.chocolate.fact_sales、…），建议直接改写文件
 # ✓ RELATES_TO 已导出: 3 个关系 来自[.../two-segment.json]
 # md5 eb06f844290dec5fc8f1d3857d637e4a  cmp → BYTE-IDENTICAL（与三段式文件导出一致）
 
-# 4) 全不匹配临时 JSON（chocolate.choclate.fact_sales 拼错 + 裸表名 fact_sales）
-# ❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv
+# 4) 全不匹配临时 JSON（chocolate.choclate.fact_sales 拼错）
+# ❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv
 #    - 关系 0 source: 表 'chocolate.choclate.fact_sales' 在 PhysicalTable 中没有任何后缀匹配；表引用必须是 <datasource>.<schema>.<table>（例：chocolate.chocolate.fact_sales）；现有全限定表名可用 govio-cli meta schema relationship 或 PhysicalTable.csv 查看
 # rc=1；RELATES_TO.csv md5 前后均为 eb06f844290dec5fc8f1d3857d637e4a、行数均为 4 → 逐字节不变
 ```
@@ -113,13 +113,58 @@ uv run python -m govio.cli meta rel --file data/chocolate_relationships.json --o
 3. 成功且有补全时额外打一条汇总告警「建议直接改写文件」（逐条映射：裸表名 warning、两段式 info，
    与任务书一致）。
 
+## 评审处置（round11 Q1 评审 9 项，父代理已裁决）
+
+| # | 评审项 | 处置 | 落点 |
+|---|---|---|---|
+| 1 | P2 文案误导：旧 ❌ 句同时覆盖「真的 0 有效关系」与「任一表引用无法解析导致整份失败」，读者会误以为所有引用都错 | **已修**：改成因中性文案 `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv`；退出码表拆成两行，各自写准输出（前者附候选列表原因，后者附最多 5 条原因并说明成因看原因行），删掉「stderr 同上 ❌ 行」的自我引用 | `steps.py`、`docs/specs/cli.md`、`skills/govio-meta/SKILL.md`、`tests/test_meta_rel_graph_compat.py`（3 处旧文案断言同步） |
+| 2 | P2 缺口测试：`cli.md` 已承诺「任一表引用无法解析，即使其它关系有效」退 1，但无用例覆盖「N 条有效 + 1 条表名错」 | **已修**：新增 3 条关系（2 有效 + 1 条 schema 名拼错 `local.mian.a`）用例——`step_rel_export` 返回 False、既有 RELATES_TO.csv 逐字节不变、无 ✓、原因是那一行；另补 CLI 层退出码 1 用例（不重复既有 0 关系的 cmd_rel 用例） | `tests/test_meta_rel_graph_compat.py`（`test_rel_export_one_unresolved_ref_fails_whole_file`、`test_cmd_rel_one_unresolved_ref_exits_1`） |
+| 3 | P2 过时措辞：`_validate_table_exists` 的 warning 末尾「跳过」与实际行为（整份文件失败）矛盾 | **已修**：改为「无法解析为全限定表名（整份文件失败）」，实测终端可见 | `src/govio/metadata/relationship.py` |
+| 4 | P2 schema 假阳性：metric `allOf` 两个 `if` 缺 `required: ["type"]`，缺 `type` 的对象两个 `if` 都空过 → derived 的 `then.not` 抛出 `should not be valid under {'required': ['source_tables']}`，掩盖真实缺陷 | **已修**：两个 `if` 各补 `required: ["type"]`；缺 `type` 现在只报 `'type' is a required property`（实测确认不含 `source_tables`） | `metric_schema.json`、`tests/test_metric_loader.py`（`test_missing_type_reports_type_not_source_tables`） |
+| 5 | P2 指标侧无指引：metric `pattern` 失败直接透出英文 jsonschema dump，`metadata.md` 只写了关系侧的宽容/严格分工 | **仅文档**（父代理裁决：nonGoals 明确本轮不改指标校验/补全，`metric.py` 报错包装不动）：`metadata.md` Metric Schema 小节补「指标侧不做后缀补全」对照段 | `docs/specs/metadata.md` |
+| 6 | P2 未文档化：`effective_from: ""` 经 `FormatChecker` 是硬失败（导出的 CSV 空单元格手抄成空串是现实路径） | **已修（文档）**：`effective_from` 说明补「空串同样非法，未取值请写 `null`」，保留 `type: ["string","null"]` + `format: date` 口径 | `docs/specs/metadata.md` |
+| 7 | P2 补全映射不可见：`meta` 命令未配 logging，逐条 `logger.info` 写不进任何地方；用户只见「已在内存中补全 N 处」却不知补了什么 | **已修**：汇总 warning 在 N 之后附最多 3 条映射示例（`MAX_LISTED_MAPPINGS`，超出 `、…` 收尾）；SKILL/cli/metadata 表述改为「逐条走 `logger.info`、CLI 默认不输出，成功时汇总告警示例 3 条」；测试断言汇总告警含 `如 schema.table1 → db.schema.table1` | `relationship.py`、`skills/govio-meta/SKILL.md`、`docs/specs/cli.md`、`docs/specs/metadata.md`、`tests/test_relationship.py` |
+| 8 | P2 文档限制：`pattern` 三段式使「表名 / schema 名含点」的表（4 段以上 `full_table_name`）既无法精确引用，也可能被后缀匹配补全成 4 段后死于英文 pattern 报错 | **已修（文档）**：Relationship Schema 小节加「已知限制」一行 | `docs/specs/metadata.md` |
+| 9 | minor（父代理授权越界）：`RelationshipValidationError` 是文档化的公开退出异常，但 `govio.metadata.__init__` 未导出，`govio.metadata.RelationshipValidationError` 抛 AttributeError | **已修**：`__all__` 与 `_LAZY_ATTRS` 照现有条目加两行；`test_lazy_imports.py` 的公开 API import 断言补该名 | `src/govio/metadata/__init__.py`、`tests/test_lazy_imports.py` |
+
+**明确不修项**：
+
+- metric 侧报错包装（把 jsonschema 英文 dump 中文化）：nonGoals 明确本轮不改指标校验/补全逻辑，只补文档（第 5 项）。
+- case-only 列名不匹配的 `logger.info` 文案：大小写敏感是存量口径（`_validate_column_exists` 先精确后 lowercase 匹配，命中即按实际列名归一），不改。
+- 父代理已核实「未验证项」无越界：本轮未触碰 `parser.py` / `graph_ops.py` / `graph/*` / `import_report.py`、未改动 `pyproject.toml` / `uv.lock`、golden 文件 diff 仍仅 node_id 与 `full_table_name`。
+
+### 评审处置后语义复跑（真实 CLI，临时目录 `D:/Work/gov-io/q1-review-tmp`，output 为 `govio-map/data/meta` 拷贝）
+
+```bash
+# A) 3 条关系里第 3 条表名拼错（chocolate.choclate.fact_sales）
+uv run --no-sync python -m govio.cli meta rel --file <tmp>/bad.json --output <tmp>/out
+# 关系 2 source: 表 'chocolate.choclate.fact_sales' 无法解析为全限定表名（整份文件失败）
+# ❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv
+#    - 关系 2 source: 表 'chocolate.choclate.fact_sales' 在 PhysicalTable 中没有任何后缀匹配；表引用必须是 <datasource>.<schema>.<table>（例：chocolate.chocolate.fact_sales）；现有全限定表名可用 govio-cli meta schema relationship 或 PhysicalTable.csv 查看
+# rc=1；RELATES_TO.csv md5 前后均 eb06f844290dec5fc8f1d3857d637e4a、行数均 4 → 逐字节不变
+
+# B) 正常三段式文件
+uv run --no-sync python -m govio.cli meta rel --file data/chocolate_relationships.json --output <tmp>/out2
+# ✓ RELATES_TO 已导出: 3 个关系 来自[data/chocolate_relationships.json]
+# cmp <tmp>/out2/RELATES_TO.csv govio-map/data/meta/RELATES_TO.csv → BYTE-IDENTICAL（同 md5 eb06f844…）
+
+# C) 两段式文件（验证第 7 项的映射示例）
+uv run --no-sync python -m govio.cli meta rel --file <tmp>/two-segment.json --output <tmp>/out3
+# 该文件表引用未使用全限定名 <datasource>.<schema>.<table>，已在内存中补全 6 处（如 chocolate.fact_sales → chocolate.chocolate.fact_sales、chocolate.dim_product → chocolate.chocolate.dim_product、chocolate.fact_sales → chocolate.chocolate.fact_sales、…），建议直接改写文件
+# ✓ RELATES_TO 已导出: 3 个关系 来自[.../two-segment.json]
+# cmp <tmp>/out3/RELATES_TO.csv govio-map/data/meta/RELATES_TO.csv → BYTE-IDENTICAL
+```
+
+评审处置后门禁：`ruff check src/ tests/` All checks passed、`ruff format --check src/ tests/` 134 files already formatted、
+`python -m pytest tests/ -q` **969 passed, 37 skipped**（基线 966/37，+3：两例整份失败 + 一例 metric 缺 type）。
+
 ## 遗留问题 / 观察
 
 - `data/` 被 `.gitignore` 忽略 → 样例对齐只在本地生效；`tests/test_sample_data_schema.py` 在
   无 `data/` 的环境（CI）自动 skip，PASS 证据以本文件的实测输出为准。
 - CLI 未配置 `logging`（`meta` 命令无 `basicConfig`），因此两段式补全的逐条映射（`info`）在终端
-  不可见，可见的是裸表名 `warning` 与汇总 `warning`；若要求逐条可见需给 CLI 加日志配置
-  （超出本轮 ownFiles 范围，未做）。
+  不可见；评审处置后汇总 `warning` 附最多 3 条映射示例（够定位补了什么），但仍不是逐条全量可见——
+  若要求逐条可见需给 CLI 加日志配置（超出本轮 ownFiles 范围，未做）。
 - `opp_forecast_amt` 属「手工输入 / 无源表」指标，本轮为满足 atomic `minItems: 1` 补了合成来源表；
   若将来真要支持该类指标，应另立 `type` 或单独立项放宽规则（本轮 nonGoals 不动 schema 根结构与
   type 词汇）。

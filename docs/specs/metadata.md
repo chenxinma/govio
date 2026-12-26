@@ -337,12 +337,14 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 | 环节 | 行为 |
 |---|---|
 | 全限定名精确命中 `full_table_name` | 原样使用 |
-| 缺前缀：`schema.table` / 裸 `table`，后缀匹配唯一 | 补全为全限定名；`logger.info` 记映射（裸表名升 `warning`），累计到 `loader._autocompletions` |
+| 缺前缀：`schema.table` / 裸 `table`，后缀匹配唯一 | 补全为全限定名；逐条映射走 `logger.info`（裸表名升 `warning`），累计到 `loader._autocompletions` |
 | 缺前缀但多候选 | 不猜：报出候选 `full_table_name`（单 context 最多 10 个 + `…`），抛 `RelationshipValidationError` |
 | 0 候选（含 4 段以上错位输入） | 不猜：报错含「表引用必须是 `<datasource>.<schema>.<table>`」指引 + 候选查看途径 |
 | 补全成功但用户文件 | 不写入（仅在内存中改） |
 
-成功且发生过补全时，loader 额外给一条汇总告警「该文件表引用未使用全限定名 …, 建议直接改写文件」。
+成功且发生过补全时，loader 额外给一条汇总告警「该文件表引用未使用全限定名 …, 已在内存中补全 N 处（如 a.b.c → x.a.b.c、…），建议直接改写文件」——**N 后附最多 3 条映射示例**
+（`MAX_LISTED_MAPPINGS`，超出以 `、…` 收尾）。逐条映射走 `logger.info`，且 `meta` 命令未配置 logging、
+终端默认不输出，因此示例是该告警存在的意义：用户不读日志也知道补了什么。
 
 `RelationshipValidationError(Exception)`（`reasons: list[str]`，每条一行可读原因）在两类情形抛出：
 
@@ -514,13 +516,19 @@ JSON Schema (draft-07) for metric definitions:
 - **metric**: requires `code`, `name`, `business_definition`, `type` (`"atomic"` | `"derived"`), `unit`, `data_type`, `source_layer` (`"DWD"` | `"DWS"` | `"DM"`)
   - `type == "atomic"` -> requires `source_tables`，且 `source_tables` `minItems: 1`（空数组不被接受）
   - `type == "derived"` -> requires `derived_from` + `formula`，且**禁止** `source_tables`（`not: {required: ["source_tables"]}`，对齐 [semantic-layer.md](../semantic-layer.md) 约束规则）
-  - `effective_from`: `type: ["string", "null"]` + `format: "date"`——`MetricLoader` 传 `jsonschema.FormatChecker()`，非法日期实测被拒
+  - `effective_from`: `type: ["string", "null"]` + `format: "date"`——`MetricLoader` 传 `jsonschema.FormatChecker()`，非法日期实测被拒；**空串 `""` 同样非法**（FormatChecker 对 `format: date` 失败），未取值请写 `null`（导出的 CSV 空单元格抄成手写 JSON 空串是现实路径）
 - **source_table**: requires `full_table_name`（`pattern: "^[^.]+\\.[^.]+\\.[^.]+$"` 强制全限定标识 `<datasource_name>.<schema>.<table>`）, optional `columns` array
 - **source_column**: requires `column_name`, `role` (`"measure"` | `"filter"` | `"dimension_ref"`)
 - **dimension**: requires `code`, `name`
 - **dimension_ref**: requires `code`, `usage_type` (`"filter"` | `"group"` | `"slice"`)
 
 文件路径：`src/govio/metadata/metric_schema.json`；可通过 `govio-cli meta schema metric` 输出，供外部 agent 生成标准指标定义。
+
+**指标侧不做后缀补全**：与 [RelationshipLoader](#relationshiploader) 的宽容通道不同，`MetricLoader` 没有任何
+表名归一逻辑——两段式 / 裸表名 `full_table_name` 会直接 `pattern` 失败，并透出 jsonschema 原文
+（`'schema.t_bill' does not match '^[^.]+\\.[^.]+\\.[^.]+$'` 一类英文消息，不改写成中文指引；
+本轮 nonGoals 明确不改指标侧校验/补全）。报错路径指向 `metrics[i].source_tables[j].full_table_name`，
+照提示改成 `<datasource_name>.<schema>.<table>` 即可。
 
 ---
 
@@ -589,6 +597,11 @@ JSON Schema (draft-07) for table relationship definitions（文件路径 `src/go
 先做唯一后缀补全（见上文 [RelationshipLoader](#relationshiploader) 的表引用解析小节）。
 两者不矛盾：schema 是对外契约（`meta schema relationship` 输出 / 外部校验器）、loader 侧宽容仅为手工文件的
 兼容通道，且补全成功会告警指引改写文件；无法补全时仍失败（见 [cli.md](cli.md) 的 `rel` Subcommand 节）。
+
+**已知限制**：`pattern` 的三段式口径使「表名或 schema 名自带点」的表（`full_table_name` 达 4 段以上）
+既无法被精确引用，也可能在裸 `table` / `schema.table` 后缀匹配里**命中 4 段名而被补全成 4 段**，随后死于
+同一 `pattern` 的英文报错。当前入仓数据无此形态；若将来出现，需要放宽 pattern（或改为在 loader 侧放弃
+pattern 而以 `PhysicalTable.full_table_name` 为准）——本轮不处理。
 
 ---
 

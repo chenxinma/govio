@@ -305,13 +305,13 @@ govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
 
 **前置条件**：`--output` 必须指向**已含** `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录（先跑 `meta meta`）。
 
-**表引用**：`source` / `target` 的 `PhysicalTable` 应为全限定名 `<datasource>.<schema>.<table>`（与 `PhysicalTable.full_table_name` 一致）。为兼容手工写的缺前缀文件，loader 会先按 `full_table_name.endswith("." + 表引用)` 做**唯一后缀匹配**：`schema.table`（缺目录段）与裸 `table`（缺两段）在唯一命中时补全为全限定名，日志显式记录映射（裸表名命中升 warning），成功时另给一条「建议直接改写文件」汇总提示；**补全只在内存，不改写用户 JSON 文件**。0 命中或多候选一律不猜：逐条报出输入名、候选 `full_table_name`（单个 context 最多 10 个，超出以 `…` 收尾）与「表引用必须是 `<datasource>.<schema>.<table>`」指引后失败退出。schema 侧仍严格（`relationship_schema.json` 的 `pattern` 要求全限定名，`govio-cli meta schema relationship` 输出即此口径）；两侧分工见 [metadata.md](metadata.md#relationship-schema-relationship_schemajson)。
+**表引用**：`source` / `target` 的 `PhysicalTable` 应为全限定名 `<datasource>.<schema>.<table>`（与 `PhysicalTable.full_table_name` 一致）。为兼容手工写的缺前缀文件，loader 会先按 `full_table_name.endswith("." + 表引用)` 做**唯一后缀匹配**：`schema.table`（缺目录段）与裸 `table`（缺两段）在唯一命中时补全为全限定名，逐条映射只走 `logger.info`（裸表名命中升 `warning`），成功时另给一条「建议直接改写文件」汇总告警并**附最多 3 条映射示例**（`如 schema.table → <datasource>.schema.table、…`；`meta` 命令未配 logging，`info` 在终端不输出，示例以告警形式可见）；**补全只在内存，不改写用户 JSON 文件**。0 命中或多候选一律不猜：逐条报出输入名、候选 `full_table_name`（单个 context 最多 10 个，超出以 `…` 收尾）与「表引用必须是 `<datasource>.<schema>.<table>`」指引后失败退出。schema 侧仍严格（`relationship_schema.json` 的 `pattern` 要求全限定名，`govio-cli meta schema relationship` 输出即此口径）；两侧分工见 [metadata.md](metadata.md#relationship-schema-relationship_schemajson)。
 
 | 情形 | 退出码 | 输出 |
 |---|---|---|
 | 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]` |
-| 任一表引用无法解析（0 命中 / 多候选），即使其它关系有效 | 1 | stderr 同上 ❌ 行 + 逐条原因（含输入名、候选、全限定名指引） |
-| 0 条有效关系（表引用/列全部不匹配） | 1 | stderr `❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv` + 最多 5 条原因（超出打 `…共 N 条`） |
+| 任一表引用无法解析（0 命中 / 多候选），即使其它关系有效 | 1 | stderr `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 逐条原因（含输入名、候选 `full_table_name`、全限定名指引） |
+| 0 条有效关系（表引用/列全部不匹配） | 1 | stderr 同一句中性的 ❌ 语句 + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）；具体成因看原因行（如 `关系 0 source: 列 'x' 不存在于 Col 数据中`） |
 | 缺 `PhysicalTable.csv` / `Col.csv` | 1 | stderr `❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta` |
 | 关系文件无法加载（不存在 / JSON 非法 / schema 校验失败） | 1 | stderr `❌ 无法加载关系文件: <原因>` |
 | 边引用完整性违规（`IngestViolationError`） | 1 | stderr `❌ <原因>` |
