@@ -419,6 +419,7 @@ Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supp
 | 模式 | 仅与 `--mode update` 搭配；与 `--mode rebuild` / `--mode clear` **互斥**（全量语义），互斥报错 → stderr + 退出码 1 |
 | 未知实体 | `❌ 未知实体: <名>；可用实体: <全集>` → stderr + 退出码 1 |
 | 端点完整性 | 导入边前先校验所选边 CSV 的端点 `node_id` 在**现图**存在（按端点标签分批 `WHERE n.id IN $ids`，批 ≤500）；图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 ID 集合；缺失 → `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动` → stderr + 退出码 1，**校验早于代际复制/upsert，图零改动** |
+| 端点须已在现图 | 即使本轮**同时**选中某节点标签与其边（如 `--only PhysicalTable,RELATES_TO`），端点仍须**已在现图**：门只看现图，不因本轮将写入而放行（owner R4 的严格侧口径） |
 | 依赖闭包 | **不自动展开**依赖节点（owner 2026-12-26 裁决）：缺端点就硬报错，提示先不带 `--only` 跑全量 |
 | assets | **不重新生成** assets（部分刷写时 assets 反映全量会误导），stdout 打印提示引导需要时跑完整 `meta graph` |
 | 校验报告 | 照常写 `import-report.json`：`applied` 只含所选实体，`graph_state` 仍给全量实测计数供对账，`changes` 只订阅所选实体（未选中实体的会话增量保留给下一次完整报告） |
@@ -462,7 +463,7 @@ CSV 兼容性（0.8.1 缺陷修复）：
 | `import_counts` | CSV 目录现状：各节点/边类型行数（`nodes` / `edges`）；与本次写不写图无关，`--only` 时仍为全量 |
 | `applied` | **本次真正交给图 loader 的行数**（`nodes` / `edges` 按实体名 + `totals` + `mode`）；`--only` 时只含所选实体；`backend: none` 时为 `null` |
 | `applied_reason` | `applied` 为 `null` 的原因（如「未配置 graph backend（backend=none），本次未向图写入」）；正常时为 `null` |
-| `graph_state` | **写图后对图后端实测的类型计数**：`nodes` / `edges`（按 graphmodel 声明实体，图中不存在的类型计 0）、`available`、`reason`、`queried_at`；不可查（库文件缺失/连接失败/语法差异/`backend: none`）时 `available=false` + `nodes`/`edges` 为 `null` + `reason` 字符串，**不抛异常、不改退出码、不影响报告落盘** |
+| `graph_state` | **写图后对图后端实测的类型计数**：`nodes` / `edges`（按 graphmodel 声明实体，图中不存在的类型计 0）、`available`、`reason`、`queried_at`；不可查（库文件缺失/连接失败/语法差异/`backend: none`）时 `available=false` + `nodes`/`edges` 为 `null` + `reason` 字符串，**不抛异常、不改退出码、不影响报告落盘**。`queried_at` 在 `backend: none` / 未发起查询时为 `null`，只有查询失败（`_error_state`）才填时间 |
 | `changes` | **仓储视角的本会话增量**（新增/更新/跳过/删除，`nodes` / `edges` 按类型 + `totals`） |
 | `checks` | 三项校验：`duplicate_node_ids` / `missing_required` / `orphan_edges`，每项含 `status`/`count`/`examples`（样例最多 5 条） |
 | `summary` | `status`（pass/fail）与计数汇总：`checks_total` / `checks_failed` / `changes_totals` / `applied_totals`（与 `changes_totals` 并列） |
@@ -474,6 +475,10 @@ loader 的行数，`graph_state` 是图里实测的对象数，三者本来就�
 但本轮仍把 3 行交给 loader（`applied.edges.RELATES_TO = 3`）且图里确有 3 条边
 （`graph_state.edges.RELATES_TO = 3`）。对账请以 `applied` + `graph_state` 为准，`changes`
 只说明仓储业务键的变化。
+
+`applied` 的取数源是**本轮交给 loader 的那个 `--output` 目录**（不是持久化仓储快照：仓储全局持久且
+`adopt_csv_dir` 不清理，共享仓储/多目录时快照会虚报——dirA 全量后再用只放几条边的 dirB 跑
+`meta graph`，`applied.nodes` 不得再报 dirA 的实体；`import_counts` / `checks` 仍是仓储快照的既有语义）。
 
 - `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零；`deleted` 仅源侧事实（表/列/标准随快照消失）计数，治理决策（贯标/关系/指标）永不自动删，图中幽灵留 `--mode rebuild` 清理
 - `--only` 时 `changes` 只订阅所选实体（`peek_changes(entities)` / `take_changes(entities)`）：未选中实体的会话增量不被取走，留给下一次完整报告；`--only` 不走 `diff`/`apply`，不会把未选中实体算进本轮 `changes`

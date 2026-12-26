@@ -139,6 +139,19 @@ govio-cli meta import-schema --datasource mydb --schemas main --output ./data/me
 
 `meta graph --mode`：`update` 增量 MERGE（默认）· `rebuild` 全量重建 · `clear` 只清空不导入。`meta import-schema --mode` 取值相同，但 **`clear` 不清空图库**（已知尖角：直传更新管线走重建分支，清空请用 `meta graph --mode clear`）。`--report <path>` 可改校验报告输出位置（默认 `<output>/import-report.json`）。
 
+### 只刷部分实体（`meta graph --only`）
+
+只补几条边/一类实体时，用 `--only` 避免重导全量（可重复累加）：
+
+```bash
+govio-cli meta graph --output ./data/meta --only RELATES_TO
+govio-cli meta graph --output ./data/meta --only RELATES_TO --only HAS_COLUMN
+```
+
+- **端点须已在现图**：所选边的端点 node_id 必须已在现图，缺失即 `❌ --only 端点校验失败：…`（退出码 1，图零改动、不留垃圾代文件）；不自动导入端点，先不带 `--only` 跑一次全量
+- **与 rebuild / clear 互斥**：`--only` 只能配 `--mode update`（默认），与 `--mode rebuild` / `--mode clear` 互斥报错退出码 1
+- **跳过 assets**：`--only` 不重新生成 assets（部分刷写时 assets 反映全量会误导），需要最新 assets 请跑一次完整 `meta graph`
+
 ## 数据标准推荐 → 人工定稿（COMPLIES_WITH）
 
 `meta recommend` 只产**推荐初稿**（每 schema 一份 `recommendations_<schema>.csv`），不产定稿边 `COMPLIES_WITH.csv`；贯标是治理决策，必须人工定稿：
@@ -181,10 +194,12 @@ meta → std → compliance → rel → metric → graph
 
 `meta graph` / `meta import-schema` 成功后自动在 `--output` 目录落盘 `import-report.json`（`--report <path>` 可指定别处）：
 
-- **import_counts**：各节点/边类型导入行数
-- **changes**：本次新增/更新/跳过/删除数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理）
+- **import_counts**：各节点/边类型导入行数（CSV 目录现状）
+- **applied**：本次真正交给图 loader 的行数（`nodes` / `edges` 按实体名 + `totals` + `mode`）；`--only` 时只含所选实体；`backend: none` 时为 `null`（原因见 `applied_reason`）
+- **graph_state**：写图后对图库**实测**的类型计数（`nodes` / `edges` 按实体名 + `available` / `reason` / `queried_at`）；`available: false` 时看 `reason`，不影响退出码
+- **changes**：**仓储视角的会话增量**（新增/更新/跳过/删除，`nodes` / `edges` 按类型 + `totals`）；`skipped` **不等于「未写入图」**——同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过（即幂等证据），但本轮仍交给了图 loader，本次真实写入请看 `applied`；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理
 - **checks**：`duplicate_node_ids` / `missing_required` / `orphan_edges` 三项校验；`status: fail` 时看 `examples` 定位
-- **summary**：`status`（pass/fail）汇总
+- **summary**：`status`（pass/fail）与计数汇总：`checks_total` / `checks_failed` / `changes_totals` / **`applied_totals`**
 
 解读与汇报：
 

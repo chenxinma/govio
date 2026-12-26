@@ -200,8 +200,13 @@ Ladybug 侧是 copy-on-write 代际基底上的 upsert，未选中实体原样�
 
 - Ladybug：先 `CALL SHOW_TABLES()` 取现有表名，未建表的标签直接按空集（避免 Binder
   `Table ... does not exist` 被误判为「查询失败」）；只读打开当前代（`LadybugGraph(read_only=True)`）
-- FalkorDB：ID 属性名为 `` `:ID(<Label>)` ``（与 bulk/upsert 写入口径一致），schema-less 下未存在的
-  标签匹配为空集
+- FalkorDB：**ID 口径存疑，实现走两段探测**。upsert 路径按属性 `` `:ID(<Label>)` `` 写入，故先按该
+  属性分批查；但 bulk 路径（`falkordb-bulk-loader --nodes-with-label`）的 `` `:ID(...)` `` 只是 CSV
+  标识列、**不落为图属性**（见 `metadata/caliber.py` 对 `:ID(...)` 非图库属性的判定），因此属性查询
+  异常或返回空集时**回退 `id(n)`（FalkorDB 原生节点 id）并返回其结果**；两条都拿不到则返回空集，
+  端点门按「缺失」退 1（安全侧：宁可失败也不放行写入）。回退路径必须被执行到，否则
+  `--mode rebuild`（bulk）之后的 `--only` 会因口径误判把全部端点报成缺失。
+  **FalkorDB 路径本机无服务、未做真机 e2e**，需在有服务的环境补验（见 progress.md 遗留风险）。
 - 图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 `:ID(...)` 集合
 
 缺失即 `❌ --only 端点校验失败：…`（缺失数 + ≤5 条示例 + 先跑全量的指引）→ stderr、退出码 1，

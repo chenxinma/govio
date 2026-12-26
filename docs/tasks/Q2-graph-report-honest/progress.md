@@ -145,15 +145,96 @@ exit 1；`--only RELATES_TO,NOPE` → `❌ 未知实体: NOPE；可用实体: �
 ## 门禁
 
 - `uv run --no-sync ruff check .` → All checks passed
-- `uv run --no-sync ruff format --check .` → 141 files already formatted
-- `uv run --no-sync python -m pytest tests/` → **984 passed, 37 skipped**（基线 969/37，+15）
+- `uv run --no-sync ruff format --check .` → 141 → **142** files already formatted（新增 `tests/test_graph_state.py`）
+- `uv run --no-sync lint-imports` → **5 kept, 0 broken**
+- `uv run --no-sync python -m pytest tests/` → **984 → 991 passed, 37 skipped**（+7：`tests/test_meta_graph_only.py` +2、`tests/test_graph_state.py` +5）
+
+## 评审处置（round11 Q2 评审 8 项，父代理裁决逐条落实）
+
+| 项 | 级别 | 处置 |
+|---|---|---|
+| P1 `applied` 取数源错误 | **必修** | `applied` 改由**本轮实际交给 loader 的 `--output` 目录**现读现算：新增 `import_report.read_applied_frames(csv_dir)`（用 `graphmodel` 的 `node_csv_files()` / `edge_csv_files()` 逐文件按 loader 同口径解析），`build_import_report` 的 `applied` 缺省分支从 `frames`（仓储快照）改为 `read_applied_frames(csv_dir)`，`--only` 照旧收窄；`import_counts` / `checks` 取数源**不变**（仓储快照，既有语义） |
+| P2-2 FalkorDB `:ID(<Label>)` 口径存疑 | P2 | `falkordb_node_ids` 改为两段探测：先按属性 `` `:ID(<Label>)` `` 查，**查询异常或返回空集时回退 `id(n)`** 并返回其结果；两条都拿不到返回空集 → 端点门按「缺失」退 1（安全侧）。回退抽为 `_falkordb_property_node_ids` / `_falkordb_native_node_ids`，`tests/test_graph_state.py` 钉住「属性命中不回退 / 空集回退 / 异常回退 / 两条都失败为空集 / 门退 1」 |
+| P2-3 `only_entities` 收窄无 discriminating 用例 | P2 | `test_only_skips_new_rows_of_unselected_entities`：给未选中的 `Col.csv` 追加**真新行**（`COQ2NEWROW`，不参与 RELATES_TO 端点门）→ `--only RELATES_TO` 后 `graph_state.nodes.Col` 不增、`applied.nodes` 不含 Col |
+| P2-4 端点门早于 `materialize_new_gen` 未被锁定 | P2 | 负例用例加 `sorted(assets.glob("ontology.lbdb.gen*"))` 前后完全不变断言（与 CURRENT 指针 + 实测计数 + 报告 md5 三条并列） |
+| P2-5 `test_import_schema_dispatch` 用 `**kwargs` 吞 `graph_state` | P2 | 桩改 `calls["report"] = {..., **kwargs}`，并让假 `_update_graph` 回填 sentinel `graph_state` → 断言 `"graph_state" in calls["report"]` 且值逐字透传（接线丢失/改名即红） |
+| P2-6 过时文档（Q1 ownFiles，**父代理授权 Q2 内补**） | P2 | `docs/specs/metadata.md`：`build_import_report(frames, csv_dir, mode, backend, changes=None, *, applied/graph_state/only)`、`collect_import_counts(frames)` / `run_validation_checks(frames)` / 新增 `read_applied_frames` / `collect_applied_counts`、`peek_changes(entities=None)` / `take_changes(entities=None)`、`govio.graph.graph_state` 条目；`skills/govio-meta/SKILL.md`：报告清单补 `applied` / `graph_state` / `summary.applied_totals`，`changes` 改为「仓储视角会话增量（skipped ≠ 未写入图，真实写入看 applied）」，并新增「只刷部分实体（`meta graph --only`）」小节（端点须已在现图 / 与 rebuild·clear 互斥 / 跳过 assets） |
+| minor-7 | minor | `docs/specs/cli.md` 字段表：`queried_at` 在 `backend: none` / 未发起查询时为 `null`，仅查询失败（`_error_state`）才填时间 |
+| minor-8 | minor | `docs/specs/cli.md` `--only` 表：即使同时选中某节点标签与其边，端点仍须**已在现图**（门只看现图，不因本轮将写入而放行；owner R4 严格侧口径） |
+
+**Q1 ownFiles 补录授权**：`docs/specs/metadata.md` / `skills/govio-meta/SKILL.md` 属 Q1 ownFiles，本轮由父代理授权在 Q2 补录（PR 描述中标明授权依据）。
+
+### 自证 discriminating（临时改源码验证后已还原）
+
+- 临时注释掉 `ladybug_loader.upsert_csv_to_ladybug` 的 `_NODE_CSVS` 过滤 →
+  `test_only_skips_new_rows_of_unselected_entities` **FAILED**（日志 `Col.csv: 5 行 -> Col`）；
+  `git checkout -- src/govio/graph/ladybug_loader.py` 还原后绿。
+- 临时把 `build_import_report` 的 applied 缺省分支改回 `collect_applied_counts(frames, only)` →
+  `test_applied_counts_output_dir_not_repository_snapshot` **FAILED**；还原后绿。
+
+### P1 复现 e2e（真实 CLI，临时 HOME + 临时 ladybug 后端）
+
+dirA = `meta meta`（4 表/17 列/1 数据源）+ `meta rel`（3 条关系）+ 全量 `meta graph`；
+dirB = 只 `cp dirA/RELATES_TO.csv`，再 `meta graph --output dirB`：
+
+```
+dirA applied : {"mode": "update", "nodes": {"PhysicalTable": 4, "Col": 17, "Datasource": 1},
+                "edges": {"HAS_COLUMN": 17, "OWNS": 4, "RELATES_TO": 3}, "totals": 46}
+dirB applied : {"mode": "update", "nodes": {}, "edges": {"RELATES_TO": 3}, "totals": 3}
+dirB applied_totals: 3
+dirB import_counts.nodes : {"PhysicalTable": 4, "Col": 17, "Datasource": 1}   # 仍取仓储快照（既有语义）
+dirB graph_state.nodes   : {"PhysicalTable": 4, "Col": 17, "Datasource": 1, "Standard": 0, "Metric": 0, "Dimension": 0}
+dirB graph_state.edges   : {"HAS_COLUMN": 17, "OWNS": 4, "COMPLIES_WITH": 0, "RELATES_TO": 3, ...}
+dirB summary.status      : pass
+```
+
+修复前同样输入会把 dirA 的 4 表/17 列/1 数据源算进 dirB 的 `applied`（仓储全局持久 + `adopt_csv_dir`
+不清理）；修复后 `applied` 只含 dirB 实际读到的实体，而 `import_counts`（仓储视角）仍如实报 4/17/1——
+两段并列恰好展示了「必须分开读」的理由。
+
+### ② 原 `--only RELATES_TO` 正向不回归
+
+```
+assets md before: {'schema.md': 'c7c898434ef279b8040291903f31c055'}
+提示: --only 只刷新所选实体，未重新生成 assets；需要最新 assets 时请不带 --only 跑一次完整 meta graph
+✓ 校验报告已写入: .../out_a/import-report.json（校验结果: pass）
+assets md after : {'schema.md': 'c7c898434ef279b8040291903f31c055'}   # 逐字节不变
+only applied    : {"mode": "update", "nodes": {}, "edges": {"RELATES_TO": 3}, "totals": 3}
+only changes    : {"added": 0, "updated": 0, "skipped": 0, "deleted": 0}
+only graph_state.nodes: {"PhysicalTable": 4, "Col": 17, "Datasource": 1, "Standard": 0, "Metric": 0, "Dimension": 0}
+only graph_state.edges: {"HAS_COLUMN": 17, "OWNS": 4, ..., "RELATES_TO": 3, ...}
+only summary    : {"status": "pass", ..., "applied_totals": 3}
+```
+
+### ③ 端点缺失负例仍退 1 且不留垃圾代文件
+
+```
+gen before  : ['ontology.lbdb.gen3', 'ontology.lbdb.gen4']
+CURRENT    : ontology.lbdb.gen4
+report md5 : e14a75f235edbf857460eda54a65d57f
+
+$ meta graph --output out_bad --assets-dir assets --only RELATES_TO
+❌ --only 端点校验失败：1 个端点 node_id 在现图中不存在（示例: PhysicalTable: PTdeadbeef）；
+   图未做任何改动。请先不带 --only 跑一次全量 meta graph 把这些节点写入后重试
+❌ graph 更新失败（未生成校验报告）
+exit=1
+
+gen after  : ['ontology.lbdb.gen3', 'ontology.lbdb.gen4']   # 完全不变（门早于 materialize_new_gen）
+CURRENT    : ontology.lbdb.gen4                           # 未切换
+report md5 : e14a75f235edbf857460eda54a65d57f             # 未写半截报告
+```
 
 ## 已知风险 / 未覆盖
 
 - **FalkorDB 路径未真机实测**（本机无 FalkorDB 服务）：`falkordb_graph_state` /
   `falkordb_node_ids` / `upsert_csv_to_falkordb(only_entities)` 按 loader 既有写入口径
-  （ID 属性名 `` `:ID(<Label>)` ``）实现，失败一律降级为 `available=false` + reason，不会改变退出码；
-  建议在有 FalkorDB 的环境补一条 e2e。
+  实现，失败一律降级为 `available=false` + reason，不会改变退出码；建议在有 FalkorDB 的环境补一条 e2e。
+  评审 P2-2 后 `falkordb_node_ids` 为「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段探测，
+  **`id(n)` 回退是否真能对上 node_id 仍需真机验证**（bulk 路径的 `:ID(...)` 不落属性是
+  `metadata/caliber.py` 的口径），两条都拿不到时才会让端点门退 1（安全侧）。
+- `import_counts` / `checks` 仍取仓储 `snapshot()`（既有语义，本轮只改 `applied` 的取数源）：
+  共享仓储/多目录时 `import_counts` 仍可能含别的目录实体，对账请以 `applied` + `graph_state`
+  为准（cli.md / metadata.md 已写明）。
 - 端点门对**图查询异常**（非 `backend=none`）不静默回退 CSV：直接经 `❌ 导入 Ladybug 失败: …`
   退出 1，避免用可能过期的 CSV 放行写入（宁可失败也不写错图）。
 - `import_counts`/`checks` 仍是全量 CSV 口径（`--only` 不收窄），已在 cli.md 写清；
