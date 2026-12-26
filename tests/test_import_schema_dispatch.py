@@ -704,16 +704,19 @@ def test_import_schema_passes_mode_and_lock_flags_to_graph_pipeline(
     """
     calls: dict = {}
 
-    def fake_update_graph(output, mode, *, lock_wait=None, lock_fail_fast=False):
+    def fake_update_graph(
+        output, mode, *, lock_wait=None, lock_fail_fast=False, report_state=None
+    ):
         calls["update"] = {
             "output": output,
             "mode": mode,
             "lock_wait": lock_wait,
             "lock_fail_fast": lock_fail_fast,
+            "report_state": report_state,
         }
         return True
 
-    def fake_write_report(output, mode, report):
+    def fake_write_report(output, mode, report, **kwargs):
         calls["report"] = {"output": output, "mode": mode, "report": report}
 
     monkeypatch.setattr(meta_commands, "_update_graph", fake_update_graph)
