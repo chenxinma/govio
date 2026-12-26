@@ -171,6 +171,70 @@ def test_query_non_match_cypher_exits_one(tmp_path, monkeypatch, capsys):
     assert "Please write a MATCH query." in captured.err
 
 
+# 图层统一包裹的真实报文（Ladybug 取证）
+INVALID_CYPHER_ERROR = ValueError(
+    "Generated Cypher Statement is not valid\n"
+    "Binder exception: Table NoSuchLabel does not exist."
+)
+
+
+def test_query_invalid_cypher_stderr_only_exits_one(tmp_path, monkeypatch, capsys):
+    """非法 Cypher（ladybug 桩）：stderr 2 行、stdout 空、退出码 1、无栈帧。"""
+    _setup_ladybug_query(monkeypatch, tmp_path, error=INVALID_CYPHER_ERROR)
+
+    with pytest.raises(SystemExit) as exc:
+        query_mod.query("MATCH (x:NoSuchLabel) RETURN x")
+
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    lines = captured.err.strip().splitlines()
+    assert len(lines) == 2
+    assert (
+        lines[0] == "❌ 查询失败: Binder exception: Table NoSuchLabel does not exist."
+    )
+    assert lines[1].startswith("   提示: ")
+    assert "label(n)" in lines[1]
+    assert "Traceback" not in captured.err
+
+
+def test_query_falkordb_invalid_cypher_same_cleaning(tmp_path, monkeypatch, capsys):
+    """falkordb 分支（桩）走同一清洗路径：保留字提示 + 单行原因、stdout 空。"""
+    monkeypatch.chdir(tmp_path)
+
+    class StubFalkorDBGraph:
+        """打桩 FalkorDBGraph：执行即抛图层包裹的 ValueError"""
+
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        def query_with_columns(self, cypher: str):
+            raise ValueError(
+                "Generated Cypher Statement is not valid\n"
+                "Parser exception: mismatched input 'desc' expecting {ADD, ALTER, AS}"
+                " (line: 1, offset: 41)"
+            )
+
+    monkeypatch.setattr(
+        query_mod,
+        "ConfigManager",
+        lambda: StubConfigManager({"graph": {"backend": "falkordb", "falkordb": {}}}),
+    )
+    monkeypatch.setattr(query_mod, "FalkorDBGraph", StubFalkorDBGraph)
+
+    with pytest.raises(SystemExit) as exc:
+        query_mod.query("MATCH (t:PhysicalTable) RETURN t.name AS desc")
+
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    lines = captured.err.strip().splitlines()
+    assert len(lines) == 2
+    assert "mismatched input 'desc'" in lines[0]
+    assert "offset: 41" in lines[0]
+    assert "保留字" in lines[1]
+
+
 # ---------------------------------------------------------------------------
 # observe load：成功 / SQL 错误 / 连接失败 / 内存加载失败
 # ---------------------------------------------------------------------------

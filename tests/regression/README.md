@@ -26,7 +26,11 @@
 | Q07 | Ladybug 跨节点关系查询 | Table-HAS_COLUMN->Col 联查结果正确 |
 | Q08 | Ladybug 查询无匹配 | `Data not found.` |
 | Q09 | Ladybug 非 MATCH 语句 | `Please write a MATCH query.`、退出码 1 |
-| Q10 | Ladybug 非法 Cypher | 包装为 ValueError（当前契约） |
+| Q10 | Ladybug 非法 Cypher（括号不配对） | stderr 2 行（`❌ 查询失败: Parser exception: ...` + `   提示: ...`）、stdout 空、退出码 1、无栈帧 |
+| Q10a | `RETURN ... AS desc` 撞保留字 | 原因含 offset、期望列表折叠为 `…}`；提示建议改别名/反引号 |
+| Q10b | `MATCH (x:NoSuchLabel)` 节点标签不存在 | `Binder exception: Table NoSuchLabel does not exist.` + 查 `label(n)`/`type(r)` 提示 |
+| Q10c | `MATCH ()-[r:NO_SUCH_EDGE]->()` 边类型不存在 | 同上同路径，输出 ≤3 行 |
+| Q10d | 非法 Cypher + `GOVIO_DEBUG=1` | 额外回显 `Traceback (most recent call last)` 与原始错误，退出码仍 1 |
 | Q11 | 配置缺 `ladybug.db_path` | 报错、退出码 1 |
 | Q12 | 配置文件不存在 | 提示先 onboard、退出码 1 |
 | Q13 | 配置缺 `graph.backend` | 报错、退出码 1 |
