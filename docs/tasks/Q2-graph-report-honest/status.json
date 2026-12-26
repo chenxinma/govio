@@ -1,0 +1,23 @@
+{
+  "task": "Q2",
+  "status": "done",
+  "summary": "import-report.json 口径诚实化（report_version=2）：保留 changes（仓储视角本会话增量，文档明确 skipped ≠ 未写入图），新增 applied（本次真正交给图 loader 的行数，按实体 + totals + mode；--only 只含所选实体；backend=none 时 null + applied_reason）与 graph_state（写图后实测类型计数 + available/reason/queried_at；Ladybug 在 switch_generation 后锁内用新代路径两语句聚合，FalkorDB 导入后逐类型计数；任何失败降级为 available=false + reason，不抛、不改退出码、不影响报告落盘），summary 补 applied_totals。新增 meta graph --only（逗号分隔/可重复累加，取值限定 graphmodel 实体标签；未知实体列可用清单退 1；与 rebuild/clear 互斥退 1；端点缺失先校验现图（backend=none 回退 output CSV，批 ≤500）→ 硬报错 + 图零改动退 1；--only 跳过 assets 并提示）。仓储侧 peek_changes/take_changes 增加实体过滤，--only 只订阅所选实体、未选中实体增量留给下一次完整报告。门禁：ruff check/format --check 全绿、pytest 984 passed/37 skipped（基线 969/37，+15）。真实 CLI e2e（data/chocolate.db + 临时 ladybug）：--only RELATES_TO 边 0→3 其余计数不变、assets 逐字节不变；重跑 applied 3 / changes skipped 3 / graph_state 不变；端点缺失退 1 且 CURRENT 指针与实测计数不变、报告未重写；不带 --only 全量 applied 105 且旧字段全在。",
+  "files": [
+    "src/govio/metadata/import_report.py",
+    "src/govio/metadata/repository.py",
+    "src/govio/graph/graph_state.py",
+    "src/govio/graph/ladybug_loader.py",
+    "src/govio/graph/falkordb_loader.py",
+    "src/govio/cli/meta/parser.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/graph_ops.py",
+    "tests/test_import_report.py",
+    "tests/test_meta_graph_only.py",
+    "tests/test_import_schema_dispatch.py",
+    "docs/specs/cli.md",
+    "docs/specs/graph.md",
+    "docs/tasks/Q2-graph-report-honest/progress.md",
+    "docs/tasks/Q2-graph-report-honest/status.json"
+  ],
+  "notes": "FalkorDB 路径（graph_state/端点存在性/only_entities）本机无服务未真机实测，失败一律降级不改变行为，建议在有服务的环境补 e2e。"
+}

@@ -349,6 +349,8 @@ diff(frames) -> ChangeSet          # 与仓储现状按业务键分类（added/u
 apply(changeset) -> None          # 应用 ChangeSet（可 record_changes 计数）
 export_csv(output) -> list[Path]  # 导出 CSV（loader 消费的文件来源；列序按元模型规范化）
 take_changes() -> dict            # 取用并清零分类计数，供下文「校验报告」的 changes 使用
+# take_changes(entities) / peek_changes(entities)：只取/只清零指定实体的增量
+# （`meta graph --only` 不订阅未选中实体，其余实体的增量留给下一次完整报告）
 ```
 
 分类口径（新增/更新/跳过/删除）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
@@ -379,9 +381,11 @@ govio-cli meta schema datasource
 ### Graph Management
 
 ```python
-_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False) -> bool
+_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False, only=None,
+              report_state=None) -> bool
 _clear_graph(*, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
 _generate_assets(assets_dir) -> None                    # schema.md, names, metrics_index.md
+_write_import_report(output, graph_mode, report_arg, *, only=None, graph_state=None) -> None
 ```
 
 `meta graph` accepts `--assets-dir <path>` (default `.agents/skills/govio/assets`). The path is resolved to an absolute path and passed to all three helpers. `_generate_assets()` prints the absolute path on success.
@@ -391,6 +395,36 @@ Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supp
 - Ladybug: upsert/import/delete（copy-on-write 代际 + CURRENT 指针）
 
 `meta graph` 在图数据更新失败时打印 `❌ graph 更新失败（未生成校验报告）` 并退出码 1（不再误报 ✅）。
+
+`meta graph` 参数：
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--output` | `./output` | CSV 目录（需已由 `meta meta` / `meta rel` / `meta metric` 产出） |
+| `--assets-dir` | `.agents/skills/govio/assets` | assets 输出目录（`--only` 时不重生成） |
+| `--mode` | `update` | `update`（增量 upsert）/ `rebuild`（全量重建）/ `clear`（清空） |
+| `--report` | `<output>/import-report.json` | 校验报告输出路径 |
+| `--only` | 无（全量） | 只刷所选实体（逗号分隔，可重复累加）；仅与 `--mode update` 搭配，详见下文 |
+
+### `--only`（部分实体增量刷写）
+
+`meta graph --only <Entity[,Entity]>` 只把所选实体的 CSV 交给图 loader（可重复旗标累加，如
+`--only RELATES_TO --only HAS_COLUMN`）。取值限定 graphmodel 的实体标签全集（节点：`Datasource` /
+`PhysicalTable` / `Col` / `Standard` / `Metric` / `Dimension`；边：`HAS_COLUMN` / `OWNS` /
+`COMPLIES_WITH` / `RELATES_TO` / `USES_TABLE` / `REFERS_COLUMN` / `DERIVED_FROM` /
+`DIMENSION_USED` / `SUPERSEDES`）。
+
+| 规则 | 行为 |
+|---|---|
+| 模式 | 仅与 `--mode update` 搭配；与 `--mode rebuild` / `--mode clear` **互斥**（全量语义），互斥报错 → stderr + 退出码 1 |
+| 未知实体 | `❌ 未知实体: <名>；可用实体: <全集>` → stderr + 退出码 1 |
+| 端点完整性 | 导入边前先校验所选边 CSV 的端点 `node_id` 在**现图**存在（按端点标签分批 `WHERE n.id IN $ids`，批 ≤500）；图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 ID 集合；缺失 → `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动` → stderr + 退出码 1，**校验早于代际复制/upsert，图零改动** |
+| 依赖闭包 | **不自动展开**依赖节点（owner 2026-12-26 裁决）：缺端点就硬报错，提示先不带 `--only` 跑全量 |
+| assets | **不重新生成** assets（部分刷写时 assets 反映全量会误导），stdout 打印提示引导需要时跑完整 `meta graph` |
+| 校验报告 | 照常写 `import-report.json`：`applied` 只含所选实体，`graph_state` 仍给全量实测计数供对账，`changes` 只订阅所选实体（未选中实体的会话增量保留给下一次完整报告） |
+
+未选中实体的图数据不受影响（Ladybug 增量是 copy-on-write 基底上的 upsert，未写入的表/边原样保留）。
+不带 `--only` 时上述语义全部退回既有全量行为。
 
 并发锁参数（`meta graph` / `meta import-schema` 均支持）：
 
@@ -421,21 +455,33 @@ CSV 兼容性（0.8.1 缺陷修复）：
 |---|---|---|---|
 | `--report` | No | `<output>/import-report.json` | 报告输出路径 |
 
-报告字段：
+报告字段（`report_version` = 2）：
 
 | 字段 | 内容 |
 |---|---|
-| `import_counts` | 各节点/边类型导入行数（`nodes` / `edges`） |
-| `changes` | 本次新增/更新/跳过/删除数（`nodes` / `edges` 按类型 + `totals`） |
+| `import_counts` | CSV 目录现状：各节点/边类型行数（`nodes` / `edges`）；与本次写不写图无关，`--only` 时仍为全量 |
+| `applied` | **本次真正交给图 loader 的行数**（`nodes` / `edges` 按实体名 + `totals` + `mode`）；`--only` 时只含所选实体；`backend: none` 时为 `null` |
+| `applied_reason` | `applied` 为 `null` 的原因（如「未配置 graph backend（backend=none），本次未向图写入」）；正常时为 `null` |
+| `graph_state` | **写图后对图后端实测的类型计数**：`nodes` / `edges`（按 graphmodel 声明实体，图中不存在的类型计 0）、`available`、`reason`、`queried_at`；不可查（库文件缺失/连接失败/语法差异/`backend: none`）时 `available=false` + `nodes`/`edges` 为 `null` + `reason` 字符串，**不抛异常、不改退出码、不影响报告落盘** |
+| `changes` | **仓储视角的本会话增量**（新增/更新/跳过/删除，`nodes` / `edges` 按类型 + `totals`） |
 | `checks` | 三项校验：`duplicate_node_ids` / `missing_required` / `orphan_edges`，每项含 `status`/`count`/`examples`（样例最多 5 条） |
-| `summary` | `status`（pass/fail）与计数汇总 |
-| 其它 | `report_version` / `generated_at` / `csv_dir` / `mode` / `backend` |
+| `summary` | `status`（pass/fail）与计数汇总：`checks_total` / `checks_failed` / `changes_totals` / `applied_totals`（与 `changes_totals` 并列） |
+| 其它 | `report_version`（=2）/ `generated_at` / `csv_dir` / `mode` / `backend` |
+
+**三段计数口径必须分开读（round11 Q2）**：`import_counts` 是 CSV 目录行数，`applied` 是本次交给
+loader 的行数，`graph_state` 是图里实测的对象数，三者本来就可能不等（如 `--only` 或共享 CSV 目录）。
+典型误读已封堵：`changes.skipped = 3` **不等于「没写入图」——**幂等重跑时边已存在所以分类为 skipped，
+但本轮仍把 3 行交给 loader（`applied.edges.RELATES_TO = 3`）且图里确有 3 条边
+（`graph_state.edges.RELATES_TO = 3`）。对账请以 `applied` + `graph_state` 为准，`changes`
+只说明仓储业务键的变化。
 
 - `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零；`deleted` 仅源侧事实（表/列/标准随快照消失）计数，治理决策（贯标/关系/指标）永不自动删，图中幽灵留 `--mode rebuild` 清理
+- `--only` 时 `changes` 只订阅所选实体（`peek_changes(entities)` / `take_changes(entities)`）：未选中实体的会话增量不被取走，留给下一次完整报告；`--only` 不走 `diff`/`apply`，不会把未选中实体算进本轮 `changes`
+- 旧字段（`import_counts` / `changes` / `checks` / `summary.status`）在 `report_version=2` 下全部保留，旧消费方按名取值不受影响，无需改读法（新增字段仅为追加）
 - 摄取波次与引用完整性为仓储内核强制校验（round8 A5）：违规抛可读错误（`摄取波次违规: …`（缺哪个前置 Wave 的什么实体）/ `引用完整性违规: …`，stderr + 退出码 1）；Wave 1 原子批次部分失败不落半态
 - 图更新失败时**不写报告**（不留半截），`meta graph` / `meta import-schema` 退出码 1
 - stdout 保留原有 ✓/行数体验，追加 `✓ 校验报告已写入: <path>（校验结果: pass/fail）`
-- 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`
+- 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`（含 `applied` / `graph_state` 三态：真实 ladybug 有计数 / `backend: none` 为 null / 查询失败置 reason 不抛）；`--only` 用例见 `tests/test_meta_graph_only.py`
 
 ### `import-schema` Subcommand
 
