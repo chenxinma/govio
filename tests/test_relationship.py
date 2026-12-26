@@ -1,10 +1,18 @@
 import json
+import logging
 import tempfile
+from pathlib import Path
 
+import jsonschema
 import pandas as pd
 import pytest
 
-from govio.metadata.relationship import RelationshipLoader, load_relationships
+from govio.metadata.relationship import (
+    SCHEMA_PATH,
+    RelationshipLoader,
+    RelationshipValidationError,
+    load_relationships,
+)
 
 
 @pytest.fixture
@@ -33,6 +41,18 @@ def sample_columns():
 
 
 @pytest.fixture
+def ambiguous_tables():
+    """两个数据源下同名 schema.table：后缀匹配多候选（必须不猜、报候选）。"""
+    return pd.DataFrame(
+        {
+            "full_table_name": ["db1.schema.table1", "db2.schema.table1"],
+            "name": ["table1", "table1"],
+            "schema": ["schema", "schema"],
+        }
+    )
+
+
+@pytest.fixture
 def valid_json_data():
     return {
         "version": "1.0",
@@ -41,6 +61,25 @@ def valid_json_data():
                 "description": "外键关联",
                 "source": {"PhysicalTable": "db.schema.table1", "Cols": ["col1"]},
                 "target": {"PhysicalTable": "db.schema.table2", "Cols": ["col_a"]},
+                "relationship_type": "many_to_one",
+            }
+        ],
+    }
+
+
+def _write_rel_file(directory: Path, data: dict) -> str:
+    path = directory / "relationships.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return str(path)
+
+
+def _single_rel(source: str, target: str) -> dict:
+    return {
+        "version": "1.0",
+        "relationships": [
+            {
+                "source": {"PhysicalTable": source, "Cols": ["col1"]},
+                "target": {"PhysicalTable": target, "Cols": ["col_a"]},
                 "relationship_type": "many_to_one",
             }
         ],
@@ -106,25 +145,16 @@ def test_load_relationships_success(sample_tables, sample_columns, valid_json_da
         assert df.iloc[0]["target_columns"] == "col_a"
 
 
-def test_load_relationships_invalid_table(sample_tables, sample_columns):
-    data = {
-        "version": "1.0",
-        "relationships": [
-            {
-                "source": {"PhysicalTable": "nonexistent", "Cols": ["c1"]},
-                "target": {"PhysicalTable": "db.schema.table2", "Cols": ["c2"]},
-                "relationship_type": "many_to_one",
-            }
-        ],
-    }
+def test_load_relationships_invalid_table(sample_tables, sample_columns, tmp_path):
+    """未命中的裸表名：0 候选不猜，抛 RelationshipValidationError 并给全限定名指引。"""
+    path = _write_rel_file(tmp_path, _single_rel("nonexistent", "db.schema.table2"))
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-        json.dump(data, f)
-        f.flush()
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, sample_tables, sample_columns)
 
-        df = load_relationships(f.name, sample_tables, sample_columns)
-
-        assert len(df) == 0
+    joined = "\n".join(exc.value.reasons)
+    assert "nonexistent" in joined
+    assert "表引用必须是 <datasource>.<schema>.<table>" in joined
 
 
 def test_composite_key_relationship(sample_tables, sample_columns):
@@ -155,3 +185,137 @@ def test_composite_key_relationship(sample_tables, sample_columns):
         assert len(df) == 1
         assert df.iloc[0]["source_columns"] == "col1,col2"
         assert df.iloc[0]["target_columns"] == "col_a,col_b"
+
+
+# ---------------------------------------------------------------------------
+# 表引用唯一后缀补全（owner 2026-12-26 裁决：两段式 / 裸表名唯一命中即补全）
+# ---------------------------------------------------------------------------
+
+
+def test_two_segment_reference_autocompleted(
+    sample_tables, sample_columns, tmp_path, caplog
+):
+    """缺目录段的 schema.table：唯一后缀命中即补全，结果按全限定名解析。"""
+    data = _single_rel("schema.table1", "schema.table2")
+    path = _write_rel_file(tmp_path, data)
+
+    loader = RelationshipLoader(path, sample_tables, sample_columns)
+    with caplog.at_level(logging.INFO, logger="govio.metadata.relationship"):
+        df = loader.load_relationships()
+
+    assert len(df) == 1
+    # 列校验与 ID 解析都走了补全后的全限定名（否则 db.schema.tableX.cols 对不上）
+    assert df.iloc[0]["source"] == 0
+    assert df.iloc[0]["target"] == 1
+    assert loader._autocompletions == [
+        ("schema.table1", "db.schema.table1"),
+        ("schema.table2", "db.schema.table2"),
+    ]
+    # 补全只在内存：用户文件逐字节不变
+    assert Path(path).read_text(encoding="utf-8") == json.dumps(
+        data, ensure_ascii=False
+    )
+
+
+def test_autocompletion_logs_mapping_and_summary(
+    sample_tables, sample_columns, tmp_path, caplog
+):
+    path = _write_rel_file(tmp_path, _single_rel("schema.table1", "schema.table2"))
+
+    with caplog.at_level(logging.INFO, logger="govio.metadata.relationship"):
+        load_relationships(path, sample_tables, sample_columns)
+
+    assert "'schema.table1' 未使用全限定名，已补全为 'db.schema.table1'" in caplog.text
+    # 成功时额外给一条汇总提示，指引用户改写文件
+    assert "建议直接改写文件" in caplog.text
+
+
+def test_bare_table_reference_autocompleted_with_warning(
+    sample_tables, sample_columns, tmp_path, caplog
+):
+    """裸表名唯一命中同样补全，但升 warning（信息量最少）。"""
+    path = _write_rel_file(tmp_path, _single_rel("table1", "db.schema.table2"))
+
+    with caplog.at_level(logging.INFO, logger="govio.metadata.relationship"):
+        df = load_relationships(path, sample_tables, sample_columns)
+
+    assert len(df) == 1
+    assert df.iloc[0]["source"] == 0
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("裸表名 'table1'" in r.getMessage() for r in warnings)
+
+
+def test_ambiguous_suffix_reference_raises(ambiguous_tables, sample_columns, tmp_path):
+    """同名 schema.table 跨数据源：多候选不补全，报错列候选。"""
+    path = _write_rel_file(tmp_path, _single_rel("schema.table1", "db.schema.table2"))
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, ambiguous_tables, sample_columns)
+
+    joined = "\n".join(exc.value.reasons)
+    assert "2 个候选" in joined
+    assert "db1.schema.table1" in joined
+    assert "db2.schema.table1" in joined
+    assert "请写全限定名" in joined
+
+
+def test_candidate_list_capped_at_ten(tmp_path, sample_columns):
+    """候选多于 10 个时列表截断以「…」收尾（避免刷屏）。"""
+    tables = pd.DataFrame(
+        {
+            "full_table_name": [f"ds{i}.schema.table1" for i in range(12)],
+            "name": ["table1"] * 12,
+            "schema": ["schema"] * 12,
+        }
+    )
+    path = _write_rel_file(tmp_path, _single_rel("schema.table1", "ds0.schema.table1"))
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, tables, sample_columns)
+
+    joined = "\n".join(exc.value.reasons)
+    assert "12 个候选" in joined
+    assert "…" in joined
+    listed = [c for c in (f"ds{i}.schema.table1" for i in range(12)) if c in joined]
+    assert len(listed) == 10  # 只列前 10 个
+
+
+def test_four_segment_reference_reports_qualified_name_hint(
+    sample_tables, sample_columns, tmp_path
+):
+    """4 段及以上的错位输入：0 候选 → 可读报错（不退化成裸 schema 报错）。"""
+    path = _write_rel_file(
+        tmp_path, _single_rel("db.schema.table1.extra", "db.schema.table2")
+    )
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, sample_tables, sample_columns)
+
+    joined = "\n".join(exc.value.reasons)
+    assert "db.schema.table1.extra" in joined
+    assert "表引用必须是 <datasource>.<schema>.<table>" in joined
+
+
+# ---------------------------------------------------------------------------
+# schema 侧严格：包内 relationship_schema.json 要求全限定名（pattern）
+#
+# CLI/loader 侧对可补全的两段式宽容（上面用例），schema 侧仍按全限定名拒绝——
+# 两侧分工见 docs/specs/metadata.md「Relationship 表引用：schema 严格 + CLI 宽容」。
+# ---------------------------------------------------------------------------
+
+
+def test_two_segment_table_ref_rejected_by_schema():
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    data = _single_rel("chocolate.fact_sales", "chocolate.dim_product")
+
+    with pytest.raises(jsonschema.ValidationError, match="does not match"):
+        jsonschema.validate(instance=data, schema=schema)
+
+
+def test_fully_qualified_table_ref_passes_schema():
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    data = _single_rel(
+        "chocolate.chocolate.fact_sales", "chocolate.chocolate.dim_product"
+    )
+
+    jsonschema.validate(instance=data, schema=schema)

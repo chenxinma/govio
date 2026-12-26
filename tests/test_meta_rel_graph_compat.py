@@ -4,22 +4,25 @@
 导出写脏表头、二次导出 merge 并入），meta graph 导入报 Binder 裸异常。
 缺陷 2：--mode update 对旧版表结构（缺 node_id 等属性列）报
 Cannot find property node_id for n 裸异常。
+
+round11 Q1 口径变更：0 有效关系不再写盘（既不落只含表头的空表，也不动既有
+RELATES_TO.csv），`step_rel_export` 返回 False、`cmd_rel` 退出码 1（owner 2-零关系口径）。
 """
 
+import argparse
 import json
 
 import pandas as pd
 import pytest
 
 from govio import LadybugGraph
-from govio.cli.meta import step_meta_export, step_rel_export
+from govio.cli.meta import cmd_rel, step_meta_export, step_rel_export
 from govio.graph.ladybug_loader import (
     import_csv_to_ladybug,
     upsert_csv_to_ladybug,
 )
 from govio.metadata.repository import MetadataRepository
 
-DEDUP = [":START_ID(PhysicalTable)", ":END_ID(PhysicalTable)", "relationship_type"]
 RELATES_TO_HEADER = [
     ":START_ID(PhysicalTable)",
     ":END_ID(PhysicalTable)",
@@ -149,12 +152,8 @@ def test_rel_export_with_legacy_relates_to_is_normalized_and_importable(
     assert sorted(r[0] for r in rows) == ["many_to_one", "one_to_one"]
 
 
-def test_rel_export_empty_result_keeps_endpoint_header(duck_db, tmp_path):
-    """0 有效关系的导出不再写 source,target 表头（杂散列根因）。"""
-    out = tmp_path / "out"
-    assert step_meta_export(
-        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
-    )
+def _write_unmatched_rel_file(tmp_path):
+    """一份表引用全不匹配的关系文件（0 条有效关系）。"""
     bad_rel = tmp_path / "bad.json"
     bad_rel.write_text(
         json.dumps(
@@ -171,13 +170,79 @@ def test_rel_export_empty_result_keeps_endpoint_header(duck_db, tmp_path):
         ),
         encoding="utf-8",
     )
+    return str(bad_rel)
 
-    step_rel_export(out, str(bad_rel))
 
-    header = (out / "RELATES_TO.csv").read_text(encoding="utf-8").splitlines()[0]
-    cols = header.split(",")
-    assert cols[:3] == DEDUP
-    assert "source" not in cols and "target" not in cols
+def _seed_relates_to(out):
+    """写入一份既有 RELATES_TO.csv（1 条边），返回逐字节基线。"""
+    pt_ids = pd.read_csv(out / "PhysicalTable.csv")[":ID(PhysicalTable)"].tolist()
+    (out / "RELATES_TO.csv").write_text(
+        ",".join(RELATES_TO_HEADER)
+        + "\n"
+        + f"{pt_ids[0]},{pt_ids[1]},one_to_one,既有边,x,x\n",
+        encoding="utf-8",
+    )
+    return (out / "RELATES_TO.csv").read_bytes()
+
+
+def test_rel_export_zero_relationships_leaves_csv_untouched(duck_db, tmp_path, capsys):
+    """0 有效关系：不写盘、既有 RELATES_TO.csv 逐字节不变（owner 2-零关系口径）。
+
+    修复前会把 CSV 落成仅表头（仓储快照删 + export_csv），等于静默抹除既有边，
+    并以「✓ 已导出 0 个关系」退 0 的假成功收场。
+    """
+    out = tmp_path / "out"
+    assert step_meta_export(
+        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
+    )
+    before = _seed_relates_to(out)
+    capsys.readouterr()  # 丢弃 meta meta 阶段的 ✓ 输出，只看 rel 阶段
+
+    assert step_rel_export(out, _write_unmatched_rel_file(tmp_path)) is False
+
+    captured = capsys.readouterr()
+    assert (out / "RELATES_TO.csv").read_bytes() == before
+    assert "✓" not in captured.out and "✓" not in captured.err
+    assert "❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv" in captured.err
+    # 原因含首个未匹配表名与全限定名指引（候选来源提示）
+    assert "local.main.nope" in captured.err
+    assert "表引用必须是 <datasource>.<schema>.<table>" in captured.err
+
+
+def test_rel_export_zero_relationships_creates_no_csv(duck_db, tmp_path):
+    """RELATES_TO.csv 不存在时也不被创建（不落只含表头的空表）。"""
+    out = tmp_path / "out"
+    assert step_meta_export(
+        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
+    )
+    assert not (out / "RELATES_TO.csv").exists()
+
+    assert step_rel_export(out, _write_unmatched_rel_file(tmp_path)) is False
+
+    assert not (out / "RELATES_TO.csv").exists()
+
+
+def test_cmd_rel_zero_relationships_exits_1(duck_db, tmp_path, capsys):
+    """cmd_rel 在 0 有效关系时以退出码 1 结束，且不打印 ✓、不动 CSV。"""
+    out = tmp_path / "out"
+    assert step_meta_export(
+        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
+    )
+    before = _seed_relates_to(out)
+    capsys.readouterr()  # 丢弃 meta meta 阶段的 ✓ 输出，只看 rel 阶段
+
+    with pytest.raises(SystemExit) as exc:
+        cmd_rel(
+            argparse.Namespace(
+                file=_write_unmatched_rel_file(tmp_path), output=str(out)
+            )
+        )
+
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "✓" not in captured.out and "✓" not in captured.err
+    assert "❌ 关系文件未产生任何有效关系" in captured.err
+    assert (out / "RELATES_TO.csv").read_bytes() == before
 
 
 # ---------------------------------------------------------------------------

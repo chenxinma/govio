@@ -20,12 +20,15 @@ from govio.metadata.datasource import (
 )
 from govio.metadata.metric import MetricLoader
 from govio.metadata.node_id import assign_node_ids
-from govio.metadata.relationship import load_relationships
+from govio.metadata.relationship import RelationshipValidationError, load_relationships
 from govio.metadata.repository import IngestViolationError, MetadataRepository
 from govio.metadata.standard import StandardLoader
 
 from .common import _build_metadata_loader, _describe_duckdb_schemas
 from .constants import SOURCE_LABELS
+
+# 0 有效关系时 stderr 最多列出的原因条数（超出只报总数，避免刷屏）
+MAX_REPORTED_REASONS = 5
 
 
 def step_meta_export(
@@ -189,8 +192,15 @@ def step_rel_export(
     output: Path,
     relationship_file: str,
     repo: MetadataRepository | None = None,
-) -> None:
-    """步骤：导出表关系（RELATES_TO 边）。"""
+) -> bool:
+    """步骤：导出表关系（RELATES_TO 边）。
+
+    0 条有效关系属失败：不调用 ``repo.apply`` / ``repo.export_csv``（不动既有
+    RELATES_TO.csv，既不新建也不落只含表头的空表），由 cmd_rel 转为退出码 1。
+
+    Returns:
+        True 表示已导出（≥1 条关系），False 表示失败（未写盘）。
+    """
     output.mkdir(parents=True, exist_ok=True)
 
     repo = repo or MetadataRepository()
@@ -198,39 +208,52 @@ def step_rel_export(
     df_tables = repo.node_frame("PhysicalTable")
     df_columns = repo.node_frame("Col")
     if df_tables is None or df_columns is None:
-        print("❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta")
-        return
+        print(
+            "❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta",
+            file=sys.stderr,
+        )
+        return False
 
     table_idx_to_id = df_tables["node_id"].tolist()
 
     try:
         df_relates_to = load_relationships(relationship_file, df_tables, df_columns)
-        # 重命名为图导入所需的列名格式，保留元数据列；
-        # 空结果同样重命名，避免把 source,target 写进表头（历史杂散列来源）
-        df_relates_to = df_relates_to.rename(
-            columns={
-                "source": ":START_ID(PhysicalTable)",
-                "target": ":END_ID(PhysicalTable)",
-            }
+    except RelationshipValidationError as e:
+        print(
+            "❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv",
+            file=sys.stderr,
         )
-        if not df_relates_to.empty:
-            df_relates_to[":START_ID(PhysicalTable)"] = [
-                table_idx_to_id[i] for i in df_relates_to[":START_ID(PhysicalTable)"]
-            ]
-            df_relates_to[":END_ID(PhysicalTable)"] = [
-                table_idx_to_id[i] for i in df_relates_to[":END_ID(PhysicalTable)"]
-            ]
+        for reason in e.reasons[:MAX_REPORTED_REASONS]:
+            print(f"   - {reason}", file=sys.stderr)
+        if len(e.reasons) > MAX_REPORTED_REASONS:
+            print(f"   …共 {len(e.reasons)} 条", file=sys.stderr)
+        return False
     except Exception as e:
-        print(f"❌ 无法加载关系文件: {e}")
-        return
+        print(f"❌ 无法加载关系文件: {e}", file=sys.stderr)
+        return False
+
+    # 重命名为图导入所需的列名格式，保留元数据列
+    df_relates_to = df_relates_to.rename(
+        columns={
+            "source": ":START_ID(PhysicalTable)",
+            "target": ":END_ID(PhysicalTable)",
+        }
+    )
+    df_relates_to[":START_ID(PhysicalTable)"] = [
+        table_idx_to_id[i] for i in df_relates_to[":START_ID(PhysicalTable)"]
+    ]
+    df_relates_to[":END_ID(PhysicalTable)"] = [
+        table_idx_to_id[i] for i in df_relates_to[":END_ID(PhysicalTable)"]
+    ]
 
     try:
         repo.apply(repo.diff({"RELATES_TO": df_relates_to}))
     except IngestViolationError as e:
         print(f"❌ {e}", file=sys.stderr)
-        return
+        return False
     repo.export_csv(output)
     print(f"✓ RELATES_TO 已导出: {len(df_relates_to)} 个关系 来自[{relationship_file}]")
+    return True
 
 
 def step_std_export(

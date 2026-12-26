@@ -2,6 +2,7 @@ import json
 import tempfile
 from pathlib import Path
 
+import jsonschema
 import pandas as pd
 import pytest
 
@@ -312,3 +313,91 @@ def test_load_metrics_convenience_function(
         path = _write_json(valid_metric_data, tmpdir)
         loader = load_metrics(path, sample_tables, sample_columns)
         assert len(loader.Metric) == 3
+
+
+# ---------------------------------------------------------------------------
+# JSON Schema 收紧四项（round11 Q1）：全限定名 pattern / derived 禁 source_tables /
+# atomic source_tables minItems 1 / effective_from 的 format: date 真实生效
+# ---------------------------------------------------------------------------
+
+
+def _atomic_metric(**overrides) -> dict:
+    metric = {
+        "code": "m_bill",
+        "name": "当月账单收入",
+        "business_definition": "当月实际确认的账单收入金额",
+        "type": "atomic",
+        "unit": "元",
+        "data_type": "decimal(18,2)",
+        "source_layer": "DWS",
+        "source_tables": [
+            {
+                "full_table_name": "db.schema.t_bill",
+                "columns": [{"column_name": "bill_income_amt", "role": "measure"}],
+            }
+        ],
+    }
+    metric.update(overrides)
+    return {"version": "1.0", "metrics": [metric]}
+
+
+def test_two_segment_full_table_name_rejected(sample_tables, sample_columns):
+    """全限定名 pattern：两段式 schema.table 被 schema 拒（正是本缺陷被放过之处）。"""
+    data = _atomic_metric(
+        source_tables=[{"full_table_name": "schema.t_bill"}],
+    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        with pytest.raises(jsonschema.ValidationError, match="does not match"):
+            MetricLoader(path, sample_tables, sample_columns)
+
+
+def test_derived_metric_with_source_tables_rejected(sample_tables, sample_columns):
+    """derived 指标不得声明 source_tables（对齐 docs/semantic-layer.md 约束）。"""
+    data = {
+        "version": "1.0",
+        "metrics": [
+            {
+                "code": "m_burndown",
+                "name": "存量消耗额",
+                "business_definition": "预计账单收入减去危机金额",
+                "type": "derived",
+                "formula": "m_bill - m_risk",
+                "derived_from": ["m_bill", "m_risk"],
+                "unit": "万元",
+                "data_type": "decimal(18,2)",
+                "source_layer": "DM",
+                "source_tables": [{"full_table_name": "db.schema.t_bill"}],
+            }
+        ],
+    }
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        with pytest.raises(jsonschema.ValidationError, match="source_tables"):
+            MetricLoader(path, sample_tables, sample_columns)
+
+
+def test_atomic_metric_empty_source_tables_rejected(sample_tables, sample_columns):
+    """atomic 指标 source_tables 不能为空数组（minItems 1）。"""
+    data = _atomic_metric(source_tables=[])
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        with pytest.raises(jsonschema.ValidationError, match="should be non-empty"):
+            MetricLoader(path, sample_tables, sample_columns)
+
+
+def test_invalid_effective_from_rejected(sample_tables, sample_columns):
+    """effective_from 的 format: date 生效（FormatChecker 已启用）。"""
+    data = _atomic_metric(effective_from="not-a-date")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        with pytest.raises(jsonschema.ValidationError, match="date"):
+            MetricLoader(path, sample_tables, sample_columns)
+
+
+def test_valid_effective_from_accepted(sample_tables, sample_columns):
+    data = _atomic_metric(effective_from="2026-01-01")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        loader = MetricLoader(path, sample_tables, sample_columns)
+        assert len(loader.Metric) == 1
