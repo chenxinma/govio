@@ -1662,8 +1662,11 @@
           "tests/",
           "docs/specs/cli.md",
           "docs/specs/metadata.md",
+          "docs/semantic-layer.md",
           "skills/govio-meta/SKILL.md",
           "docs/install.md",
+          "src/govio/metadata/__init__.py",
+          "data/metrics_sales_compass.json",
           "docs/tasks/Q1-meta-rel-strict/"
         ]
       },
