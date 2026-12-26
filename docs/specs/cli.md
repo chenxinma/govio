@@ -297,6 +297,27 @@ When `--schemas` is omitted in 非 TDS 模式, `cmd_meta` prints an error messag
 
 `--db` / `--datasource` 缺省时先于 `--schemas` 报错（`❌ {Source} 模式需要指定 --db（文件路径/连接 URL）` / `❌ {Source} 模式需要指定 --datasource`）。
 
+### `rel` Subcommand（表引用、退出码、0 关系不动 CSV）
+
+```bash
+govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
+```
+
+**前置条件**：`--output` 必须指向**已含** `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录（先跑 `meta meta`）。
+
+**表引用**：`source` / `target` 的 `PhysicalTable` 应为全限定名 `<datasource>.<schema>.<table>`（与 `PhysicalTable.full_table_name` 一致）。为兼容手工写的缺前缀文件，loader 会先按 `full_table_name.endswith("." + 表引用)` 做**唯一后缀匹配**：`schema.table`（缺目录段）与裸 `table`（缺两段）在唯一命中时补全为全限定名，逐条映射只走 `logger.info`（裸表名命中升 `warning`），成功时另给一条「建议直接改写文件」汇总告警并**附最多 3 条映射示例**（`如 schema.table → <datasource>.schema.table、…`；`meta` 命令未配 logging，`info` 在终端不输出，示例以告警形式可见）；**补全只在内存，不改写用户 JSON 文件**。0 命中或多候选一律不猜：逐条报出输入名、候选 `full_table_name`（单个 context 最多 10 个，超出以 `…` 收尾）与「表引用必须是 `<datasource>.<schema>.<table>`」指引后失败退出。schema 侧仍严格（`relationship_schema.json` 的 `pattern` 要求全限定名，`govio-cli meta schema relationship` 输出即此口径）；两侧分工见 [metadata.md](metadata.md#relationship-schema-relationship_schemajson)。
+
+| 情形 | 退出码 | 输出 |
+|---|---|---|
+| 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]` |
+| 任一表引用无法解析（0 命中 / 多候选），即使其它关系有效 | 1 | stderr `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 逐条原因（含输入名、候选 `full_table_name`、全限定名指引） |
+| 0 条有效关系（表引用/列全部不匹配） | 1 | stderr 同一句中性的 ❌ 语句 + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）；具体成因看原因行（如 `关系 0 source: 列 'x' 不存在于 Col 数据中`） |
+| 缺 `PhysicalTable.csv` / `Col.csv` | 1 | stderr `❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta` |
+| 关系文件无法加载（不存在 / JSON 非法 / schema 校验失败） | 1 | stderr `❌ 无法加载关系文件: <原因>` |
+| 边引用完整性违规（`IngestViolationError`） | 1 | stderr `❌ <原因>` |
+
+**0 有效关系时不动既有 CSV**（owner 2026-12-26 口径）：失败路径不调用 `repo.apply` / `repo.export_csv`——`RELATES_TO.csv` 不存在则不创建，已存在则逐字节不变。修复前行为是「0 关系仍落仅含表头的空表」（仓储快照删 + export），等于静默抹除既有边，并以 `✓ 已导出: 0 个关系` 退 0 的假成功收场。同一不变式适用于任一表引用无法解析的情形（同样不动 CSV）。
+
 ### Step Functions
 
 Each subcommand maps to an independent, idempotent step function:
@@ -305,7 +326,7 @@ Each subcommand maps to an independent, idempotent step function:
 step_meta_export(output, source, db_path, db_display, schemas, datasource_name, datasource_file, kundb, workspace_uuid) -> tuple[df_tables, df_columns] | None
 step_std_export(output, kundb, workspace_uuid) -> None
 step_compliance_export(output, kundb, workspace_uuid) -> None
-step_rel_export(output, relationship_file) -> None
+step_rel_export(output, relationship_file) -> bool
 step_metric_export(output, metric_file) -> bool
 ```
 
@@ -385,7 +406,8 @@ Ladybug 写入采用 copy-on-write：新代文件（`<db>.gen<N>`）上写入，
 CSV 兼容性（0.8.1 缺陷修复）：
 
 - `meta rel` 写盘前规范化 `RELATES_TO.csv` 表头（端点列置首、元数据列随后、剔除全空/未知列，
-  如历史杂散列 `source,target`）；0 条有效关系的导出同样只写规范表头
+  如历史杂散列 `source,target`）；0 条有效关系时**不写盘**（0.8.1 时代是「只写规范表头」，
+  round11 Q1 起改为不动既有 CSV + 退出码 1，见上文 `rel` Subcommand）
 - `meta graph` 对表头不规范的边 CSV 先容错处理（端点列重排/杂散列丢弃并告警），
   端点列缺失时报可读错误；`--mode update` 对旧版表结构的图库缺属性列时跳过写入并告警，
   指引用 `--mode rebuild` 全量重建（不再透出 Ladybug Binder / `Cannot find property` 裸异常，

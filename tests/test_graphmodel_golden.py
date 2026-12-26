@@ -39,7 +39,7 @@ def _normalize(data: bytes) -> bytes:
 def _mock_tds_tables():
     return pd.DataFrame(
         {
-            "full_table_name": ["dm.orders", "dm.customers"],
+            "full_table_name": ["billing.dm.orders", "billing.dm.customers"],
             "schema": ["dm", "dm"],
             "table_name": ["orders", "customers"],
             "name": ["Orders", "Customers"],
@@ -52,10 +52,18 @@ def _mock_tds_tables():
 def _mock_tds_columns():
     return pd.DataFrame(
         {
-            "column": ["dm.orders.id", "dm.orders.amount", "dm.customers.id"],
+            "column": [
+                "billing.dm.orders.id",
+                "billing.dm.orders.amount",
+                "billing.dm.customers.id",
+            ],
             "column_name": ["id", "amount", "id"],
             "name": ["ID", "Amount", "ID"],
-            "full_table_name": ["dm.orders", "dm.orders", "dm.customers"],
+            "full_table_name": [
+                "billing.dm.orders",
+                "billing.dm.orders",
+                "billing.dm.customers",
+            ],
             "data_entity_type": ["MYSQL_COLUMN"] * 3,
             "dtype": ["int", "decimal", "int"],
             "size": [0, 10, 0],
@@ -78,7 +86,9 @@ def _mock_stds():
 
 
 def _mock_compliance():
-    return pd.DataFrame({"column": ["dm.orders.amount"], "standard_id": ["std_amount"]})
+    return pd.DataFrame(
+        {"column": ["billing.dm.orders.amount"], "standard_id": ["std_amount"]}
+    )
 
 
 def _write_datasources_file(tmp_path):
@@ -104,8 +114,8 @@ def _write_relationship_file(tmp_path):
         "relationships": [
             {
                 "description": "下单客户",
-                "source": {"PhysicalTable": "dm.orders", "Cols": ["id"]},
-                "target": {"PhysicalTable": "dm.customers", "Cols": ["id"]},
+                "source": {"PhysicalTable": "billing.dm.orders", "Cols": ["id"]},
+                "target": {"PhysicalTable": "billing.dm.customers", "Cols": ["id"]},
                 "relationship_type": "many_to_one",
             }
         ],
@@ -129,7 +139,7 @@ def _write_metric_file(tmp_path):
                 "source_layer": "DM",
                 "source_tables": [
                     {
-                        "full_table_name": "dm.orders",
+                        "full_table_name": "billing.dm.orders",
                         "columns": [{"column_name": "amount", "role": "measure"}],
                     }
                 ],
@@ -287,10 +297,16 @@ def test_supersedes_edge_serialization_matches_golden(tmp_path):
         repo.diff(
             {
                 "PhysicalTable": pd.DataFrame(
-                    [{"node_id": "PT1", "full_table_name": "dm.orders", "name": "O"}]
+                    [
+                        {
+                            "node_id": "PT1",
+                            "full_table_name": "billing.dm.orders",
+                            "name": "O",
+                        }
+                    ]
                 ),
                 "Col": pd.DataFrame(
-                    [{"node_id": "CO1", "column": "dm.orders.id", "name": "ID"}]
+                    [{"node_id": "CO1", "column": "billing.dm.orders.id", "name": "ID"}]
                 ),
                 "Metric": pd.DataFrame(
                     [

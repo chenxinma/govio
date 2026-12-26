@@ -27,6 +27,7 @@
         "PhysicalTable": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[^.]+\\.[^.]+\\.[^.]+$",
           "description": "全限定表标识 <datasource_name>.<schema>.<table>"
         },
         "Cols": {
