@@ -195,18 +195,62 @@ def ladybug_node_ids(
 def falkordb_node_ids(
     host: str, port: int, graph_name: str, required: Mapping[str, Iterable[str]]
 ) -> dict[str, set[str]]:
-    """现图中各标签下存在的 node_id（FalkorDB 的 ID 属性名为 `:ID(<Label>)`，见 loader）。"""
+    """现图中各标签下存在的 node_id（两段探测：属性 `` `:ID(<Label>)` `` → 回退 `id(n)`）。
+
+    FalkorDB 的 node_id 落地口径存疑（docs/specs/graph.md）：upsert 路径按属性
+    `` `:ID(<Label>)` `` 写入；但 bulk 路径（`falkordb-bulk-loader --nodes-with-label`）
+    的 `` `:ID(...)` `` 只是 CSV 标识列、不落为图属性（见 metadata/caliber.py 对
+    `:ID(...)` 非图库属性的判定）。故逐标签先按属性查，**查询异常或返回空集时回退
+    `id(n)`（FalkorDB 原生节点 id）**；两条都拿不到返回空集，端点门按「缺失」退 1
+    （安全侧：宁可失败也不放行写入）。
+
+    回退必须被执行到：否则 `--mode rebuild`（bulk）之后跑 `--only` 会因口径误判
+    把全部端点报成缺失。本机无 FalkorDB 服务，此路径未做真机 e2e。
+
+    Args:
+        required: {节点标签: 待查 node_id}
+
+    Returns:
+        {节点标签: 图中存在的 node_id 集合}
+    """
     graph = FalkorDB(host=host, port=port).select_graph(graph_name)
     found: dict[str, set[str]] = {}
     for label, ids in required.items():
-        prop = f":ID({label})"
         wanted = sorted(str(i) for i in ids)
-        present: set[str] = set()
-        for start in range(0, len(wanted), BATCH_SIZE):
+        present = _falkordb_property_node_ids(graph, label, wanted)
+        if not present:
+            present = _falkordb_native_node_ids(graph, label, wanted)
+        found[label] = present
+    return found
+
+
+def _falkordb_property_node_ids(graph, label: str, wanted: list[str]) -> set[str]:
+    """按属性 `` `:ID(<Label>)` `` 查存在集（upsert 路径口径）；查询失败按空集（触发回退）。"""
+    prop = f":ID({label})"
+    present: set[str] = set()
+    for start in range(0, len(wanted), BATCH_SIZE):
+        try:
             result = graph.query(
                 f"MATCH (n:{label}) WHERE n.`{prop}` IN $ids RETURN n.`{prop}`",
                 {"ids": wanted[start : start + BATCH_SIZE]},
             ).result_set
-            present.update(str(row[0]) for row in result if row and row[0] is not None)
-        found[label] = present
-    return found
+        except Exception:
+            # 属性查询不可用（语法差异/属性不存在）→ 整体按空集，交给 id(n) 回退
+            return set()
+        present.update(str(row[0]) for row in result if row and row[0] is not None)
+    return present
+
+
+def _falkordb_native_node_ids(graph, label: str, wanted: list[str]) -> set[str]:
+    """按 FalkorDB 原生 `id(n)` 查存在集（bulk 路径口径）；查询失败按空集。"""
+    present: set[str] = set()
+    for start in range(0, len(wanted), BATCH_SIZE):
+        try:
+            result = graph.query(
+                f"MATCH (n:{label}) WHERE id(n) IN $ids RETURN id(n)",
+                {"ids": wanted[start : start + BATCH_SIZE]},
+            ).result_set
+        except Exception:
+            return set()
+        present.update(str(row[0]) for row in result if row and row[0] is not None)
+    return present

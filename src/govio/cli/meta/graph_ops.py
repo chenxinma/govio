@@ -361,7 +361,9 @@ def _write_import_report(
     报告数据源为元数据仓储（A4 步骤 2）：先收编 --output 目录现状（手工/旧产物
     目录与仓储丢失重建的同一通道），再从 snapshot 出计数/校验、peek_changes
     只读增量，写报告成功后 take_changes 清零（失败不丢计数；import-delta.json
-    机制已退役）。
+    机制已退役）。`applied` 例外：它由 `build_import_report` 按本轮交给 loader
+    的 `--output` 目录现读现算（不用 snapshot，仓储全局持久会让共享仓储/多目录
+    时虚报）。
 
     Args:
         output: 导入任务的 CSV 目录

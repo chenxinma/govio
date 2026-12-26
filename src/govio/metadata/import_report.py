@@ -8,8 +8,8 @@
 
 - `import_counts`：CSV 目录现状各实体行数（帧取自仓储 `snapshot()`，与
   parse_*_csv(export 产物) 同构）；
-- `applied`：本次真正交给图 loader 的行数（`--only` 时只含所选实体；
-  backend=none 时为 null + `applied_reason`）；
+- `applied`：本次真正交给图 loader 的行数（取数源是**本轮 `--output` 目录**的 CSV 帧，
+  不是仓储快照；`--only` 时只含所选实体；backend=none 时为 null + `applied_reason`）；
 - `graph_state`：写图后对图后端实测的类型计数（`available`/`reason`），
   后端不可查时 null + reason，不抛异常、不改退出码；
 - `changes`：**仓储视角的本会话增量**（`take_changes()` 取走清零），新增=业务键
@@ -32,6 +32,8 @@ from ..graphmodel import (
     ParsedNodeCsv,
     edge_csv_files,
     node_csv_files,
+    parse_edge_csv,
+    parse_node_csv,
     required_attrs,
 )
 from .repository import REPORT_CHANGE_KEYS
@@ -84,13 +86,13 @@ def collect_applied_counts(
     frames: Mapping[str, ParsedNodeCsv | ParsedEdgeCsv],
     only: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """本次交给图 loader 的行数（按实体名）：`{nodes, edges, totals}`。
+    """本轮交给图 loader 的行数（按实体名）：`{nodes, edges, totals}`。
 
-    口径与 `collect_import_counts` 同源（帧即 loader 读到的 CSV 行），区别只在
+    帧即 loader 读到的 CSV 行（`read_applied_frames(csv_dir)` 的结果），区别只在
     `only` 非空时只统计所选实体（`meta graph --only` 的部分刷写）。
 
     Args:
-        frames: 状态帧（`MetadataRepository.snapshot()` 或 `read_csv_dir` 的结果）
+        frames: `read_applied_frames(csv_dir)` 的结果（本轮 `--output` 目录的帧）
         only: 只统计的实体名（CSV 文件对应的节点标签/边类型）；None = 全量
     """
     selected = None if only is None else set(only)
@@ -107,6 +109,40 @@ def collect_applied_counts(
         counts["edges"][edge_type] = len(parsed.df)
     counts["totals"] = sum(counts["nodes"].values()) + sum(counts["edges"].values())
     return counts
+
+
+def read_applied_frames(
+    csv_dir: Path,
+) -> dict[str, ParsedNodeCsv | ParsedEdgeCsv]:
+    """本轮实际交给图 loader 的目录帧（`applied` 的取数源）。
+
+    逐文件按 loader 同口径解析（`parse_node_csv` / `parse_edge_csv`），表头不合约定
+    或不可读的文件跳过（loader 侧同样跳过；整体失败时不会走到报告）。**不用仓储
+    `snapshot()`**：仓储全局持久且 `adopt_csv_dir` 不清理，共享仓储/多目录时快照会把
+    别的目录的实体算进本轮 `applied`（如 dirA 全量后再用只放几条边的 dirB 跑
+    `meta graph`，快照仍报 dirA 的全部实体）。
+
+    Args:
+        csv_dir: 本轮 `--output` 的 CSV 目录（即传给 loader 的那个目录）
+    """
+    frames: dict[str, ParsedNodeCsv | ParsedEdgeCsv] = {}
+    for filename in node_csv_files():
+        path = csv_dir / filename
+        if not path.exists():
+            continue
+        try:
+            frames[filename] = parse_node_csv(path)
+        except (ValueError, OSError):
+            continue
+    for filename in edge_csv_files():
+        path = csv_dir / filename
+        if not path.exists():
+            continue
+        try:
+            frames[filename] = parse_edge_csv(path)
+        except (ValueError, OSError):
+            continue
+    return frames
 
 
 def run_validation_checks(
@@ -214,7 +250,9 @@ def build_import_report(
         backend: 图后端名（falkordb / ladybug / none）
         changes: `MetadataRepository.take_changes()` 的结果；缺省按零值处理
         applied: 本次交给图 loader 的行数（`collect_applied_counts` 形状）；
-            缺省由 frames 现算，backend=none 时忽略并置 null
+            缺省由 `csv_dir` 现读现算（`read_applied_frames(csv_dir)`，即本轮真正交给
+            loader 的目录），**不用 `frames` 的仓储快照**（共享仓储/多目录时会虚报）；
+            backend=none 时忽略并置 null
         graph_state: 写图后实测图状态段（`govio.graph.graph_state` 生成）；
             缺省为 `available: false` + 未查询原因
         only: `--only` 所选实体名（只影响 applied 的行数统计范围）
@@ -228,7 +266,9 @@ def build_import_report(
     applied_reason = APPLIED_REASON_NO_BACKEND if backend == "none" else None
     if backend != "none":
         counts = (
-            applied if applied is not None else collect_applied_counts(frames, only)
+            applied
+            if applied is not None
+            else collect_applied_counts(read_applied_frames(csv_dir), only)
         )
         applied_section = {"mode": mode, **counts}
     if graph_state is None:

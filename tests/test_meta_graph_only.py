@@ -6,8 +6,10 @@
 2. 报告口径诚实化：`applied` 只含所选实体、`graph_state` 给全量实测计数、
    `changes` 只订阅所选实体（未选中实体的会话增量留给下一次完整报告）
 3. 幂等重跑：applied 仍 >0、changes 全 skipped、graph_state 不变
-4. 端点缺失（owner 2026-12-26 裁决）：硬报错 + 图零改动 + 退出码 1；
+4. 端点缺失（owner 2026-12-26 裁决）：硬报错 + 图零改动 + 退出码 1
+   （CURRENT 指针 / 实测计数 / 报告字节 / 代文件清单全不变，门早于 materialize_new_gen）；
    `--only` 与 rebuild/clear 互斥、未知实体报可用清单
+5. 未选中实体的新增行不入图（`only_entities` 真收窄，去掉过滤则用例必红）
 
 后端夹具为真实 ladybug（copy-on-write 代际）与 `--mode` 三取值的 CLI 校验。
 """
@@ -236,6 +238,7 @@ def test_only_missing_endpoint_errors_before_any_graph_write(
     _import_nodes(out, duck_db, assets)
     before_state = _read_report(out)["graph_state"]
     before_pointer = _current_pointer(assets)
+    before_gens = sorted(p.name for p in assets.glob("ontology.lbdb.gen*"))
     before_report = (out / "import-report.json").read_text(encoding="utf-8")
     node_id = pd.read_csv(out / "PhysicalTable.csv", dtype=str)[":ID(PhysicalTable)"][0]
     capsys.readouterr()
@@ -264,6 +267,8 @@ def test_only_missing_endpoint_errors_before_any_graph_write(
     )
     assert _read_report(out)["graph_state"] == before_state
     assert (out / "import-report.json").read_text(encoding="utf-8") == before_report
+    # 代文件清单前后完全不变：门若搜到 materialize_new_gen 之后，会留下未切换的垃圾代文件
+    assert sorted(p.name for p in assets.glob("ontology.lbdb.gen*")) == before_gens
 
 
 # ---------------------------------------------------------------------------
@@ -384,3 +389,89 @@ def test_full_run_keeps_assets_and_reports_full_applied(
     # applied 全量口径与 import_counts 同源
     assert report["applied"]["nodes"] == report["import_counts"]["nodes"]
     assert report["applied"]["edges"] == report["import_counts"]["edges"]
+
+
+# ---------------------------------------------------------------------------
+# 未选中实体的新增行不入图（only_entities 收窄的 discriminating 用例）
+# ---------------------------------------------------------------------------
+
+
+def test_only_skips_new_rows_of_unselected_entities(
+    duck_db, rel_file, tmp_path, monkeypatch
+):
+    """未选中的 Col.csv 追加一条真新行：`--only RELATES_TO` 后 Col 计数不增、applied 不含 Col。
+
+    discriminating：去掉 loader 的 `only_entities` 过滤后这条新行会被写进图，
+    `graph_state.nodes.Col` 变为 +1，本用例必红。
+    """
+    out, assets = _stub_config(monkeypatch, tmp_path)
+    _import_nodes(out, duck_db, assets)
+    step_rel_export(out, rel_file)
+    cmd_graph(_graph_args(out, assets, only=["RELATES_TO"]))
+    before = _read_report(out)["graph_state"]
+
+    # 夹具前提：图里的 Col 计数等于 Col.csv 行数，追加后 CSV 多一行
+    col_csv = out / "Col.csv"
+    df = pd.read_csv(col_csv, dtype=str)
+    assert before["nodes"]["Col"] == len(df)
+    new_row = dict.fromkeys(df.columns, "")
+    new_row[":ID(Col)"] = "COQ2NEWROW"
+    new_row["column"] = "q2_new_column"
+    new_row["name"] = "q2_new_column"
+    pd.concat([df, pd.DataFrame([new_row])], ignore_index=True).to_csv(
+        col_csv, index=False
+    )
+
+    cmd_graph(_graph_args(out, assets, only=["RELATES_TO"]))
+    report = _read_report(out)
+
+    # 新行没入图（未选中实体不读不写），applied 也不含未选中实体
+    assert report["graph_state"]["nodes"]["Col"] == before["nodes"]["Col"]
+    assert "Col" not in report["applied"]["nodes"]
+    assert report["applied"]["edges"] == {"RELATES_TO": 3}
+
+
+# ---------------------------------------------------------------------------
+# applied 取数源是本轮 --output 目录，不是持久化仓储快照（评审 P1 必修）
+# ---------------------------------------------------------------------------
+
+
+def test_applied_counts_output_dir_not_repository_snapshot(
+    duck_db, rel_file, tmp_path, monkeypatch
+):
+    """dirA 全量（仓储与图都含 dirA 全部实体）后，dirB 只放 RELATES_TO.csv：
+
+    `meta graph --output dirB` 的 applied 只含 dirB 实际读到的实体，不再把仓储
+    里 dirA 的节点算进来（端点已在现图，端点门通过）。
+    """
+    out_a, assets = _stub_config(monkeypatch, tmp_path)
+    _import_nodes(out_a, duck_db, assets)
+    step_rel_export(out_a, rel_file)
+    cmd_graph(_graph_args(out_a, assets))
+    report_a = _read_report(out_a)
+    dir_a_nodes = dict(report_a["applied"]["nodes"])
+    assert dir_a_nodes["PhysicalTable"] == 3
+    assert dir_a_nodes["Col"] == 4
+
+    out_b = tmp_path / "out_b"
+    out_b.mkdir()
+    (out_b / "RELATES_TO.csv").write_bytes((out_a / "RELATES_TO.csv").read_bytes())
+
+    cmd_graph(_graph_args(out_b, assets))
+    report_b = _read_report(out_b)
+
+    assert report_b["applied"] == {
+        "mode": "update",
+        "nodes": {},
+        "edges": {"RELATES_TO": 3},
+        "totals": 3,
+    }
+    assert report_b["summary"]["applied_totals"] == 3
+    # import_counts 取数源不变（仓储快照，仍含 dirA 的实体）——本轮不动其既有语义
+    assert report_b["import_counts"]["nodes"]["PhysicalTable"] == 3
+
+    # 正例不回归：共享仓储 + 同目录（dirA 再跑一次），applied 与 CSV 现状一致
+    cmd_graph(_graph_args(out_a, assets))
+    report_a2 = _read_report(out_a)
+    assert report_a2["applied"]["nodes"] == dir_a_nodes
+    assert report_a2["applied"]["nodes"] == report_a2["import_counts"]["nodes"]

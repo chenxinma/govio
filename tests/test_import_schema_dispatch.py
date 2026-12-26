@@ -703,6 +703,13 @@ def test_import_schema_passes_mode_and_lock_flags_to_graph_pipeline(
     （清空走 `meta graph --mode clear`）；本例钉住当前透传行为。
     """
     calls: dict = {}
+    state_sentinel = {
+        "available": True,
+        "queried_at": "2026-12-26T00:00:00+08:00",
+        "nodes": {"PhysicalTable": 1},
+        "edges": {},
+        "reason": None,
+    }
 
     def fake_update_graph(
         output, mode, *, lock_wait=None, lock_fail_fast=False, report_state=None
@@ -714,10 +721,19 @@ def test_import_schema_passes_mode_and_lock_flags_to_graph_pipeline(
             "lock_fail_fast": lock_fail_fast,
             "report_state": report_state,
         }
+        # 模拟写图后回填实测图状态（真实实现由 _record_graph_state 完成）
+        if report_state is not None:
+            report_state["graph_state"] = state_sentinel
         return True
 
     def fake_write_report(output, mode, report, **kwargs):
-        calls["report"] = {"output": output, "mode": mode, "report": report}
+        # 全部关键字入账：吞掉 graph_state 会让「接线丢失/改名」静默通过
+        calls["report"] = {
+            "output": output,
+            "mode": mode,
+            "report": report,
+            **kwargs,
+        }
 
     monkeypatch.setattr(meta_commands, "_update_graph", fake_update_graph)
     monkeypatch.setattr(meta_commands, "_generate_assets", lambda *a, **kw: None)
@@ -743,3 +759,6 @@ def test_import_schema_passes_mode_and_lock_flags_to_graph_pipeline(
         assert calls["update"]["lock_fail_fast"] is True
         assert calls["report"]["mode"] == mode
         assert calls["report"]["report"] == report
+        # 回填的图状态经 import-schema 原样透传到报告写入（接线不丢）
+        assert "graph_state" in calls["report"]
+        assert calls["report"]["graph_state"] == state_sentinel
