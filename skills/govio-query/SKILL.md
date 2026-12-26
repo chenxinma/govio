@@ -41,7 +41,7 @@ description: 数据治理查询能力。当需要查询元数据（应用、表�
 > FalkorDB 与 Ladybug 均使用 Cypher，查询写法基本一致；但**列出标签/边类型的函数不同**：
 > Ladybug 用 `label(n)` / `label(r)`，FalkorDB 用 `labels(n)` / `type(r)`（详见下方「查询失败处理」）。
 > Ladybug 为本地嵌入式 `.lbdb` 文件，差异见 [reference-ladybug.md](reference-ladybug.md)。
-> FalkorDB 侧探针句按仓内 `falkordb_graph.py` 参考实现口径，未真机验证。
+> FalkorDB 侧探针句已真机实测可用（`falkordb/falkordb:latest`）：`labels(n)` 返回数组，如 `["PhysicalTable"]`。
 
 ## Cypher 语法规范
 
@@ -426,6 +426,11 @@ govio-cli observe load --name bill_data --datasource dw --sql "SELECT sales_unit
     - **FalkorDB**：`MATCH (n) RETURN DISTINCT labels(n) AS label`、
       `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`
     - 也可直接看 Step 0 的 `schema.md`；不要猜标签名
+  - **FalkorDB 上不存在的 label/边类型不报错，而是返回空结果**（退出码 0、0 行）——别把空结果
+    当成语法问题去反复改查询；只有 Ladybug 才报 `Binder exception: Table X does not exist`
+    （即上面那条「标签/边类型不存在」提示只在 Ladybug 侧出现）
+  - FalkorDB 语法错误的位置是 `pos N`（如 `..., pos 15`），不是 Ladybug 的 `offset N`；
+    两者都是原文保留，靠位置反查语句片段时按当前后端的写法找
   - 属性名不存在（`Cannot find property ...`）→ 属性名可能拼错：查 `schema.md` 的属性清单，
     或 `MATCH (n:<Label>) RETURN * LIMIT 1` 看实际属性名
 - 需要完整原始错误与栈帧时用 `GOVIO_DEBUG=1 govio-cli query -c "..."`（退出码仍为 1）；

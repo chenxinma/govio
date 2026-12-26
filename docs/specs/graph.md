@@ -165,8 +165,16 @@ describe_cypher_error(exc: BaseException | str, *, schema_path: Path | None = No
   [cli.md](cli.md#非法-cypher-错误输出契约)。本模块不含打印、不退出进程。
 - 后端方言差异：提示里的探针句由 `backend` 决定——Ladybug 用 `label(n)` / `label(r)`
   （`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`），
-  FalkorDB 用 `labels(n)` / `type(r)`（按 `falkordb_graph.py` 参考实现口径，未真机验证）；
+  FalkorDB 用 `labels(n)` / `type(r)`（`falkordb/falkordb:latest` 真机实测可用：
+  `MATCH (n) RETURN DISTINCT labels(n) AS label` 返回数组如 `["PhysicalTable"]`）；
   `backend=None` 时只给后端无关措辞，不给 Cypher。
+- 提示触发的前端事实（`falkordb/falkordb:latest` 真机实测）：
+  - **FalkorDB 对不存在的节点标签/边类型不报错，返回空结果**（`MATCH ()-[r:NO_SUCH_EDGE]->()
+    RETURN r` → 退出码 0、0 行），不产生 `Binder exception: Table X does not exist`；
+    因而「标签/边类型不存在」分类**仅 Ladybug 侧生效**。
+  - FalkorDB 语法错误的位置字段是 **`pos N`**（如 `Invalid input 'RETURN': expected ')',
+    errCtx: CYPHER MATCH (n RETURN n, pos 15`），不是 Ladybug 的 `offset N`；清洗按原文
+    保留 `pos N`，不归一为 `offset`。
 
 ---
 

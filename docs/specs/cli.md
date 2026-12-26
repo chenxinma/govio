@@ -220,9 +220,14 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 |---|---|
 | `mismatched input '<word>'` 且 `<word>` 是标识符（保留字/别名撞名） | 该词可能是 Cypher/SQL 保留字：换别名（如 `AS order_<word>`）或用反引号包裹（``AS `<word>` ``） |
 | `mismatched input '<token>'` 但 token 非标识符（如 `')'`、`'<EOF>'`） | 归到「其它」通用提示（不硬凑保留字建议） |
-| `Binder exception: Table <X> does not exist`（标签/边类型不存在） | 按后端给探针句——**Ladybug**（本机实测可用）：`MATCH (n) RETURN DISTINCT label(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT label(r) AS type`（`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`，不能提示）；**FalkorDB**（按 `graph/falkordb_graph.py` 参考实现口径，本机无服务、未真机验证）：`MATCH (n) RETURN DISTINCT labels(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`；`backend=None` 不给 Cypher，只给「先查图中现有节点标签与边类型」+ assets `schema.md` 路径 |
+| `Binder exception: Table <X> does not exist`（标签/边类型不存在） | 按后端给探针句——**Ladybug**（本机实测可用）：`MATCH (n) RETURN DISTINCT label(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT label(r) AS type`（`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`，不能提示）；**FalkorDB**（`falkordb/falkordb:latest` 真机实测）：`MATCH (n) RETURN DISTINCT labels(n) AS label`（返回数组，如 `["PhysicalTable"]`）/ `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`；`backend=None` 不给 Cypher，只给「先查图中现有节点标签与边类型」+ assets `schema.md` 路径 |
 | `Binder exception: Cannot find property <p> for <var>`（属性名不存在） | 属性名可能拼错：查 assets `schema.md` 的属性清单，或 `MATCH (n:<Label>) RETURN * LIMIT 1` 看实际属性名（Ladybug 0.19 实测可用；`backend=None` 时只给 schema.md 措辞，不给 Cypher） |
 | 其它（语法/参数错误） | 检查 MATCH/RETURN 子句与括号、引号是否配对；设 `GOVIO_DEBUG=1` 可看完整原始错误 |
+
+后端的两个**事实差异**（FalkorDB 侧为 `falkordb/falkordb:latest` 真机实测）决定上表的实际生效范围：
+
+- FalkorDB 对**不存在的节点标签/边类型不报错，返回空结果**（`MATCH ()-[r:NO_SUCH_EDGE]->() RETURN r` → 退出码 0、0 行）；因此「标签/边类型不存在」提示**只在 Ladybug 侧生效**（Ladybug 报 `Binder exception: Table X does not exist`）。FalkorDB 侧看到空结果不要当成语法错误去改查询。
+- FalkorDB 的语法错误位置字段是 **`pos N`**（如 `Invalid input 'RETURN': expected ')', errCtx: CYPHER MATCH (n RETURN n, pos 15`），与 Ladybug 的 `offset N` 不同；原因清洗按原文保留 `pos N`，**不归一成 `offset`**（只有 `offset: N` / `line: N` 参与位置补回）。
 
 `schema.md` 指向运行目录可达的实际路径（默认 `.agents/skills/govio/assets/schema.md`）；运行目录没有该文件时提示仍给默认 assets 路径作参照。
 

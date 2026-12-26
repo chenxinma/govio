@@ -266,3 +266,54 @@ GovioLockFatal -> EXIT= 6
    不给标签），agent 需自行替换标签。
 4. 锁异常由 `query()` 显式重抛属预存缺口顺带修复（`cli/main.py` 与 docs 早承诺 5/6，
    `query()` 的通用兜底此前会吞成 1），非本轮引入。
+
+---
+
+## FalkorDB 真机事实补录（父代理实测，改文档口径、不改行为）
+
+父代理用 `wslc` 拉起 `falkordb/falkordb:latest`（宿主端口 16379）完成了 Q3 遗留风险 1
+的真机取证。**只改文档口径，不改任何代码与行为**；`describe_cypher_error()` 的清洗与
+分类逻辑零改动。
+
+### 实测事实
+
+| 探针 / 语句 | FalkorDB 结果 |
+|---|---|
+| `MATCH ()-[r:NO_SUCH_EDGE]->() RETURN r` | `EXIT=0`、空结果——**不存在的边类型不报错** |
+| （同理不存在的节点标签） | `EXIT=0`、空结果——不报错 |
+| `MATCH (n RETURN n` | `Invalid input 'RETURN': expected ')', errCtx: CYPHER MATCH (n RETURN n, pos 15`——位置字段是 **`pos N`** |
+| `MATCH (n) RETURN DISTINCT labels(n) AS label` | ✅ 可用，返回**数组**（如 `["PhysicalTable"]`） |
+| `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type` | ✅ 可用 |
+
+对照 Ladybug 侧（本机 0.19 实测，见上文 P1）：`label(n)` / `label(r)` 可用，
+`type(r)` 报 `Catalog exception: function TYPE does not exist`；`NO_SUCH_EDGE` 报
+`Binder exception: Table NO_SUCH_EDGE does not exist`。
+
+### 口径结论
+
+1. **「节点标签/边类型不存在」提示只在 Ladybug 侧生效**。FalkorDB 对未知 label / 边类型
+   返回空结果而非报错，所以该分类在 FalkorDB 上实际不会被触发（`Binder exception`
+   文案本身是 Ladybug 的）。FalkorDB 侧的空结果不是语法问题。
+2. FalkorDB 语法错误的位置是 **`pos N`**，与 Ladybug 的 `offset N` 不同。Q3 的清洗按
+   **原文保留** `pos N`，不归一成 `offset`（`_OFFSET_RE`/`_LINE_RE` 只认 `offset:`/`line:`，
+   `pos N` 原样留在原因行里），原因仍是单行、仍 ≤300 字符。
+3. FalkorDB 探针句（`labels(n)` / `type(r)`，注意 `labels()` 返回数组）**真机可用**，
+   原文案「未真机验证」不再成立。
+
+### 改动（文档）
+
+| 文件 | 改动 |
+|---|---|
+| `docs/specs/cli.md` | 提示映射表 `Binder exception: Table <X> does not exist` 行：FalkorDB 口径由「本机无服务、未真机验证」改为「`falkordb/falkordb:latest` 真机实测」，并注明 `labels(n)` 返回数组；表后新增「后端的两个事实差异」两条（未知类型返回空结果 → 该提示仅 Ladybug 生效；`pos N` 原文保留不归一为 `offset`） |
+| `docs/specs/graph.md` | `error_text.py` 小节：后端方言 bullet 把 FalkorDB 改为真机实测，并新增「提示触发的前端事实」bullet（空结果 / `pos N`） |
+| `skills/govio-query/SKILL.md` | 后端差异引言句改为已实测（`labels(n)` 返回数组）；「查询失败处理」加一条给 agent 的纪律：FalkorDB 上不存在的 label/边类型**不报错而是空结果**，别把空结果当语法问题反复改查询（只有 Ladybug 报 `Binder exception`），并说明 `pos N` 与 `offset N` 的差异 |
+| `docs/tasks/Q3-query-error-concise/status.json` | 遗留风险 1 由「FalkorDB 未真机验证」改为「已真机实测（见 progress）」，并记本节的文档补录 |
+
+### 边界
+
+- 代码未改：`src/govio/graph/error_text.py` 与 `src/govio/cli/query.py` 零 diff
+  （`pos N` 不被 `_OFFSET_RE` 匹配、原样保留，符合实测原文口径）。
+- `error_text.py` 模块 docstring 里「FalkorDB 侧按 `falkordb_graph.py` 的参考实现用
+  `labels(n)` / `type(r)`」属**弱于事实**的表述（不是错述），本轮按「只动文档」的派单
+  范围未改；后续如需统一口径可一行改为「真机实测」。
+- 未 push / 未开 PR / 未升版 / 未改 `docs/task-plan.json` / 未提交 `pyproject.toml`、`uv.lock`。
