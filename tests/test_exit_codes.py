@@ -14,6 +14,7 @@
 
 import argparse
 import json
+import logging
 import sys
 from types import SimpleNamespace
 
@@ -22,6 +23,12 @@ import pytest
 
 from govio.cli import observe as observe_mod
 from govio.cli import query as query_mod
+from govio.errors import (
+    EXIT_LOCK_FATAL,
+    EXIT_LOCK_RETRYABLE,
+    GovioLockError,
+    GovioLockFatal,
+)
 from govio.observe_data.core.observe_store import ObserveStore
 
 
@@ -172,15 +179,21 @@ def test_query_non_match_cypher_exits_one(tmp_path, monkeypatch, capsys):
 
 
 # 图层统一包裹的真实报文（Ladybug 取证）
-INVALID_CYPHER_ERROR = ValueError(
-    "Generated Cypher Statement is not valid\n"
-    "Binder exception: Table NoSuchLabel does not exist."
-)
+def _invalid_cypher_error() -> ValueError:
+    """新建一例图层包裹的非法 Cypher 异常
+
+    工厂函数而非模块级单例：同一异常对象被多个用例重复 raise 会叠加 traceback，
+    而这里要断言的是首次 raise 的清洗结果。
+    """
+    return ValueError(
+        "Generated Cypher Statement is not valid\n"
+        "Binder exception: Table NoSuchLabel does not exist."
+    )
 
 
 def test_query_invalid_cypher_stderr_only_exits_one(tmp_path, monkeypatch, capsys):
     """非法 Cypher（ladybug 桩）：stderr 2 行、stdout 空、退出码 1、无栈帧。"""
-    _setup_ladybug_query(monkeypatch, tmp_path, error=INVALID_CYPHER_ERROR)
+    _setup_ladybug_query(monkeypatch, tmp_path, error=_invalid_cypher_error())
 
     with pytest.raises(SystemExit) as exc:
         query_mod.query("MATCH (x:NoSuchLabel) RETURN x")
@@ -194,8 +207,68 @@ def test_query_invalid_cypher_stderr_only_exits_one(tmp_path, monkeypatch, capsy
         lines[0] == "❌ 查询失败: Binder exception: Table NoSuchLabel does not exist."
     )
     assert lines[1].startswith("   提示: ")
+    # 后端为 ladybug：探针句用 label(n) / label(r)，不用会报错的 type(r)
     assert "label(n)" in lines[1]
+    assert "label(r)" in lines[1]
+    assert "type(r)" not in lines[1]
     assert "Traceback" not in captured.err
+
+
+def test_invalid_cypher_logs_full_exception(tmp_path, monkeypatch, caplog):
+    """完整异常恒 logger.exception 入日志（不受 GOVIO_DEBUG 影响）
+
+    stderr 只给清洗后的两行，但日志里必须能拿到完整 traceback。
+    """
+    monkeypatch.delenv("GOVIO_DEBUG", raising=False)
+    _setup_ladybug_query(monkeypatch, tmp_path, error=_invalid_cypher_error())
+
+    with (
+        caplog.at_level(logging.INFO, logger="govio.cli.query"),
+        pytest.raises(SystemExit),
+    ):
+        query_mod.query("MATCH (x:NoSuchLabel) RETURN x")
+
+    records = [r for r in caplog.records if r.name == "govio.cli.query"]
+    assert records, "未记录非法 Cypher 日志"
+    illegal = [r for r in records if "非法 Cypher" in r.getMessage()]
+    assert illegal, [r.getMessage() for r in records]
+    assert illegal[0].exc_info is not None
+
+
+@pytest.mark.parametrize(
+    "lock_error, expected_code",
+    [
+        (GovioLockError("图库文件被占用: ontology.lbdb"), EXIT_LOCK_RETRYABLE),
+        (GovioLockFatal("DuckDB 文件被写进程占用: x.duckdb"), EXIT_LOCK_FATAL),
+    ],
+    ids=["lock-retryable-5", "lock-fatal-6"],
+)
+def test_query_lock_error_keeps_global_exit_code(
+    tmp_path, monkeypatch, capsys, lock_error, expected_code
+):
+    """锁异常不被 query() 的兜底吞成 1：由 cli.main 映射全局 5 / 6"""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        query_mod,
+        "ConfigManager",
+        lambda: StubConfigManager(
+            {"graph": {"backend": "ladybug", "ladybug": {"db_path": "ontology.lbdb"}}}
+        ),
+    )
+
+    def boom(cypher: str, db_path: str) -> None:
+        raise lock_error
+
+    monkeypatch.setattr(query_mod, "cmd_ladybug", boom)
+    monkeypatch.setattr(sys, "argv", ["govio-cli", "query", "-c", "MATCH (n) RETURN n"])
+
+    from govio.cli.main import main
+
+    with pytest.raises(SystemExit) as exc:
+        main()
+
+    assert exc.value.code == expected_code
+    assert "❌" in capsys.readouterr().err
 
 
 def test_query_falkordb_invalid_cypher_same_cleaning(tmp_path, monkeypatch, capsys):
