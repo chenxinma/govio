@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from govio.graph.error_text import MAX_REASON_CHARS, describe_cypher_error
+from govio.graph.error_text import (
+    DEFAULT_SCHEMA_PATH,
+    MAX_REASON_CHARS,
+    describe_cypher_error,
+)
 
 # 真实报文：RETURN ... AS desc 撞 Ladybug/DuckDB 关键字，期望列表 100+ token
 RESERVED_PAYLOAD = (
@@ -79,44 +83,102 @@ def test_reserved_word_payload_keeps_category_offset_and_folds_expecting_list():
 
 
 def test_missing_label_payload_points_to_label_and_type_probes():
-    """不存在的节点标签：Binder exception 原因 + 查标签/边类型的可操作提示"""
-    reason, hint = describe_cypher_error(MISSING_LABEL_PAYLOAD)
+    """不存在的节点标签：Binder exception 原因 + Ladybug 方言的标签/边类型探针提示"""
+    reason, hint = describe_cypher_error(MISSING_LABEL_PAYLOAD, backend="ladybug")
 
     _assert_clean(reason)
     assert reason == "Binder exception: Table Metric does not exist."
 
     assert hint is not None
     assert "Metric" in hint
-    assert "MATCH (n) RETURN DISTINCT label(n)" in hint
-    assert "MATCH ()-[r]->() RETURN DISTINCT type(r)" in hint
+    assert "MATCH (n) RETURN DISTINCT label(n) AS label" in hint
+    assert "MATCH ()-[r]->() RETURN DISTINCT label(r) AS type" in hint
+    # Ladybug 无 type(r)（Catalog exception: function TYPE does not exist），不能提示它
+    assert "type(r)" not in hint
 
 
 def test_missing_edge_payload_same_hint_path():
     """不存在的边类型：与节点标签同一条 Binder 提示路径"""
-    reason, hint = describe_cypher_error(MISSING_EDGE_PAYLOAD)
+    reason, hint = describe_cypher_error(MISSING_EDGE_PAYLOAD, backend="ladybug")
 
     _assert_clean(reason)
     assert reason == "Binder exception: Table RELATES_TO does not exist."
     assert hint is not None
     assert "RELATES_TO" in hint
-    assert "type(r)" in hint
+    assert "label(r)" in hint
 
 
-def test_schema_path_only_mentioned_when_reachable(tmp_path: Path):
-    """schema.md 可达才在提示里给出路径；不可达时不提（提示仍可操作）"""
+def test_falkordb_backend_uses_labels_and_type_probes():
+    """FalkorDB 方言：节点 labels(n)、边 type(r)（按 falkordb_graph.py 参考实现）"""
+    _reason, hint = describe_cypher_error(MISSING_EDGE_PAYLOAD, backend="falkordb")
+
+    assert hint is not None
+    assert "MATCH (n) RETURN DISTINCT labels(n) AS label" in hint
+    assert "MATCH ()-[r]->() RETURN DISTINCT type(r) AS type" in hint
+    assert "label(n)" not in hint
+    assert "label(r)" not in hint
+
+
+def test_unknown_backend_gives_backend_neutral_hint_without_cypher():
+    """后端未知（backend=None）：不给可能报错的 Cypher，只给后端无关措辞 + schema.md"""
+    _reason, hint = describe_cypher_error(MISSING_EDGE_PAYLOAD)
+
+    assert hint is not None
+    assert "RELATES_TO" in hint
+    assert "MATCH (" not in hint
+    assert "label(n)" not in hint and "type(r)" not in hint
+    assert DEFAULT_SCHEMA_PATH.as_posix() in hint
+
+
+def test_schema_path_used_when_reachable_else_default_assets_path(tmp_path: Path):
+    """schema.md：可达时指向实际路径，不可达时退到默认 assets 路径"""
     missing = tmp_path / "nope" / "schema.md"
-    _, hint_absent = describe_cypher_error(MISSING_EDGE_PAYLOAD, schema_path=missing)
-    assert hint_absent is not None
-    assert "schema.md" not in hint_absent
-
-    absent_by_default, _ = describe_cypher_error(MISSING_EDGE_PAYLOAD)
-    assert "schema.md" not in absent_by_default
+    _, hint_fallback = describe_cypher_error(
+        MISSING_EDGE_PAYLOAD, schema_path=missing, backend="ladybug"
+    )
+    assert hint_fallback is not None
+    assert missing.as_posix() not in hint_fallback
+    assert DEFAULT_SCHEMA_PATH.as_posix() in hint_fallback
 
     schema = tmp_path / "schema.md"
     schema.write_text("# schema", encoding="utf-8")
-    _, hint_present = describe_cypher_error(MISSING_EDGE_PAYLOAD, schema_path=schema)
+    _, hint_present = describe_cypher_error(
+        MISSING_EDGE_PAYLOAD, schema_path=schema, backend="ladybug"
+    )
     assert hint_present is not None
     assert schema.as_posix() in hint_present
+
+
+PROPERTY_PAYLOAD = (
+    "Generated Cypher Statement is not valid\n"
+    "Binder exception: Cannot find property no_such_prop for t."
+)
+
+
+def test_missing_property_payload_hints_spelling_and_return_star():
+    """不存在的属性：Binder 原因 + 属性名拼写/属性清单提示（Ladybug 实测可用写法）"""
+    reason, hint = describe_cypher_error(PROPERTY_PAYLOAD, backend="ladybug")
+
+    _assert_clean(reason)
+    assert reason == "Binder exception: Cannot find property no_such_prop for t."
+
+    assert hint is not None
+    assert "属性名可能拼错" in hint
+    assert "no_such_prop" in hint
+    assert "t" in hint
+    assert "schema.md" in hint
+    # 实测 Ladybug 0.19 可执行：MATCH (n:<Label>) RETURN * LIMIT 1
+    assert "RETURN * LIMIT 1" in hint
+
+
+def test_missing_property_hint_without_backend_omits_cypher():
+    """后端未知时不给 RETURN * 的 Cypher 写法（只留属性清单措辞）"""
+    _reason, hint = describe_cypher_error(PROPERTY_PAYLOAD)
+
+    assert hint is not None
+    assert "属性名可能拼错" in hint
+    assert "no_such_prop" in hint
+    assert "RETURN *" not in hint
 
 
 def test_syntax_error_payload_falls_back_to_generic_hint():
@@ -133,15 +195,80 @@ def test_syntax_error_payload_falls_back_to_generic_hint():
 
 
 def test_offset_from_following_line_is_appended():
-    """offset 单独成行时补回原因（Ladybug 版本文案差异的宽容路径）"""
+    """位置单独成行时补回原因：line 与 offset 都保留（Ladybug 版本文案差异的宽容路径）"""
     reason, _ = describe_cypher_error(
         "Generated Cypher Statement is not valid\n"
         "Parser exception: something odd\n"
         "detail (line: 3, offset: 222)\n"
         "   ^^^"
     )
-    assert reason == "Parser exception: something odd (offset: 222)"
+    assert reason == "Parser exception: something odd (line: 3, offset: 222)"
     _assert_clean(reason)
+
+
+@pytest.mark.parametrize(
+    "extra_line, expected",
+    [
+        ("detail (line: 3)", "Parser exception: something odd (line: 3)"),
+        (
+            "detail (line: 3, offset: 222)",
+            "Parser exception: something odd (line: 3, offset: 222)",
+        ),
+        ("detail", "Parser exception: something odd"),
+    ],
+    ids=["line-only", "line-and-offset", "none"],
+)
+def test_offset_backfill_three_states(extra_line: str, expected: str):
+    """位置补回三态：只有 line / line+offset / 都没有"""
+    reason, _ = describe_cypher_error(
+        f"Generated Cypher Statement is not valid\nParser exception: something odd\n{extra_line}"
+    )
+    assert reason == expected
+
+
+def test_tilde_indicator_line_is_stripped_as_noise():
+    """`~~~~~~` 指示符行同样算噪声（旧实现因要求含 `^` 而漏过滤）"""
+    reason, _ = describe_cypher_error(
+        "Generated Cypher Statement is not valid\n"
+        "~~~~~~~\n"
+        "Parser exception: Invalid input: expected a query (line: 1, offset: 0)"
+    )
+    assert (
+        reason
+        == "Parser exception: Invalid input: expected a query (line: 1, offset: 0)"
+    )
+
+
+def test_echo_line_before_error_does_not_become_reason():
+    """Cypher 回显行即便排在错误之前也不进原因（整行引号包裹即视为噪声）"""
+    reason, hint = describe_cypher_error(
+        "Generated Cypher Statement is not valid\n"
+        '"MATCH (n RETURN n"\n'
+        "Parser exception: Invalid input <MATCH (n RETURN>: expected rule"
+        " oC_SingleQuery (line: 1, offset: 9)"
+    )
+    _assert_clean(reason)
+    assert reason.startswith("Parser exception: Invalid input <MATCH (n RETURN>")
+    assert "MATCH (n RETURN n" not in reason
+    assert hint is not None  # 回显被剔除后仍按语句错误给通用提示
+
+
+@pytest.mark.parametrize(
+    "token",
+    [")", "<EOF>", " =>"],
+    ids=["paren", "eof", "arrow"],
+)
+def test_mismatched_non_identifier_token_is_not_called_reserved_word(token: str):
+    """非标识符 token（如 ')'、'<EOF>'）不给「可能是保留字」的荒谬建议"""
+    reason, hint = describe_cypher_error(
+        "Generated Cypher Statement is not valid\n"
+        f"Parser exception: mismatched input '{token}' expecting {{...}} (line: 1, offset: 5)"
+    )
+    _assert_clean(reason)
+    assert f"mismatched input '{token}'" in reason
+    assert hint is not None
+    assert "保留字" not in hint
+    assert "GOVIO_DEBUG=1" in hint
 
 
 def test_traceback_and_noise_lines_are_stripped_regardless_of_order():

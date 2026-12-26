@@ -145,7 +145,7 @@ def test_q10a_ladybug_reserved_alias_hint(
 def test_q10b_ladybug_missing_label_hint(
     ladybug_db: Path, write_config, run_cli
 ) -> None:
-    """Q10b: 不存在的节点标签 → Binder 原因 + 查可用标签的提示"""
+    """Q10b: 不存在的节点标签 → Binder 原因 + Ladybug 方言的查标签/边类型提示"""
     write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
     code, out, err = run_cli("query", "-c", "MATCH (x:NoSuchLabel) RETURN x LIMIT 300")
 
@@ -156,14 +156,16 @@ def test_q10b_ladybug_missing_label_hint(
     assert (
         lines[0] == "❌ 查询失败: Binder exception: Table NoSuchLabel does not exist."
     )
-    assert "label(n)" in lines[1]
-    assert "type(r)" in lines[1]
+    # Ladybug 实测：label(n) / label(r) 可用，type(r) 报 Catalog exception
+    assert "MATCH (n) RETURN DISTINCT label(n) AS label" in lines[1]
+    assert "MATCH ()-[r]->() RETURN DISTINCT label(r) AS type" in lines[1]
+    assert "type(r)" not in lines[1]
 
 
 def test_q10c_ladybug_missing_edge_type_hint(
     ladybug_db: Path, write_config, run_cli
 ) -> None:
-    """Q10c: 不存在的边类型 → Binder 原因 + 查可用边类型的提示（输出 ≤3 行）"""
+    """Q10c: 不存在的边类型 → Binder 原因 + 查可用边类型的提示（stderr 2 行）"""
     write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
     code, out, err = run_cli(
         "query", "-c", "MATCH ()-[r:NO_SUCH_EDGE]->() RETURN r LIMIT 300"
@@ -172,9 +174,30 @@ def test_q10c_ladybug_missing_edge_type_hint(
     assert code == 1
     assert out == ""
     lines = err.strip().splitlines()
-    assert len(lines) <= 3
+    assert len(lines) == 2
     assert lines[0].startswith("❌ 查询失败: Binder exception: Table NO_SUCH_EDGE")
-    assert "type(r)" in lines[1]
+    assert "label(r)" in lines[1]
+    assert "Traceback" not in err
+
+
+def test_q10e_ladybug_missing_property_hint(
+    ladybug_db: Path, write_config, run_cli
+) -> None:
+    """Q10e: 不存在的属性 → Binder 原因 + 属性名拼写/属性清单提示（stderr 2 行）"""
+    write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
+    code, out, err = run_cli(
+        "query", "-c", "MATCH (t:PhysicalTable) RETURN t.no_such_prop LIMIT 300"
+    )
+
+    assert code == 1
+    assert out == ""
+    lines = err.strip().splitlines()
+    assert len(lines) == 2
+    assert lines[0] == (
+        "❌ 查询失败: Binder exception: Cannot find property no_such_prop for t."
+    )
+    assert "属性名可能拼错" in lines[1]
+    assert "RETURN * LIMIT 1" in lines[1]
     assert "Traceback" not in err
 
 
