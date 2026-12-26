@@ -155,7 +155,7 @@ Node/edge 文件清单与命名约定见 [data-model.md](data-model.md#csv-conve
 
 ```python
 import_csv_to_falkordb(csv_dir, host, port, graph_name) -> None  # Full rebuild (DELETE + INSERT)
-upsert_csv_to_falkordb(csv_dir, host, port, graph_name) -> None   # Incremental MERGE
+upsert_csv_to_falkordb(csv_dir, host, port, graph_name, only_entities=None) -> None  # Incremental MERGE
 ```
 
 ### Ladybug Loader
@@ -164,7 +164,8 @@ upsert_csv_to_falkordb(csv_dir, host, port, graph_name) -> None   # Incremental 
 
 ```python
 import_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None  # Full rebuild
-upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None   # Incremental MERGE
+upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size, *,
+                      only_entities=None) -> None   # Incremental MERGE（only_entities 限定实体）
 ```
 
 属性类型：默认列为 STRING，数值型属性列 `size`/`precision`/`scale`/`order_no` 建为 INT64
@@ -185,3 +186,54 @@ upsert_csv_to_ladybug(csv_dir, db_path, buffer_pool_size, max_db_size) -> None  
   （Ladybug 不支持 `ALTER TABLE` 就地加列，无法自动迁移）；不会再报
   `Cannot find property ... for n` 裸异常。全量重建（`import_csv_to_ladybug`）先 DROP 全部表，
   无 schema 漂移问题
+
+### 部分实体增量（`meta graph --only`）
+
+`upsert_csv_to_ladybug` / `upsert_csv_to_falkordb` 的可选 `only_entities`（节点标签/边类型的集合，
+`None` = 全量，既有行为逐字节不变）只把所选实体的 CSV 交给 loader：不在所选集合的 CSV 不读不写，
+Ladybug 侧是 copy-on-write 代际基底上的 upsert，未选中实体原样保留。`meta graph --only` 的 CLI 语义
+（互斥、未知实体、assets 跳过）见 [cli.md](cli.md#--only（部分实体增量刷写）)。
+
+**端点完整性（owner 2026-12-26 裁决：缺失硬报错、图零改动、不做隐式依赖展开）**：导入所选边之前，
+先按边 CSV 表头的端点标签收集待查 `node_id`，分批（≤500）用
+`MATCH (n:<Label>) WHERE n.id IN $ids RETURN n.id` 查**现图**：
+
+- Ladybug：先 `CALL SHOW_TABLES()` 取现有表名，未建表的标签直接按空集（避免 Binder
+  `Table ... does not exist` 被误判为「查询失败」）；只读打开当前代（`LadybugGraph(read_only=True)`）
+- FalkorDB：**ID 口径存疑，实现走两段探测**。upsert 路径按属性 `` `:ID(<Label>)` `` 写入，故先按该
+  属性分批查；但 bulk 路径（`falkordb-bulk-loader --nodes-with-label`）的 `` `:ID(...)` `` 只是 CSV
+  标识列、**不落为图属性**（见 `metadata/caliber.py` 对 `:ID(...)` 非图库属性的判定），因此属性查询
+  异常或返回空集时**回退 `id(n)`（FalkorDB 原生节点 id）并返回其结果**；两条都拿不到则返回空集，
+  端点门按「缺失」退 1（安全侧：宁可失败也不放行写入）。回退路径必须被执行到，否则
+  `--mode rebuild`（bulk）之后的 `--only` 会因口径误判把全部端点报成缺失。
+  **FalkorDB 路径本机无服务、未做真机 e2e**，需在有服务的环境补验（见 progress.md 遗留风险）。
+- 图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 `:ID(...)` 集合
+
+缺失即 `❌ --only 端点校验失败：…`（缺失数 + ≤5 条示例 + 先跑全量的指引）→ stderr、退出码 1，
+**校验早于 `materialize_new_gen` / upsert**，因此不推进代际、不切换 `CURRENT`、图文件一字未动。
+
+### 图状态实测计数（import-report `graph_state`）
+
+`graph_state.py`
+
+```python
+ladybug_graph_state(db_path, *, buffer_pool_size, max_db_size) -> dict  # 类型计数段
+falkordb_graph_state(host, port, graph_name) -> dict                    # 类型计数段
+ladybug_node_ids(db_path, required, *, ...) -> dict[str, set[str]]      # 端点存在性
+falkordb_node_ids(host, port, graph_name, required) -> dict[str, set[str]]
+```
+
+口径：
+
+- 只统计 graphmodel 声明的实体标签（节点 `MATCH (n:<Label>)`、边 `MATCH ()-[r:<Type>]->()`），
+  图中不存在的类型计 **0**（不是缺失键，也不抛错）；
+- Ladybug 用聚合语句（`RETURN label(n) AS label, count(n) AS total`，边
+  `RETURN label(r) ...`）只往返 2 次；FalkorDB 逐类型 `RETURN count(...)`；
+- 采集时机：Ladybug 在 `switch_generation` 之后、**写锁内**用新代库文件路径查询（读者此刻也只见新代）；
+  FalkorDB 在导入完成后查询；`backend: none` 不查询；
+- 任何失败（库文件缺失、锁冲突、语法/引擎差异）→ `available: false` + `reason` 字符串，
+  **不抛异常、不改变退出码、不影响报告落盘**（报告降级而不是失败）。
+
+报告三段计数的分工（`import_counts` = CSV 行数 / `applied` = 交给 loader 的行数 /
+`graph_state` = 图里实测对象数）与「`changes.skipped` ≠ 未写入图」的口径见
+[cli.md](cli.md#校验报告import-reportjson)。

@@ -631,8 +631,9 @@ apply(changeset, record_changes=True) -> None
 snapshot() -> dict                 # 当前状态快照
 node_frame(node_type) -> DataFrame | None
 export_csv(output) -> list[Path]   # 导出 CSV（列序按元模型规范化，供 loader 消费）
-peek_changes() -> dict             # 只读分类计数（不清零，供易失败动作前置读取）
-take_changes() -> dict             # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+peek_changes(entities=None) -> dict  # 只读分类计数（不清零，供易失败动作前置读取）
+take_changes(entities=None) -> dict  # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+                                    # entities 非空时只订阅这些实体（`meta graph --only`），其余增量为下一次报告保留
 adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 ```
 
@@ -651,17 +652,35 @@ adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 # 增量分类已迁 metadata/repository.py（MetadataRepository / ChangeSet / classify_rows），
 # 原 merge.py + import-delta.json 机制退役；changes 由仓储 take_changes() 提供
 
-collect_import_counts(csv_dir) -> dict[str, dict[str, int]]
+collect_import_counts(frames) -> dict[str, dict[str, int]]
 # 各节点/边类型导入行数（只统计表头符合约定的固定文件名 CSV）
 
-run_validation_checks(csv_dir) -> list[dict]
+read_applied_frames(csv_dir) -> dict[str, ParsedNodeCsv | ParsedEdgeCsv]
+# 本轮实际交给图 loader 的目录帧：用 graphmodel 的 node_csv_files()/edge_csv_files()
+# 逐文件按 loader 同口径解析；表头不合约定/不可读的文件跳过
+
+collect_applied_counts(frames, only=None) -> dict[str, Any]
+# 本次交给 loader 的行数（nodes/edges 按实体名 + totals）；only 非空时只统计所选中实体
+
+run_validation_checks(frames) -> list[dict]
 # 三项校验：duplicate_node_ids / missing_required / orphan_edges
 # 每项 {name, status: "pass"/"fail", count, examples}（样例最多 5 条）
 
-build_import_report(csv_dir, mode, backend, changes=None) -> dict
+build_import_report(frames, csv_dir, mode, backend, changes=None, *,
+                    applied=None, graph_state=None, only=None) -> dict
 write_import_report(report, path) -> Path  # 整体序列化后单次写入，失败不留半截
 ```
 
+- `frames`（`MetadataRepository.snapshot()` 或 `read_csv_dir`）驱动 `import_counts`/`checks`；
+  `applied` 的取数源不同：缺省由 `read_applied_frames(csv_dir)` 现读现算，即**本轮真正交给
+  loader 的 `--output` 目录**，**不用 `snapshot()`**——仓储全局持久且 `adopt_csv_dir` 不清理，
+  共享仓储/多目录时快照会虚报（例：dirA 全量后再用只放几条边的 dirB 跑 `meta graph`，
+  快照仍报 dirA 的全部实体，而 loader 只读了 dirB）
+- `graph_state` 由 `govio.graph.graph_state` 生成（`ladybug_graph_state` / `falkordb_graph_state`
+  写图后实测计数；`ladybug_node_ids` / `falkordb_node_ids` 为 `--only` 端点存在性探测，
+  FalkorDB 走「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段口径，见 [graph.md](graph.md)）；
+  未传时置 `available: false` + 未查询原因；任何失败降级为 `available: false` + `reason`，
+  不抛异常、不改退出码
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)
 - 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；由 `metadata.repository.ChangeSet` 承载，`take_changes()` 取用并清零（`import-delta.json` 机制已退役）
 - 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或必填属性（必填集由 `graphmodel.required_attrs` 元模型声明驱动：业务键 + `name`，属性列存在时检非空、缺列不报）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）
