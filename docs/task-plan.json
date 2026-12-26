@@ -1601,5 +1601,149 @@
       "priority": "低",
       "why": "A5 整合建议：WAVE_ENTITIES/WAVE_PREREQS 与 SOURCE_FACT_ENTITIES（删除语义二分）现声明在 repository.py，与 A3「元模型唯一定义点」范式不一致；建议上收 src/govio/graphmodel.py 的 A.3 表一并管理。非缺陷，纯单点化收敛。"
     }
-  ]
+  ],
+  "round11": {
+    "goal": "CLI 元数据导入链路的失败可见性与可用性改进（2026-12-26 govio-map 会话复盘取证）：① `meta rel` 对两段式表名静默跳过却打印「✓ RELATES_TO 已导出: 0 个关系」，属假成功——改为严格校验 + 全限定名唯一后缀自动补全/候选报错 + 0 关系非零退出，并把「表引用必须是 <datasource>.<schema>.<table>」写进 skills/govio-meta/SKILL.md 与 docs/specs/cli.md；② `meta graph` 的 import-report changes 与图实际状态脱节（报告写 added 3/added 0 却与图内边不一致），且为 3 条边要重导 13 表/116 列/6 指标——报告口径澄清 + 可选 --only 边表增量 + graph_state 实测计数；③ `govio-cli query` 非法 Cypher 直接甩整段 Python traceback（保留字别名 AS desc、不存在的标签/边类型），在「禁止管道截断」的 agent 纪律下逼得反复试错——归一为单行可读错误 + 可操作提示。",
+    "execution": "Q1 → Q2 → Q3 可按序独立分支 + 独立 PR（文件有交集：cli/meta/commands.py、docs/specs/cli.md，故串行或后任务 rebase 先行）；subagent 实现 + 父代理验收回写本计划，CI 三连（ruff check / ruff format --check / pytest）全绿后由 owner 合并；升版由 owner 在 PR 合入后决定。取证样本：govio-map 会话 01a2b23c（20 次 tool call 中 11 次绕路）+ 真实文件 D:/Work/gov-io/govio/data/chocolate_relationships.json（本体已于 2026-12-26 对齐为三段式并验证 3 条关系与 govio-map/data/meta/RELATES_TO.csv 逐字节一致）。",
+    "decisions": {
+      "1-状态": "三条均为 2026-12-26 立项的待办（status=pending），具体行为取舍待 owner 拍板后进入实现；Q1 中「0 关系是否写 CSV」需与既有 tests/test_meta_rel_graph_compat.py::test_rel_export_empty_result_keeps_endpoint_header 口径一并裁决"
+    },
+    "tasks": [
+      {
+        "id": "Q1",
+        "dir": "docs/tasks/Q1-meta-rel-strict",
+        "title": "meta rel 表引用严格校验：全限定名唯一后缀自动补全 + 0 有效关系非零退出 + SKILL/spec 前置条件",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "消除 meta rel 的假成功（无效表引用全部跳过后仍退出 0 并打印 ✓ 已导出 0 个关系），让表引用错误可自愈或明确报错，并把全限定名前置条件写进技能文档",
+        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——但 chocolate_metrics.json（及 .normalized 版少了 formula 字段）仍有同类两段式问题，见 nonGoals。",
+        "deliverables": [
+          "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
+          "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
+          "0 个有效关系时不覆盖既有 RELATES_TO.csv（现状行为保持并加断言锁定）",
+          "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为）；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
+          "测试：tests/test_relationship.py（唯一后缀补全、歧义多候选报错、0 候选报错）；tests/test_meta_rel_graph_compat.py（0 关系退出码/不覆盖 CSV 口径与新行为对齐）",
+          "端到端复跑：govio-cli meta rel --file D:/Work/gov-io/govio/data/chocolate_relationships.json --output <tmp 拷贝 data/meta> 导出 3 条边且与 govio-map/data/meta/RELATES_TO.csv 逐字节一致；再造一份两段式临时 JSON 验证自动补全生效"
+        ],
+        "acceptance": [
+          "两段式输入（chocolate.fact_sales 等）在唯一后缀匹配时自动补全为三段式并成功导出 3 条边（新增用例），日志含补全映射说明",
+          "无法匹配的表引用：错误信息含输入名与候选列表，退出码非 0，不打印 ✓",
+          "0 个有效关系时退出码非 0，既有 RELATES_TO.csv 逐字节不变（新增用例）；成功路径文案与现有一致",
+          "歧义输入（同一表名跨数据源/多候选）不自动补全而是报错列候选（新增用例）",
+          "tests/test_relationship.py、tests/test_meta_rel_graph_compat.py 既有断言零回归或按新口径显式同步；ruff check / ruff format --check / pytest tests/ 全绿",
+          "SKILL.md / docs/specs/cli.md / docs/specs/metadata.md 同步；真实数据端到端复跑通过"
+        ],
+        "nonGoals": [
+          "不改 relationship JSON schema（version 1.0 结构不变，表引用仍为字符串）",
+          "不改 RELATES_TO.csv 表头格式与 node_id 算法",
+          "不在此任务处理 chocolate_metrics.json 的两段式表名与 .normalized 版缺 formula 字段问题（可另立项，涉及指标 loader 同款校验）",
+          "不改 meta graph --mode update 的 MERGE（只 upsert 不删旧键）语义",
+          "不做批量目录扫描/自动发现关系文件"
+        ],
+        "risks": [
+          "自动补全会把「有意导入两段式旧键」的历史用法改成三段式 → 仅唯一后缀匹配时补全并显式日志；歧义必须报错",
+          "0 关系退出非 0 可能影响既有脚本调用方（grep 全仓 meta rel 使用点：docs/install.md、scripts、tests）→ 需在 specs/cli.md 明示退出码契约",
+          "tests/test_meta_rel_graph_compat.py 现有 test_rel_export_empty_result_keeps_endpoint_header 依赖「空结果也写 CSV」，与本任务「0 关系不覆盖 CSV」口径冲突，实施前需 owner 裁决（decisions 1）"
+        ],
+        "ownFiles": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/commands.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "docs/tasks/Q1-meta-rel-strict/"
+        ]
+      },
+      {
+        "id": "Q2",
+        "dir": "docs/tasks/Q2-graph-report-honest",
+        "title": "meta graph 导入报告口径诚实化（changes 不误导）+ --only 边表增量 + graph_state 实测计数",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 2,
+        "goal": "让 import-report.json 的 changes 能真实反映写入/差异（不再出现「added 0/skipped 3 但边其实已写入」或「报告写 added:3 但图里根本没有该边类型」），并给「只刷某张表（如只更新 RELATES_TO 边）」提供轻量入口，避免为 3 条边重导 13 表/116 列/6 指标",
+        "background": "会话取证（2026-12-26）：govio-map/data/meta 是 4 数据源/13 表/116 列/6 指标的共享 CSV 目录，而图里当时只有 chocolate 4 表（被更早的 import-schema 重建过）；旧 import-report.json 写着 mode=rebuild 且 RELATES_TO added:3，但图里 RELATES_TO 边类型根本不存在（Binder exception: Table RELATES_TO does not exist）→ agent 花 4 次查询对账；随后 meta graph --output ./data/meta --mode update 为 3 条边重导全量并重生成 assets，import_counts/changes 显示 added 0 / skipped 3（实际边已写入），agent 又补 2 次查询才敢确认，最后还再查一次 Datasource 计数解释矛盾。报告依据 MetadataRepository.peek_changes/take_changes 的「本仓储会话增量」，与图内实际状态无关联。",
+        "deliverables": [
+          "src/govio/metadata/import_report.py：changes 口径拆分/改名并补文档——区分 applied（本次写入行数，按图后端模式给出）与 skipped/unchanged，避免「added 0 却写了」；report_version 递增并保持向后兼容读取（旧字段保留或显式 deprecate）",
+          "src/govio/cli/meta/graph_ops.py：写图完成后（update/rebuild）追加 graph_state 段——对图后端做轻量计数查询（各节点/边类型计数），后端不可查（backend=none/查询失败）置 null 并记原因；使报告可与图实际状态直接对账",
+          "cli/meta/parser.py + commands.py + graph_ops.py：新增 meta graph --only <Entity,...>（如 --only RELATES_TO），仅导入指定 CSV 实体（含其端点完整性校验：边端点 node_id 必须能在现有图/CSV 找到，缺失即报错），不触及其他节点/边；默认（不带 --only）行为逐字节不变",
+          "文档同步：docs/specs/cli.md（--only 参数、report changes/graph_state 字段口径与退出码）、docs/specs/graph.md（增量更新与校验报告口径）",
+          "测试：tests/test_import_report.py（changes 新口径 + graph_state 有/无后端）；tests/test_meta_rel_graph_compat.py 或新增 graph --only 用例（duckdb/ladybug 夹具：只刷 RELATES_TO 其他计数不变；端点缺失报错）；重跑幂等 skipped 计数"
+        ],
+        "acceptance": [
+          "update 写入新边后 import-report.json 的计数不再自相矛盾（新增/更新计数与实际图变化一致，用例锁定：首次写入可见 added>0，重跑幂等 skipped）",
+          "meta graph --output <dir> --only RELATES_TO 只动 RELATES_TO 边，其余实体计数不变；边端点缺失时明确报错且图不变（用例）",
+          "不带 --only 的既有行为零回归（import-report/graph_ops 既有测试全绿）",
+          "报告含 graph_state：backend=ladybug/falkordb 时非空计数、backend=none 时为 null 且不报错（用例）",
+          "docs/specs/cli.md、docs/specs/graph.md 同步；ruff check / ruff format --check / pytest tests/ 全绿"
+        ],
+        "nonGoals": [
+          "不改 update 的 MERGE「只 upsert 不删旧键」语义（命名口径变更仍需 rebuild，沿 BUGFIX-meta-naming-duplicate 结论）",
+          "不新增图后端；不改 FalkorDB bulk 路径的实体清单（COMPLIES_WITH 缺口归 backlog B7）",
+          "不改 CSV 表头/格式与 assets 生成内容",
+          "不做「只更新但不写报告」的静默模式"
+        ],
+        "risks": [
+          "--only 的依赖闭包：只导入边时节点可能尚未进图，需明确「边端点须已存在」或允许 --only 自动带上依赖节点表（design.md 定案）",
+          "report_version/changes 字段名变更会影响外部读取方（grep 全仓 import-report 消费点：govio-map 看板/文档、tests），需向后兼容或同步改",
+          "graph_state 计数查询要避免锁冲突（写图后持锁查询）与大图性能开销，必要时复用已有连接或加超时"
+        ],
+        "ownFiles": [
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/metadata/repository.py",
+          "src/govio/graph/",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "docs/tasks/Q2-graph-report-honest/"
+        ]
+      },
+      {
+        "id": "Q3",
+        "dir": "docs/tasks/Q3-query-error-concise",
+        "title": "govio-cli query 错误输出可读化：非法 Cypher 归一为单行原因 + 保留字别名/不存在标签提示",
+        "status": "pending",
+        "dependsOn": [],
+        "batch": 3,
+        "goal": "非法 Cypher（保留字别名、不存在的节点 label/边类型、语法错误）时给出一行可读错误与可操作提示，不向 stdout 甩整段 Python traceback 与 100+ token 期待列表",
+        "background": "会话取证（2026-12-26）：agent 3 次查询失败——① RETURN ... AS desc 撞 Ladybug 保留字（Parser exception: mismatched input 'desc' expecting {ADD, ALTER, ...}），② MATCH (m:Metric) 节点 label 不存在，③ RELATES_TO 边类型不存在（Binder exception: Table RELATES_TO does not exist）；claude/govio-cli 因 ValueError「按当前契约向上传播」抛出整段 traceback（cli/query.py:150 附近与 cmd_falkordb/cmd_ladybug 的 except ValueError: raise）。agent 用 tail -30/head -5 截断输出后仍要再猜一轮；而 .pi/APPEND_SYSTEM.md 明令禁止管道截断 govio-cli 输出，形成两难。",
+        "deliverables": [
+          "src/govio/cli/query.py：ValueError（图层包装的非法 Cypher）不再裸露 traceback——归一为单行 `❌ 查询失败: <原因>`（含出错 offset/片段，如 offset 222 附近），并保持退出码契约（现有「非法 Cypher 传播 ValueError」口径若需改为退出 1，在 docs/specs/cli.md 显式更新并同步 tests）",
+          "错误分类提示（纯字符串匹配，不引入新依赖）：保留字别名碰撞（mismatched input '<word>' → 提示该词为 Ladybug/Ladybug 语法保留字，建议改别名或用反引号）、不存在的节点 label / 关系类型（Table X does not exist / Binder exception → 提示查 .agents/skills/govio/assets/schema.md 或运行 govio-cli meta schema 校验属性名）",
+          "异常消息清洗单点：从 ladybug/ladybug traceback 中抽取最终 ValueError 行与首行原因，丢弃 Traceback (most recent call last) 栈帧（放 src/govio/graph/ 或 cli/query.py 内私有函数）",
+          "文档同步：docs/specs/cli.md（query 错误文案与退出码契约）",
+          "测试：tests/test_query_output.py 或新增用例覆盖上述三类错误：输出行数 ≤3、不含 Traceback、含提示关键字、退出码与既有契约一致"
+        ],
+        "acceptance": [
+          "三类典型错误（AS desc 保留字、MATCH (x:NoSuchLabel)、MATCH ()-[r:NO_SUCH_EDGE]->()）输出均 ≤3 行、无 Python 栈帧、含可操作提示，退出码与 specs/cli.md 一致（用例锁定）",
+          "合法查询输出形状逐字节不变（既有 tests/test_query_output.py 零回归）",
+          "不做 Cypher 自动改写/修复（仅提示）；falkordb 后端同样走归一化清洗",
+          "ruff check / ruff format --check / pytest tests/ 全绿；docs/specs/cli.md 同步"
+        ],
+        "nonGoals": [
+          "不做 Cypher 语法校验器/自动修复",
+          "不改查询结果输出 JSON 形状与 .govio/output-*.json 落盘格式",
+          "不引入新的图库解析依赖"
+        ],
+        "risks": [
+          "现有契约「非法 Cypher 由图层包装为 ValueError 向上传播」被显式测试或其他调用方（govio-map server/graph-query.ts 依赖 stderr/stdout 判断失败）依赖 → 改动前 grep 消费点，必要时保留 stderr 原文 + 退出码语义",
+          "ladybug 错误文案随版本变化，提示匹配规则需宽容（关键字匹配 + 兜底单行输出），避免升级后提示失效"
+        ],
+        "ownFiles": [
+          "src/govio/cli/query.py",
+          "src/govio/graph/",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/tasks/Q3-query-error-concise/"
+        ]
+      }
+    ]
+  }
 }
