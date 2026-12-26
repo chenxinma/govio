@@ -62,22 +62,33 @@ cp uv.lock uv.lock.pypi           # 刷新副本
 
 ### Running Tests
 
+**统一用 `uv run -m pytest`（即 `python -m pytest` 形态），不要用 `uv run pytest`。**
+裸 `uv run pytest` 会走脚本入口（`.venv/Scripts/pytest`），本机实测报
+`Failed to canonicalize script path` 而无法执行；`-m/--module` 让 uv 以模块方式
+调起 pytest，绕开该入口问题。CI 侧不受影响（workflow 里直接 `pytest tests/`）。
+
 ```bash
 # Run all tests
-uv run pytest tests/
+uv run -m pytest tests/
+
+# 本地不想触发 sync / 不改写 uv.lock（见上文双源策略）时加 --no-sync
+uv run --no-sync -m pytest tests/
 
 # Run a single test file
-uv run pytest tests/test_relationship.py
+uv run -m pytest tests/test_relationship.py
 
 # Run a specific test
-uv run pytest tests/test_relationship.py::test_load_json_success
+uv run -m pytest tests/test_relationship.py::test_load_json_success
 
 # Run tests with verbose output
-uv run pytest tests/ -v
+uv run -m pytest tests/ -v
 
 # Run tests with coverage
-uv run pytest tests/ --cov=src/govio
+uv run -m pytest tests/ --cov=src/govio
 ```
+
+> `uv run -m pytest` 会隐式 sync 并把 `uv.lock` 逐包 registry 改写成镜像源（本机预期
+> 行为）；提交前仍需 `cp uv.lock.pypi uv.lock` 换回 PyPI 标准源。
 
 ### Linting and Formatting
 
