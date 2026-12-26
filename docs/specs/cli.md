@@ -168,6 +168,7 @@ cmd_falkordb(cypher, host, port, graph_name) -> None  # Validates MATCH, execute
 cmd_ladybug(cypher, db_path, ...) -> None  # Validates MATCH, executes Cypher via Ladybug
 output_result(data, columns=None) -> None  # 输出契约见下
 _fail(message: str) -> NoReturn          # 报错文案双路输出（stdout 原文 + stderr ❌）+ sys.exit(1)
+_fail_invalid_cypher(exc, *, backend=None) -> NoReturn  # 非法 Cypher：stderr ≤2 行 + 退出码 1（stdout 空），见下
 ```
 
 **输出契约**（`output_result`）：
@@ -187,12 +188,47 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 | 查询成功（有结果） | 0 | stdout 结果摘要（+内联）+ 结果文件 |
 | 查询成功但结果为空 | 0 | `Data not found.`（空结果不是失败） |
 | 查询执行失败（后端执行异常） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
-| Cypher 语句非法/执行错误（falkordb/ladybug） | 异常传播 | `query_with_columns()` 包装为 `ValueError: Generated Cypher Statement is not valid...` 向上传播（当前契约，不转 SystemExit） |
+| Cypher 语句非法/执行错误（falkordb/ladybug） | 1 | `❌ 查询失败: <原因>` + `   提示: <提示>` → stderr（**stdout 空**），详见「非法 Cypher 错误输出契约」 |
 | 连接失败（图库/数据库不可达） | 1 | `连接图库失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | 参数缺失或非法（缺 `-c`、非 MATCH 查询、配置缺字段） | 1 | 报错文案（stdout 原文）+ `❌ ...` → stderr |
-| 未预期异常（兜底） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（不裸奔 traceback；ValueError 除外，见上行） |
+| 未预期异常（兜底，含 `cmd_*` 之外的 `ValueError`） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（任何路径都不裸奔 traceback） |
 
-约定：成功 0 / 失败非 0（统一 1）。报错文案双路输出——原文（无前缀）落 stdout 供脚本/回归契约直接读取，`❌ ` 前缀行走 stderr；stdout 不出现 `❌` 前缀。
+约定：成功 0 / 失败非 0（统一 1）。报错文案双路输出——原文（无前缀）落 stdout 供脚本/回归契约直接读取，`❌ ` 前缀行走 stderr；stdout 不出现 `❌` 前缀。**唯一例外是非法 Cypher**：它走 stderr-only（stdout 保持空），原因见下节。
+
+### 非法 Cypher 错误输出契约
+
+图层把两后端的执行异常统一包装为 `ValueError("Generated Cypher Statement is not valid\n{e}")`（`graph/ladybug_graph.py`、`graph/falkordb_graph.py`）。CLI 侧不再把这个 `ValueError` 抛给进程（旧口径「异常向上传播、裸甩整段 traceback」已废弃）：`cmd_ladybug` / `cmd_falkordb` 就地调 `_fail_invalid_cypher()` 归一化输出。
+
+**输出形状（退出码 1，对 govio-map 等消费方契约不变）**：
+
+| 通道 | 内容 |
+|---|---|
+| stderr | 第 1 行 `❌ 查询失败: <原因>`；有提示时第 2 行 `   提示: <提示>`（即 ≤2 行，无提示时 1 行） |
+| stdout | **空**（与 `_fail` 的双路输出有意不同：非法 Cypher 是最常见的失败，stdout 保持干净，消费方只看退出码与 stderr） |
+| 退出码 | 1 |
+
+**原因清洗**（单点：`govio/graph/error_text.py` → `describe_cypher_error(exc, *, schema_path=None, backend=None) -> (原因, 提示)`）：
+
+- 取内层真错误的首行要点，保留错误类别前缀（`Parser exception:` / `Binder exception:`）与位置 `(line: L, offset: N)`；位置单独成行时按「line+offset → 仅 offset → 仅 line」补回原因；
+- 丢弃噪声行：`Generated Cypher Statement is not valid` 包裹行、`Traceback (most recent call last)`、`File "..."`、`During handling of the above exception`、`^^^^`/`~~~` 指示符行（整行只由标记字符组成即算指示符），以及**整行引号包裹的 Cypher 回显行**（如 `"MATCH (n RETURN n"`）——回显无论排在错误之前还是之后都不进原因（由过滤保证，不依赖文案顺序）；
+- 超长期望列表折叠为 `expecting {ADD, ALTER, ANALYZE, AS, ATTACH, BEGIN, …}`（保留前 6 个 token）；
+- 原因恒为单行且 ≤ 300 字符（截断时用 `…`，并保住行尾 offset 后缀）。
+
+**提示映射**（纯字符串匹配，宽容；图库文案漂移时降级为通用提示，不引入新依赖）。探针句按**后端方言**分支（`backend` 由 `cmd_ladybug` / `cmd_falkordb` 传入，`query()` 边界之外无后端时为 `None`）：
+
+| 命中特征 | 提示内容 |
+|---|---|
+| `mismatched input '<word>'` 且 `<word>` 是标识符（保留字/别名撞名） | 该词可能是 Cypher/SQL 保留字：换别名（如 `AS order_<word>`）或用反引号包裹（``AS `<word>` ``） |
+| `mismatched input '<token>'` 但 token 非标识符（如 `')'`、`'<EOF>'`） | 归到「其它」通用提示（不硬凑保留字建议） |
+| `Binder exception: Table <X> does not exist`（标签/边类型不存在） | 按后端给探针句——**Ladybug**（本机实测可用）：`MATCH (n) RETURN DISTINCT label(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT label(r) AS type`（`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`，不能提示）；**FalkorDB**（按 `graph/falkordb_graph.py` 参考实现口径，本机无服务、未真机验证）：`MATCH (n) RETURN DISTINCT labels(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`；`backend=None` 不给 Cypher，只给「先查图中现有节点标签与边类型」+ assets `schema.md` 路径 |
+| `Binder exception: Cannot find property <p> for <var>`（属性名不存在） | 属性名可能拼错：查 assets `schema.md` 的属性清单，或 `MATCH (n:<Label>) RETURN * LIMIT 1` 看实际属性名（Ladybug 0.19 实测可用；`backend=None` 时只给 schema.md 措辞，不给 Cypher） |
+| 其它（语法/参数错误） | 检查 MATCH/RETURN 子句与括号、引号是否配对；设 `GOVIO_DEBUG=1` 可看完整原始错误 |
+
+`schema.md` 指向运行目录可达的实际路径（默认 `.agents/skills/govio/assets/schema.md`）；运行目录没有该文件时提示仍给默认 assets 路径作参照。
+
+**可诊断性**：完整异常（含 traceback）无论是否 DEBUG 都 `logger.exception` 写入 `~/.govio/logs/query_{YYYYMMDD}.log`；`GOVIO_DEBUG=1` 时额外把原始错误与完整 traceback 回显到 stderr（此时 stderr 不再限于 2 行，退出码仍为 1）。
+
+不做 Cypher 语法校验、自动改写或「猜你想查」（round11 Q3 nonGoals）；合法查询的输出形状与 `.govio/output-*.json` 落盘格式零变化。
 
 ### 退出码契约（全局：并发锁）
 
@@ -203,7 +239,7 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 | `GovioLockError`：图库/配置锁被占用（如 `meta graph` 写入期间的并发读写） | 5（可重试） | `❌ ...`（含持有者 pid/host 与重试指引）→ stderr |
 | `GovioLockFatal`：DuckDB 被外部写进程占用等需人工场景 | 6 | `❌ ...`（含处理指引）→ stderr |
 
-退出码 5/6 为编排系统（CI/Airflow）的可编程错误分类；其余失败仍为 1。
+退出码 5/6 为编排系统（CI/Airflow）的可编程错误分类；其余失败仍为 1。`query` 子命令同样适用：`query()` 对 `GovioLockError` / `GovioLockFatal` 显式重抛，不被其通用失败兜底（退出码 1）吞掉。
 
 ---
 

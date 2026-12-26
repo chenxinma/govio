@@ -38,7 +38,10 @@ description: 数据治理查询能力。当需要查询元数据（应用、表�
 | `falkordb` | Cypher | [reference-falkordb.md](reference-falkordb.md) |
 | `ladybug` | Cypher | [reference-ladybug.md](reference-ladybug.md) |
 
-> FalkorDB 与 Ladybug 均使用 Cypher，查询写法基本一致；Ladybug 为本地嵌入式 `.lbdb` 文件，差异见 [reference-ladybug.md](reference-ladybug.md)。
+> FalkorDB 与 Ladybug 均使用 Cypher，查询写法基本一致；但**列出标签/边类型的函数不同**：
+> Ladybug 用 `label(n)` / `label(r)`，FalkorDB 用 `labels(n)` / `type(r)`（详见下方「查询失败处理」）。
+> Ladybug 为本地嵌入式 `.lbdb` 文件，差异见 [reference-ladybug.md](reference-ladybug.md)。
+> FalkorDB 侧探针句按仓内 `falkordb_graph.py` 参考实现口径，未真机验证。
 
 ## Cypher 语法规范
 
@@ -406,6 +409,27 @@ govio-cli observe load --name bill_data --datasource dw --sql "SELECT sales_unit
 3. 同义词扩展（`金融`、`bank` 等）
 
 3 次后仍无结果，**必须停止**并告知"知识图谱中未找到相关数据"。
+
+## 查询失败处理
+
+`govio-cli query` 失败统一退出码 1，错误已可读，**不要用 `| tail`/`| head` 截断输出**（会丢掉关键原因，属重复试错）：
+
+- 非法 Cypher（保留字别名撞名、节点标签/边类型不存在、语法错误）：stderr 两行——
+  `❌ 查询失败: <原因>`（保留 `Parser exception:` / `Binder exception:` 与 offset，期望列表已折叠）
+  + `   提示: <可操作建议>`；此时 stdout 为空
+- 提示就是下一步动作：
+  - 保留字 → 换别名或用反引号包裹（`AS order_desc` / ``AS `desc` ``）
+  - 标签/边类型不存在 → 先查可用集合（探针句按 `govio-cli backend` 的后端方言，别直接抄错方言）：
+    - **Ladybug**：`MATCH (n) RETURN DISTINCT label(n) AS label`、
+      `MATCH ()-[r]->() RETURN DISTINCT label(r) AS type`（Ladybug 没有 `type(r)`，会再报
+      `Catalog exception: function TYPE does not exist`）
+    - **FalkorDB**：`MATCH (n) RETURN DISTINCT labels(n) AS label`、
+      `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`
+    - 也可直接看 Step 0 的 `schema.md`；不要猜标签名
+  - 属性名不存在（`Cannot find property ...`）→ 属性名可能拼错：查 `schema.md` 的属性清单，
+    或 `MATCH (n:<Label>) RETURN * LIMIT 1` 看实际属性名
+- 需要完整原始错误与栈帧时用 `GOVIO_DEBUG=1 govio-cli query -c "..."`（退出码仍为 1）；
+  完整错误无论如何都写进 `~/.govio/logs/query_*.log`
 
 ## 输出纪律
 

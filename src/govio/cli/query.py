@@ -6,7 +6,9 @@
 
 import json
 import logging
+import os
 import sys
+import traceback
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -16,6 +18,7 @@ import pandas as pd
 
 from govio import FalkorDBGraph, LadybugGraph
 from govio.errors import GovioLockError, GovioLockFatal
+from govio.graph.error_text import DEFAULT_SCHEMA_PATH, describe_cypher_error
 
 from .config import ConfigManager
 
@@ -35,6 +38,11 @@ logger = logging.getLogger(__name__)
 # 内联阈值：小于等于该行数时 stdout 额外内联一份结果
 INLINE_LIMIT = 50
 
+# 非法 Cypher 提示里指向的图模式文件：与 cli/meta/constants.DEFAULT_ASSETS_DIR 同一
+# 默认位置（默认值单点在 graph/error_text.py）。此处不 import meta 包（会把 metadata
+# 加载链带进 query 启动路径），只按 cwd 探测该文件是否存在，探不到时提示退到默认路径。
+SCHEMA_HINT_PATH = DEFAULT_SCHEMA_PATH
+
 
 def _fail(message: str) -> NoReturn:
     """打印错误并以退出码 1 结束进程
@@ -42,11 +50,38 @@ def _fail(message: str) -> NoReturn:
     报错文案双路输出：原文（无前缀）落 stdout，供脚本/回归契约直接读取；
     同时以 ❌ 前缀落 stderr（stdout 不出现 ❌ 前缀行）。
 
+    非法 Cypher 不走本函数（stdout 保持干净），见 `_fail_invalid_cypher`。
+
     Args:
         message: 错误信息（stderr 侧自动加 ❌ 前缀）
     """
     print(message)
     print(f"❌ {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def _fail_invalid_cypher(exc: Exception, *, backend: str | None = None) -> NoReturn:
+    """非法 Cypher 归一化报错（两后端共用）：stderr ≤2 行 + 退出码 1
+
+    与 `_fail` 的双路输出有意不同：非法 Cypher 是 agent/脚本最常见的失败，
+    stdout 保持空（govio-map 等消费方只看退出码与 stderr）。原因与提示由
+    `describe_cypher_error` 清洗（保留错误类别与 line/offset，去掉栈帧/期望列表）。
+    完整异常无论是否 DEBUG 都进 ~/.govio/logs/query_*.log；GOVIO_DEBUG=1 时
+    额外回显原始栈帧以便诊断。
+
+    Args:
+        exc: 图层包装的 ValueError（`Generated Cypher Statement is not valid`）
+        backend: 当前图后端（"ladybug" / "falkordb"），决定提示里的探针句方言
+    """
+    reason, hint = describe_cypher_error(
+        exc, schema_path=SCHEMA_HINT_PATH, backend=backend
+    )
+    logger.exception("非法 Cypher: %s", reason)
+    print(f"❌ 查询失败: {reason}", file=sys.stderr)
+    if hint:
+        print(f"   提示: {hint}", file=sys.stderr)
+    if os.environ.get("GOVIO_DEBUG") == "1":
+        traceback.print_exception(exc, file=sys.stderr)
     sys.exit(1)
 
 
@@ -124,9 +159,9 @@ def cmd_falkordb(
 
     try:
         columns, data = g.query_with_columns(cypher)
-    except ValueError:
-        # 非法 Cypher 由图层包装为 ValueError，按当前契约向上传播
-        raise
+    except ValueError as e:
+        # 非法 Cypher 由图层包装为 ValueError：归一为单行原因 + 提示（stderr-only）
+        _fail_invalid_cypher(e, backend="falkordb")
     except Exception as e:
         _fail(f"查询执行失败: {e!s}")
     output_result(data, columns)
@@ -148,9 +183,9 @@ def cmd_ladybug(cypher: str, db_path: str):
 
     try:
         columns, data = g.query_with_columns(cypher)
-    except ValueError:
-        # 非法 Cypher 由图层包装为 ValueError，按当前契约向上传播
-        raise
+    except ValueError as e:
+        # 非法 Cypher 由图层包装为 ValueError：归一为单行原因 + 提示（stderr-only）
+        _fail_invalid_cypher(e, backend="ladybug")
     except Exception as e:
         _fail(f"查询执行失败: {e!s}")
     output_result(data, columns)
@@ -161,7 +196,10 @@ def query(query_text: str | None):
 
     退出码契约：成功（含空结果）退出 0；失败（参数缺失、配置/后端错误、
     连接失败、查询执行失败）报错文案双路输出（stdout 原文 + stderr ❌）并退出 1。
-    例外：非法 Cypher 由图层包装为 ValueError，按当前契约向上传播（不转 SystemExit）。
+    非法 Cypher 例外：`cmd_ladybug` / `cmd_falkordb` 内即已归一为
+    `❌ 查询失败: <原因>` + `提示: <提示>`（仅 stderr）并退出 1，不会传播到本层。
+    并发锁错误（`GovioLockError` / `GovioLockFatal`）本层显式重抛，由
+    `cli.main` 映射全局退出码 5 / 6。
     """
     if not query_text or not query_text.strip():
         _fail("缺少查询语句，请用 -c/--code 指定查询语句")
@@ -193,9 +231,14 @@ def query(query_text: str | None):
             cmd_ladybug(query_text, db_path)
         else:
             _fail(f"不支持的 backend: {backend}")
-    except ValueError:
-        # 图层包装的非法 Cypher ValueError 按当前契约向上传播（不转 SystemExit）
+    except (GovioLockError, GovioLockFatal):
+        # 并发锁错误有全局退出码契约（5 / 6，由 cli.main 映射）：显式放行，
+        # 不让下面的通用兜底把它吞成退出码 1
         raise
+    except ValueError as e:
+        # 兜底：非法 Cypher 已在 cmd_* 内归一；此处是配置/参数类 ValueError，
+        # 走既有双路输出，不裸抛 traceback
+        _fail(f"查询执行失败: {e!s}")
     except Exception as e:
         # 兜底：未预期异常转简洁错误，避免裸 traceback
         _fail(f"查询执行失败: {e!s}")
