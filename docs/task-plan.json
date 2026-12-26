@@ -1603,7 +1603,7 @@
     }
   ],
   "round11": {
-    "goal": "CLI 元数据导入链路的失败可见性与可用性改进（2026-12-26 govio-map 会话复盘取证）：① `meta rel` 对两段式表名静默跳过却打印「✓ RELATES_TO 已导出: 0 个关系」，属假成功——改为严格校验 + 全限定名唯一后缀自动补全/候选报错 + 0 关系非零退出，并把「表引用必须是 <datasource>.<schema>.<table>」写进 skills/govio-meta/SKILL.md 与 docs/specs/cli.md；② `meta graph` 的 import-report changes 与图实际状态脱节（报告写 added 3/added 0 却与图内边不一致），且为 3 条边要重导 13 表/116 列/6 指标——报告口径澄清 + 可选 --only 边表增量 + graph_state 实测计数；③ `govio-cli query` 非法 Cypher 直接甩整段 Python traceback（保留字别名 AS desc、不存在的标签/边类型），在「禁止管道截断」的 agent 纪律下逼得反复试错——归一为单行可读错误 + 可操作提示。",
+    "goal": "CLI 元数据导入链路的失败可见性与可用性改进（2026-12-26 govio-map 会话复盘取证）：① `meta rel` 对两段式表名静默跳过却打印「✓ RELATES_TO 已导出: 0 个关系」，属假成功——改为严格校验 + 全限定名唯一后缀自动补全/候选报错 + 0 关系非零退出，把「表引用必须是 <datasource>.<schema>.<table>」写进 skills/govio-meta/SKILL.md 与 docs/specs/cli.md，并把两份 JSON Schema 的约束补齐（全限定名 pattern / derived 禁 source_tables / atomic source_tables minItems / effective_from format_checker）；② `meta graph` 的 import-report changes 与图实际状态脱节（报告写 added 3/added 0 却与图内边不一致），且为 3 条边要重导 13 表/116 列/6 指标——报告口径澄清 + 可选 --only 边表增量 + graph_state 实测计数；③ `govio-cli query` 非法 Cypher 直接甩整段 Python traceback（保留字别名 AS desc、不存在的标签/边类型），在「禁止管道截断」的 agent 纪律下逼得反复试错——归一为单行可读错误 + 可操作提示。",
     "execution": "Q1 → Q2 → Q3 可按序独立分支 + 独立 PR（文件有交集：cli/meta/commands.py、docs/specs/cli.md，故串行或后任务 rebase 先行）；subagent 实现 + 父代理验收回写本计划，CI 三连（ruff check / ruff format --check / pytest）全绿后由 owner 合并；升版由 owner 在 PR 合入后决定。取证样本：govio-map 会话 01a2b23c（20 次 tool call 中 11 次绕路）+ 真实文件 D:/Work/gov-io/govio/data/chocolate_relationships.json（本体已于 2026-12-26 对齐为三段式并验证 3 条关系与 govio-map/data/meta/RELATES_TO.csv 逐字节一致）。",
     "decisions": {
       "1-状态": "三条均为 2026-12-26 立项的待办（status=pending），具体行为取舍待 owner 拍板后进入实现；Q1 中「0 关系是否写 CSV」需与既有 tests/test_meta_rel_graph_compat.py::test_rel_export_empty_result_keeps_endpoint_header 口径一并裁决"
@@ -1617,13 +1617,14 @@
         "dependsOn": [],
         "batch": 1,
         "goal": "消除 meta rel 的假成功（无效表引用全部跳过后仍退出 0 并打印 ✓ 已导出 0 个关系），让表引用错误可自愈或明确报错，并把全限定名前置条件写进技能文档",
-        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——chocolate_metrics.json 亦已于 2026-12-26 对齐为三段式（保留 formula 字段）并同步替换 chocolate.zip 内条目（.normalized 版缺 formula 字段、已冗余）。",
+        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——chocolate_metrics.json 亦已于 2026-12-26 对齐为三段式（保留 formula 字段）并同步替换 chocolate.zip 内条目（.normalized 版缺 formula 字段、已冗余）。另 2026-12-26 对两份 schema 做探针核对：与实际数据/文档/CLI 输出（meta schema 输出逐字节一致）总体符合，但有 4 处「文档写了、schema 没强约束」需一并收口：① 全限定名仅写在 description 无 pattern——两段式 chocolate.fact_sales schema 校验 PASS（正是本次问题被 schema 放过的原因）；② docs/semantic-layer.md 写「derived 指标不可声明 source_tables」但 metric_schema 无约束（derived 带 source_tables PASS）；③ atomic 指标 source_tables: [] 空数组可通过（allOf 仅要求存在该键、缺 minItems: 1）；④ effective_from 的 format: date 不生效（metric.py 调 jsonschema.validate 未传 format_checker，draft-07 下 format 仅注解，not-a-date PASS）。",
         "deliverables": [
           "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
+        "schema 收紧（2026-12-26 探针补录）：src/govio/metadata/relationship_schema.json 的 table_ref.PhysicalTable 与 metric_schema.json 的 source_table.full_table_name 增 pattern \"^[^.]+\\.[^.]+\\.[^.]+$\"（与 description 的全限定 <datasource_name>.<schema>.<table> 一致，未写目录/多段位拦截）；metric_schema.json 增 derived 指标 not:{required:[\"source_tables\"]}（对齐 docs/semantic-layer.md 约束规则）与 atomic source_tables minItems:1；metric.py/_validate_schema（及 relationship.py 同款）传 jsonschema.FormatChecker() 使 effective_from 的 format:date 生效",
           "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
           "0 个有效关系时不覆盖既有 RELATES_TO.csv（现状行为保持并加断言锁定）",
-          "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为）；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
-          "测试：tests/test_relationship.py（唯一后缀补全、歧义多候选报错、0 候选报错）；tests/test_meta_rel_graph_compat.py（0 关系退出码/不覆盖 CSV 口径与新行为对齐）",
+          "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为 + Metric/Relationship Schema 小节补 pattern/derived 禁 source_tables/atomic minItems/format 校验口径）；docs/semantic-layer.md 约束规则标注哪些已由 schema 强制；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
+          "测试：tests/test_relationship.py（唯一后缀补全、歧义多候选报错、0 候选报错）；tests/test_meta_rel_graph_compat.py（0 关系退出码/不覆盖 CSV 口径与新行为对齐）；schema 负向用例（两段式表名被拒、derived 带 source_tables 被拒、atomic source_tables 空数组被拒、effective_from 非日期被拒）；既有夹具同步（tests/test_graphmodel_golden.py 的两段式 dm.orders/dm.customers → 三段式；tests/test_relationship.py 裸表名 nonexistent 用例按新口径改写）",
           "端到端复跑：govio-cli meta rel --file D:/Work/gov-io/govio/data/chocolate_relationships.json --output <tmp 拷贝 data/meta> 导出 3 条边且与 govio-map/data/meta/RELATES_TO.csv 逐字节一致；再造一份两段式临时 JSON 验证自动补全生效"
         ],
         "acceptance": [
@@ -1632,10 +1633,11 @@
           "0 个有效关系时退出码非 0，既有 RELATES_TO.csv 逐字节不变（新增用例）；成功路径文案与现有一致",
           "歧义输入（同一表名跨数据源/多候选）不自动补全而是报错列候选（新增用例）",
           "tests/test_relationship.py、tests/test_meta_rel_graph_compat.py 既有断言零回归或按新口径显式同步；ruff check / ruff format --check / pytest tests/ 全绿",
-          "SKILL.md / docs/specs/cli.md / docs/specs/metadata.md 同步；真实数据端到端复跑通过"
+          "SKILL.md / docs/specs/cli.md / docs/specs/metadata.md 同步；真实数据端到端复跑通过",
+        "schema 收紧四项均有负向用例锁定：两段式 PhysicalTable/full_table_name 校验失败并提示全限定名、derived 声明 source_tables 失败、atomic source_tables=[] 失败、effective_from 非法日期失败；既有 5 份样例数据文件（chocolate_relationships(.normalized)、chocolate_metrics(.normalized)、metrics_sales_compass）全部 PASS 新 schema"
         ],
         "nonGoals": [
-          "不改 relationship JSON schema（version 1.0 结构不变，表引用仍为字符串）",
+          "不改 relationship/metric JSON schema 的根结构与 version（仍为 1.0、表引用/列名仍为字符串）；仅按本轮探针补 pattern 与条件约束（见 deliverables schema 收紧条目）",
           "不改 RELATES_TO.csv 表头格式与 node_id 算法",
           "指标文件已对齐（2026-12-26）；本任务不改 metadata/metric.py 的指标校验/补全逻辑（后续如同款自动补全可另立项）",
           "不改 meta graph --mode update 的 MERGE（只 upsert 不删旧键）语义",
@@ -1648,6 +1650,9 @@
         ],
         "ownFiles": [
           "src/govio/metadata/relationship.py",
+          "src/govio/metadata/relationship_schema.json",
+          "src/govio/metadata/metric_schema.json",
+          "src/govio/metadata/metric.py",
           "src/govio/cli/meta/steps.py",
           "src/govio/cli/meta/commands.py",
           "tests/",
