@@ -1606,7 +1606,11 @@
     "goal": "CLI 元数据导入链路的失败可见性与可用性改进（2026-12-26 govio-map 会话复盘取证）：① `meta rel` 对两段式表名静默跳过却打印「✓ RELATES_TO 已导出: 0 个关系」，属假成功——改为严格校验 + 全限定名唯一后缀自动补全/候选报错 + 0 关系非零退出，把「表引用必须是 <datasource>.<schema>.<table>」写进 skills/govio-meta/SKILL.md 与 docs/specs/cli.md，并把两份 JSON Schema 的约束补齐（全限定名 pattern / derived 禁 source_tables / atomic source_tables minItems / effective_from format_checker）；② `meta graph` 的 import-report changes 与图实际状态脱节（报告写 added 3/added 0 却与图内边不一致），且为 3 条边要重导 13 表/116 列/6 指标——报告口径澄清 + 可选 --only 边表增量 + graph_state 实测计数；③ `govio-cli query` 非法 Cypher 直接甩整段 Python traceback（保留字别名 AS desc、不存在的标签/边类型），在「禁止管道截断」的 agent 纪律下逼得反复试错——归一为单行可读错误 + 可操作提示。",
     "execution": "Q1 → Q2 → Q3 可按序独立分支 + 独立 PR（文件有交集：cli/meta/commands.py、docs/specs/cli.md，故串行或后任务 rebase 先行）；subagent 实现 + 父代理验收回写本计划，CI 三连（ruff check / ruff format --check / pytest）全绿后由 owner 合并；升版由 owner 在 PR 合入后决定。取证样本：govio-map 会话 01a2b23c（20 次 tool call 中 11 次绕路）+ 真实文件 D:/Work/gov-io/govio/data/chocolate_relationships.json（本体已于 2026-12-26 对齐为三段式并验证 3 条关系与 govio-map/data/meta/RELATES_TO.csv 逐字节一致）。",
     "decisions": {
-      "1-状态": "三条均为 2026-12-26 立项的待办（status=pending），具体行为取舍待 owner 拍板后进入实现；Q1 中「0 关系是否写 CSV」需与既有 tests/test_meta_rel_graph_compat.py::test_rel_export_empty_result_keeps_endpoint_header 口径一并裁决"
+      "1-立项状态": "三条任务 2026-12-26 立项为 pending；owner 同日对下列 2-5 四项口径拍板后进入实现（Q1 先行，Q2/Q3 串行）",
+      "2-zero关系口径": "owner 裁决 A（2026-12-26）：0 个有效关系时不写不动 RELATES_TO.csv（文件不存在则不创建，已存在则逐字节不变），打印 ❌ 一行跳过原因摘要并退出码 1；取证纠正——现有实现在 0 关系时会把 RELATES_TO.csv 落成仅表头（仓储快照删 + export_csv），等于静默抹除既有边，属缺陷，不按「现状行为」保留；tests/test_meta_rel_graph_compat.py::test_rel_export_empty_result_keeps_endpoint_header 按新口径改写（改名并断言文件保持不变）",
+      "3-后缀补全范围": "owner 裁决（2026-12-26）：允许补全——schema.table（缺目录段）与裸 table（缺两段）只要在 PhysicalTable.full_table_name 集合中唯一后缀命中即补全，日志显式记录映射（裸表名命中升 warning）；0 命中或多候选一律不猜，报错列候选并退出非零",
+      "4-only端点闭包": "owner 裁决（2026-12-26，Q2）：meta graph --only 导入边端点 node_id 在图或 CSV 中缺失时→硬报错、图零改动，提示先不带 --only 跑全量；不做隐式依赖展开",
+      "5-query退出码": "owner 裁决（2026-12-26，Q3）：query 非法 Cypher 退出码维持 1（对 govio-map 等消费方契约不变），输出改为 ≤3 行「❌ 查询失败: <原因>」+ 可操作提示；完整 traceback 仅 GOVIO_DEBUG=1 时输出"
     },
     "tasks": [
       {
@@ -1622,7 +1626,7 @@
           "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
         "schema 收紧（2026-12-26 探针补录）：src/govio/metadata/relationship_schema.json 的 table_ref.PhysicalTable 与 metric_schema.json 的 source_table.full_table_name 增 pattern \"^[^.]+\\.[^.]+\\.[^.]+$\"（与 description 的全限定 <datasource_name>.<schema>.<table> 一致，未写目录/多段位拦截）；metric_schema.json 增 derived 指标 not:{required:[\"source_tables\"]}（对齐 docs/semantic-layer.md 约束规则）与 atomic source_tables minItems:1；metric.py/_validate_schema（及 relationship.py 同款）传 jsonschema.FormatChecker() 使 effective_from 的 format:date 生效",
           "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
-          "0 个有效关系时不覆盖既有 RELATES_TO.csv（现状行为保持并加断言锁定）",
+          "0 个有效关系时不写不动既有 RELATES_TO.csv（owner 决策 2-零关系口径：文件不存在不创建、已存在逐字节不变；纠正现有实现 0 关系即落表头=静默抹除的缺陷）",
           "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为 + Metric/Relationship Schema 小节补 pattern/derived 禁 source_tables/atomic minItems/format 校验口径）；docs/semantic-layer.md 约束规则标注哪些已由 schema 强制；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
           "测试：tests/test_relationship.py（唯一后缀补全、歧义多候选报错、0 候选报错）；tests/test_meta_rel_graph_compat.py（0 关系退出码/不覆盖 CSV 口径与新行为对齐）；schema 负向用例（两段式表名被拒、derived 带 source_tables 被拒、atomic source_tables 空数组被拒、effective_from 非日期被拒）；既有夹具同步（tests/test_graphmodel_golden.py 的两段式 dm.orders/dm.customers → 三段式；tests/test_relationship.py 裸表名 nonexistent 用例按新口径改写）",
           "端到端复跑：govio-cli meta rel --file D:/Work/gov-io/govio/data/chocolate_relationships.json --output <tmp 拷贝 data/meta> 导出 3 条边且与 govio-map/data/meta/RELATES_TO.csv 逐字节一致；再造一份两段式临时 JSON 验证自动补全生效"
