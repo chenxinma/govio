@@ -1617,7 +1617,7 @@
         "dependsOn": [],
         "batch": 1,
         "goal": "消除 meta rel 的假成功（无效表引用全部跳过后仍退出 0 并打印 ✓ 已导出 0 个关系），让表引用错误可自愈或明确报错，并把全限定名前置条件写进技能文档",
-        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——但 chocolate_metrics.json（及 .normalized 版少了 formula 字段）仍有同类两段式问题，见 nonGoals。",
+        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——chocolate_metrics.json 亦已于 2026-12-26 对齐为三段式（保留 formula 字段）并同步替换 chocolate.zip 内条目（.normalized 版缺 formula 字段、已冗余）。",
         "deliverables": [
           "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
           "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
@@ -1637,7 +1637,7 @@
         "nonGoals": [
           "不改 relationship JSON schema（version 1.0 结构不变，表引用仍为字符串）",
           "不改 RELATES_TO.csv 表头格式与 node_id 算法",
-          "不在此任务处理 chocolate_metrics.json 的两段式表名与 .normalized 版缺 formula 字段问题（可另立项，涉及指标 loader 同款校验）",
+          "指标文件已对齐（2026-12-26）；本任务不改 metadata/metric.py 的指标校验/补全逻辑（后续如同款自动补全可另立项）",
           "不改 meta graph --mode update 的 MERGE（只 upsert 不删旧键）语义",
           "不做批量目录扫描/自动发现关系文件"
         ],
