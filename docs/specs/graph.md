@@ -145,6 +145,31 @@ delete_generations(db_path) -> None         # 清空全部代际与指针（meta
 
 ---
 
+## error_text.py（非法 Cypher 错误清洗）
+
+`error_text.py`
+
+```python
+describe_cypher_error(exc: BaseException | str, *, schema_path: Path | None = None, backend: str | None = None) -> tuple[str, str | None]
+```
+
+职责：非法 Cypher 错误文本清洗的**单点**（两后端共用）。输入图层包装的
+`ValueError("Generated Cypher Statement is not valid\n<内层>")`（`ladybug_graph.py` /
+`falkordb_graph.py`）或原始文本，输出 `(单行原因, 提示)`：剔除包裹行 / 栈帧 /
+异常链文字 / `^^^^`·`~~~` 指示符 / 整行引号包裹的 Cypher 回显；原因保留错误类别前缀与
+`(line: L, offset: N)`、折叠超长期望列表、≤300 字符；提示按关键字分类（保留字撞名 /
+标签或边类型不存在 / 属性名不存在 / 通用降级）。
+
+- 消费方只有 `cli/query.py` 的 `_fail_invalid_cypher`；CLI 输出形状（stderr ≤2 行、
+  stdout 空、退出码 1）与提示映射的完整契约见
+  [cli.md](cli.md#非法-cypher-错误输出契约)。本模块不含打印、不退出进程。
+- 后端方言差异：提示里的探针句由 `backend` 决定——Ladybug 用 `label(n)` / `label(r)`
+  （`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`），
+  FalkorDB 用 `labels(n)` / `type(r)`（按 `falkordb_graph.py` 参考实现口径，未真机验证）；
+  `backend=None` 时只给后端无关措辞，不给 Cypher。
+
+---
+
 ## CSV Loaders
 
 Node/edge 文件清单与命名约定见 [data-model.md](data-model.md#csv-conventions)（节点：`Datasource`、`PhysicalTable`、`Col`、`Standard`、`Metric`、`Dimension`）。
