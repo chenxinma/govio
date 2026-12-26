@@ -1,0 +1,28 @@
+{
+  "task": "Q1",
+  "status": "done",
+  "summary": "meta rel 消假成功：表引用先唯一后缀补全（两段式/裸表名，仅内存，日志记映射 + 改写文件提示），0 命中/多候选不猜并给候选与全限定名指引；0 条有效关系不再写盘（既有 RELATES_TO.csv 逐字节不变、不存在则不创建），step_rel_export 返回 False、cmd_rel 退出码 1，成功文案逐字节不变。两份 JSON Schema 收紧四项（PhysicalTable/full_table_name 全限定名 pattern、derived 禁 source_tables、atomic source_tables minItems 1、FormatChecker 使 effective_from format:date 生效），5 份样例数据走真实加载路径逐份 PASS（metrics_sales_compass 8 处改 sales_compass.dws.*，opp_forecast_amt 按裁决补合成来源表）。文档五处同步（SKILL/specs cli/metadata/semantic-layer/install），golden 夹具 dm.orders→billing.dm.orders 后重捕获（diff 仅 node_id 与 full_table_name）。门禁：ruff check/format --check 全绿、lint-imports 5 kept 0 broken、pytest 966 passed/37 skipped（基线 945/37，+21）；真实 CLI e2e 3 条边与 govio-map/data/meta/RELATES_TO.csv 逐字节一致、两段式补全导出同字节、全不匹配退出 1 且 CSV md5 不变。",
+  "files": [
+    "src/govio/metadata/relationship.py",
+    "src/govio/metadata/relationship_schema.json",
+    "src/govio/metadata/metric_schema.json",
+    "src/govio/metadata/metric.py",
+    "src/govio/cli/meta/steps.py",
+    "src/govio/cli/meta/commands.py",
+    "tests/test_relationship.py",
+    "tests/test_metric_loader.py",
+    "tests/test_sample_data_schema.py",
+    "tests/test_meta_rel_graph_compat.py",
+    "tests/test_graphmodel_golden.py",
+    "tests/test_meta_export_ids.py",
+    "tests/golden/graphmodel/steps/",
+    "tests/golden/graphmodel/make_csv/",
+    "docs/specs/cli.md",
+    "docs/specs/metadata.md",
+    "docs/semantic-layer.md",
+    "docs/install.md",
+    "skills/govio-meta/SKILL.md",
+    "docs/tasks/Q1-meta-rel-strict/progress.md",
+    "docs/tasks/Q1-meta-rel-strict/status.json"
+  ]
+}

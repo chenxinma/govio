@@ -68,7 +68,9 @@ cd /path/to/chocolate
 # 读取 DuckDB 中的表和字段元数据（--datasource、--schemas 必填；--schemas 写源库真实 schema 名）
 govio-cli meta meta --source duckdb --db ./chocolate.db --datasource chocolate --schemas chocolate --output ./output
 
-# 读取表间关系
+# 读取表间关系（JSON 里的 PhysicalTable 必须写全限定名 <datasource>.<schema>.<table>，
+# 本例即 chocolate.chocolate.fact_sales；写成 chocolate.fact_sales 这类缺前缀形式时，
+# 唯一后缀命中会自动补全并在日志提示，歧义/未命中直接失败退出非零）
 govio-cli meta rel --file ./chocolate_relationships.json --output ./output
 
 # 读取指标和维度定义

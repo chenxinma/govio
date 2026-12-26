@@ -319,20 +319,46 @@ RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataF
 ### Methods
 
 ```python
-load_json() -> dict                                              # Parse JSON, requires version + relationships
-validate() -> None                                               # jsonschema 校验 relationship_schema.json
-validate_relationship(rel: dict, index: int) -> bool             # Check required fields and type
-validate_table_and_columns(rel: dict, index: int) -> bool        # Check tables/columns exist (case-insensitive)
-load_relationships() -> pd.DataFrame                             # Full pipeline -> edge rows
+load_json() -> dict                                              # Parse JSON；先表引用归一（唯一后缀补全）再 jsonschema 校验
+validate() -> None                                               # 同上（只校验不取边）
+validate_relationship(rel: dict, index: int) -> bool             # 结构校验（缺字段/非法 relationship_type 记拒绝原因）
+validate_table_and_columns(rel: dict, index: int) -> bool        # 解析表引用（精确 → 唯一后缀补全）并用解析后的全限定名校验列
+load_relationships() -> pd.DataFrame                             # Full pipeline -> edge rows；0 条有效关系抛异常
+_validate_table_exists(table_name, context) -> str | None         # 表引用解析：全限定名，None = 未命中/多候选
 ```
 
 Result columns: `source`, `target`, `relationship_type`, `description`, `source_columns`, `target_columns`
+
+### 表引用解析与补全（schema 严格 + CLI 宽容）
+
+`PhysicalTable` 的契约是全限定名 `<datasource>.<schema>.<table>`（`relationship_schema.json` 的 `pattern`
+`^[^.]+\.[^.]+\.[^.]+$` 强制）。实际入口 `meta rel` 先做**内存内归一**再走 schema 校验，两者分工如下：
+
+| 环节 | 行为 |
+|---|---|
+| 全限定名精确命中 `full_table_name` | 原样使用 |
+| 缺前缀：`schema.table` / 裸 `table`，后缀匹配唯一 | 补全为全限定名；`logger.info` 记映射（裸表名升 `warning`），累计到 `loader._autocompletions` |
+| 缺前缀但多候选 | 不猜：报出候选 `full_table_name`（单 context 最多 10 个 + `…`），抛 `RelationshipValidationError` |
+| 0 候选（含 4 段以上错位输入） | 不猜：报错含「表引用必须是 `<datasource>.<schema>.<table>`」指引 + 候选查看途径 |
+| 补全成功但用户文件 | 不写入（仅在内存中改） |
+
+成功且发生过补全时，loader 额外给一条汇总告警「该文件表引用未使用全限定名 …, 建议直接改写文件」。
+
+`RelationshipValidationError(Exception)`（`reasons: list[str]`，每条一行可读原因）在两类情形抛出：
+
+- 有表引用无法解析（0 命中/多候选）——即便其它关系有效也整体失败，不静默丢边
+- `relationships` 非空但 0 条有效关系（表引用/列全部不匹配），此时 `reasons` 含首个未匹配表名与候选
+
+`validate_table_and_columns` 用**补全后的全限定名**做列校验与 `ID` 解析；拒绝原因（表/列/结构）
+统一累计到 `loader._rejections`（同一原因只记一次），供 CLI 打印摘要。
 
 ### Convenience Function
 
 ```python
 load_relationships(json_path, df_tables, df_columns) -> pd.DataFrame
 ```
+
+Raises `RelationshipValidationError`（透传 loader 的判定，见下节）。
 
 ### JSON Format
 
@@ -350,7 +376,7 @@ load_relationships(json_path, df_tables, df_columns) -> pd.DataFrame
 }
 ```
 
-`PhysicalTable` / `Cols` 使用全限定标识（见 [data-model.md](data-model.md#identity-format)），结构约束由 `relationship_schema.json` 定义（见 [Relationship Schema](#relationship-schema-relationship_schemajson)）。
+`PhysicalTable` / `Cols` 使用全限定标识（见 [data-model.md](data-model.md#identity-format)），结构约束由 `relationship_schema.json` 定义（见 [Relationship Schema](#relationship-schema-relationship_schemajson)）。`Cols` 用的是表内简单列名，与补全后的全限定表名拼成 `column` 再对 `Col.csv` 校验。
 
 ---
 
@@ -454,7 +480,7 @@ MetricLoader(metric_file: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame
 ```
 
 Validates:
-- JSON Schema (draft-07)
+- JSON Schema (draft-07，`jsonschema.FormatChecker()` 已传——`format` 在 draft-07 下默认仅作注解，不传即不校验)
 - Source tables exist in metadata
 - Derived_from references exist
 - Dimension codes exist in shared_dimensions
@@ -486,9 +512,10 @@ JSON Schema (draft-07) for metric definitions:
 
 - **Root**: `version` (must be `"1.0"`), `metrics` (array, minItems 1), optional `shared_dimensions`
 - **metric**: requires `code`, `name`, `business_definition`, `type` (`"atomic"` | `"derived"`), `unit`, `data_type`, `source_layer` (`"DWD"` | `"DWS"` | `"DM"`)
-  - `type == "atomic"` -> requires `source_tables`
-  - `type == "derived"` -> requires `derived_from` + `formula`
-- **source_table**: requires `full_table_name`（全限定标识 `<datasource_name>.<schema>.<table>`）, optional `columns` array
+  - `type == "atomic"` -> requires `source_tables`，且 `source_tables` `minItems: 1`（空数组不被接受）
+  - `type == "derived"` -> requires `derived_from` + `formula`，且**禁止** `source_tables`（`not: {required: ["source_tables"]}`，对齐 [semantic-layer.md](../semantic-layer.md) 约束规则）
+  - `effective_from`: `type: ["string", "null"]` + `format: "date"`——`MetricLoader` 传 `jsonschema.FormatChecker()`，非法日期实测被拒
+- **source_table**: requires `full_table_name`（`pattern: "^[^.]+\\.[^.]+\\.[^.]+$"` 强制全限定标识 `<datasource_name>.<schema>.<table>`）, optional `columns` array
 - **source_column**: requires `column_name`, `role` (`"measure"` | `"filter"` | `"dimension_ref"`)
 - **dimension**: requires `code`, `name`
 - **dimension_ref**: requires `code`, `usage_type` (`"filter"` | `"group"` | `"slice"`)
@@ -554,9 +581,14 @@ JSON Schema (draft-07) for table relationship definitions（文件路径 `src/go
 - **Root**: `version` (must be `"1.0"`), `relationships` (array, minItems 1)，`additionalProperties: false`
 - **relationship**: requires `source`, `target`, `relationship_type`
   - `relationship_type`: `"one_to_one"` | `"one_to_many"` | `"many_to_one"` | `"many_to_many"`
-  - `source` / `target`: requires `PhysicalTable`（全限定标识）、`Cols`（string array, minItems 1，支持复合键）
+  - `source` / `target`: requires `PhysicalTable`（`pattern: "^[^.]+\\.[^.]+\\.[^.]+$"` 强制全限定标识 `<datasource_name>.<schema>.<table>`）、`Cols`（string array, minItems 1，支持复合键）
   - optional `description`: string
 - 可通过 `govio-cli meta schema relationship` 输出
+
+**两侧分工**：schema 按全限定名严格（两段式文档直接校验会被 `pattern` 拒绝），而 `meta rel` 在 schema 校验前
+先做唯一后缀补全（见上文 [RelationshipLoader](#relationshiploader) 的表引用解析小节）。
+两者不矛盾：schema 是对外契约（`meta schema relationship` 输出 / 外部校验器）、loader 侧宽容仅为手工文件的
+兼容通道，且补全成功会告警指引改写文件；无法补全时仍失败（见 [cli.md](cli.md) 的 `rel` Subcommand 节）。
 
 ---
 
