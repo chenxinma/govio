@@ -1,7 +1,7 @@
 {
   "task": "Q3",
   "status": "done",
-  "summary": "govio-cli query 非法 Cypher 归一化：新增清洗单点 govio/graph/error_text.py（describe_cypher_error → <原因, 提示>），剔除包裹行/Traceback/File \"/异常链文字/^^^^ 指示符，原因取首个有效行并保留 Parser exception:/Binder exception: 前缀与 offset（offset 单独成行时补回），100+ token 期望列表折叠为 expecting {ADD, ALTER, …, …}（保留前 6 token），单行 ≤300 字符且截断时保住行尾 offset。提示三类映射：mismatched input '<word>' → 保留字，改别名或用反引号包裹；Binder exception: Table <X> does not exist → 用 MATCH (n) RETURN DISTINCT label(n) / MATCH ()-[r]->() RETURN DISTINCT type(r) 查可用集合（assets/schema.md 可达时再指向该文件，按 cwd 探测）；其它 → 通用检查建议 + GOVIO_DEBUG=1。cmd_ladybug/cmd_falkordb 的 except ValueError: raise 改为 _fail_invalid_cypher(exc)：stderr ≤2 行（❌ 查询失败: <原因> + 可选   提示: <提示>）、stdout 空、退出码 1（owner 裁决不变）、GOVIO_DEBUG=1 额外回显原始错误与完整 traceback、完整异常恒 logger.exception 入 ~/.govio/logs/query_*.log；query() 外层 except ValueError 改为 _fail(查询执行失败: ...)，任何路径都不再裸抛 traceback。合法查询输出形状、.govio/output-*.json、_fail 双路输出、GovioLockError/GovioLockFatal(5/6) 均未变。",
+  "summary": "govio-cli query 非法 Cypher 归一化：新增清洗单点 govio/graph/error_text.py（describe_cypher_error → <原因, 提示>）。第 2 个提交（评审处置）补齐：① 提示探针句按后端方言分支（backend=ladybug 用 label(n)/label(r)，FalkorDB 用 labels(n)/type(r)，backend=None 不给 Cypher，本机实测 Ladybug 的 type(r) 报 Catalog exception）；② 新增 Binder exception: Cannot find property 分类（属性名拼错 + schema.md 属性清单 + MATCH (n:<Label>) RETURN * LIMIT 1，Ladybug 0.19 实测可用）；③ 修正 ~~~ 指示符行漏过滤；④ 过滤整行引号包裹的 Cypher 回显（回显在错误之前也不进原因）；⑤ 位置补回支持 (line: L, offset: N)/仅 offset/仅 line 三态；⑥ mismatched input 的非标识符 token 降级通用提示；⑦ query() 显式重抛 GovioLockError/GovioLockFatal（预存缺口：通用兜底此前吞成退出码 1），cli.main 恢复 5/6。原有契约不变：stderr ≤2 行（❌ 查询失败: <原因> + 可选   提示: <提示>）、stdout 空、退出码 1、GOVIO_DEBUG=1 回显完整栈帧、完整异常恒 logger.exception 入 ~/.govio/logs/query_*.log；合法查询输出形状、.govio/output-*.json 落盘格式零变化。",
   "files": [
     "src/govio/graph/error_text.py",
     "src/govio/cli/query.py",
@@ -10,9 +10,10 @@
     "tests/test_exit_codes.py",
     "tests/regression/README.md",
     "docs/specs/cli.md",
+    "docs/specs/graph.md",
     "skills/govio-query/SKILL.md",
     "docs/tasks/Q3-query-error-concise/progress.md",
     "docs/tasks/Q3-query-error-concise/status.json"
   ],
-  "notes": "门禁：ruff check 通过 / ruff format --check 144 files already formatted / lint-imports 5 kept 0 broken / pytest 1009 passed 37 skipped（基线 991/37，+18）。e2e 真跑（临时 HOME + data/chocolate.db→CSV→meta graph --mode rebuild 的 ladybug 图）：三例非法 Cypher 均 EXIT=1、stdout 0 行、stderr 2 行且无 Traceback（保留字例含 offset: 41 与折叠后的期望列表；标签/边类型例命中 label(n)/type(r) 提示并指向 cwd 的 .agents/skills/govio/assets/schema.md）；合法查询 EXIT=0 输出形状与 JSONL 文件逐字未变；GOVIO_DEBUG=1 例 EXIT=1 且 stderr 含 Traceback（22 行）；日志文件 5 条 非法 Cypher 记录各带完整 traceback。遗留风险：(1) FalkorDB 真实文案未真机验证（无服务，桩已覆盖同一清洗路径），文案不同时提示降级为通用提示；(2) Ladybug 文案漂移只影响提示命中；(3) 非法 Cypher 的 stdout 由双路改为空属契约收紧，外部消费方（govio-map）需以退出码 + stderr 为准，specs/cli.md 已写明。边界：skills/govio-query/SKILL.md 经父代理授权最小改动并已记入 progress.md；docs/specs/graph.md 不在 Q3 ownFiles，未改动（新模块是纯文本工具，对外契约记在 cli.md）；未触碰 cli/meta/**、metadata/**、pyproject.toml、uv.lock，未 push/未开 PR。"
+  "notes": "评审处置（父代理裁决，1 P1 + 8 P2/minor 全实现）：P1 探针句后端方言分支；P2-1 属性名错误分类；P2-2 ~~~ 指示符过滤；P2-3 回显行过滤（选方案①）；P2-4 line+offset 三态；P2-5 非标识符 token 不加保留字建议；P2-6 docs/specs/graph.md 补 error_text 留痕（父代理授权，progress.md 已记依据）；P2-7 caplog 断言 logger.exception；P2-8 锁异常退出码 5/6 恢复（预存缺口顺带修复）；minor-a Q10c 收紧为 ==2；minor-b 单例异常改工厂。门禁：ruff check 通过 / ruff format --check 144 files already formatted / lint-imports 5 kept 0 broken / pytest 1025 passed 37 skipped（基线 1009/37，+16）。e2e（真实 ladybug 图 + 临时 HOME）：Ladybug 版本探针句两条 EXIT=0 并返回真实标签/边类型；三种非法 Cypher 仍 EXIT=1、stdout 0 行、stderr 2 行，提示已为 ladybug 方言；属性名错误 EXIT=1 + 属性提示；合法查询 EXIT=0 输出形状不变；GOVIO_DEBUG=1 回显 22 行栈帧；日志 5 条 非法 Cypher 记录带完整 traceback；锁异常桩 EXIT=5 / 6。遗留：FalkorDB 探针句与真实文案未真机验证（无服务，文档已如实标注）；Ladybug 文案漂移只影响提示命中；属性提示用 <Label> 占位。边界：未 push/未开 PR/未升版/未改 task-plan.json，pyproject.toml 与 uv.lock 未动。"
 }
