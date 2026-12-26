@@ -173,6 +173,40 @@ def _write_unmatched_rel_file(tmp_path):
     return str(bad_rel)
 
 
+def _write_mixed_rel_file(tmp_path):
+    """3 条关系：2 条有效 + 1 条表名写错（裁决-2：整份文件失败，不部分成功）。"""
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text(
+        json.dumps(
+            {
+                "version": "1.0",
+                "relationships": [
+                    {
+                        "source": {"PhysicalTable": "local.main.a", "Cols": ["x"]},
+                        "target": {"PhysicalTable": "local.main.b", "Cols": ["x"]},
+                        "relationship_type": "many_to_one",
+                        "description": "有效边 1",
+                    },
+                    {
+                        "source": {"PhysicalTable": "local.main.b", "Cols": ["x"]},
+                        "target": {"PhysicalTable": "local.main.a", "Cols": ["x"]},
+                        "relationship_type": "many_to_one",
+                        "description": "有效边 2",
+                    },
+                    {
+                        # 拼错的 schema 名：无任何后缀匹配，整份文件必须先失败
+                        "source": {"PhysicalTable": "local.mian.a", "Cols": ["x"]},
+                        "target": {"PhysicalTable": "local.main.b", "Cols": ["x"]},
+                        "relationship_type": "many_to_one",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return str(mixed)
+
+
 def _seed_relates_to(out):
     """写入一份既有 RELATES_TO.csv（1 条边），返回逐字节基线。"""
     pt_ids = pd.read_csv(out / "PhysicalTable.csv")[":ID(PhysicalTable)"].tolist()
@@ -203,7 +237,10 @@ def test_rel_export_zero_relationships_leaves_csv_untouched(duck_db, tmp_path, c
     captured = capsys.readouterr()
     assert (out / "RELATES_TO.csv").read_bytes() == before
     assert "✓" not in captured.out and "✓" not in captured.err
-    assert "❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv" in captured.err
+    assert (
+        "❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv"
+        in captured.err
+    )
     # 原因含首个未匹配表名与全限定名指引（候选来源提示）
     assert "local.main.nope" in captured.err
     assert "表引用必须是 <datasource>.<schema>.<table>" in captured.err
@@ -241,7 +278,53 @@ def test_cmd_rel_zero_relationships_exits_1(duck_db, tmp_path, capsys):
     assert exc.value.code == 1
     captured = capsys.readouterr()
     assert "✓" not in captured.out and "✓" not in captured.err
-    assert "❌ 关系文件未产生任何有效关系" in captured.err
+    assert "❌ 关系文件校验失败" in captured.err
+    assert (out / "RELATES_TO.csv").read_bytes() == before
+
+
+def test_rel_export_one_unresolved_ref_fails_whole_file(duck_db, tmp_path, capsys):
+    """N 条有效 + 1 条表引用无法解析 → 整份文件失败，既有 CSV 逐字节不变。
+
+    cli.md 退出码契约：「任一表引用无法解析（0 命中 / 多候选），即使其它关系有效」退 1。
+    若降为「部分成功」就会静默丢边，并让既有 RELATES_TO.csv 被重写。
+    """
+    out = tmp_path / "out"
+    assert step_meta_export(
+        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
+    )
+    before = _seed_relates_to(out)
+    capsys.readouterr()  # 丢弃 meta meta 阶段的 ✓ 输出，只看 rel 阶段
+
+    assert step_rel_export(out, _write_mixed_rel_file(tmp_path)) is False
+
+    captured = capsys.readouterr()
+    assert (out / "RELATES_TO.csv").read_bytes() == before
+    assert "✓" not in captured.out and "✓" not in captured.err
+    assert (
+        "❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv"
+        in captured.err
+    )
+    # 拒绝列表只见那一条错误引用（两条有效关系的列校验不产生拒绝原因）
+    assert "local.mian.a" in captured.err
+    assert "表引用必须是 <datasource>.<schema>.<table>" in captured.err
+
+
+def test_cmd_rel_one_unresolved_ref_exits_1(duck_db, tmp_path, capsys):
+    """同上的 CLI 层：既有两条有效关系也不能把退出码降为 0。"""
+    out = tmp_path / "out"
+    assert step_meta_export(
+        out, source="duckdb", db_path=duck_db, schemas=["main"], datasource_name="local"
+    )
+    before = _seed_relates_to(out)
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as exc:
+        cmd_rel(
+            argparse.Namespace(file=_write_mixed_rel_file(tmp_path), output=str(out))
+        )
+
+    assert exc.value.code == 1
+    assert "✓" not in capsys.readouterr().out
     assert (out / "RELATES_TO.csv").read_bytes() == before
 
 

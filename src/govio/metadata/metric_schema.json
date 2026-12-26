@@ -172,6 +172,7 @@
       "allOf": [
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": { "const": "atomic" }
             }
@@ -185,6 +186,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": { "const": "derived" }
             }

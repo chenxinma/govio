@@ -26,6 +26,9 @@ QUALIFIED_TABLE_HINT = (
 # 单个 context 的候选列表最多列出条数（超出以「…」收尾，避免刷屏）
 MAX_LISTED_CANDIDATES = 10
 
+# 汇总告警里最多附几条补全映射示例（逐条映射走 logger.info，CLI 默认不输出）
+MAX_LISTED_MAPPINGS = 3
+
 
 class RelationshipValidationError(Exception):
     """关系文件校验失败（表引用无法解析，或输入非空但 0 条有效关系）
@@ -233,7 +236,9 @@ class RelationshipLoader:
                 f"{context}: 表 '{table_name}' 有 {len(candidates)} 个候选"
                 f"（{listed}），请写全限定名避免歧义"
             )
-        logger.warning(f"{context}: 表 '{table_name}' 无法解析为全限定表名，跳过")
+        logger.warning(
+            f"{context}: 表 '{table_name}' 无法解析为全限定表名（整份文件失败）"
+        )
         self._record_rejection(reason)
         self._unresolved_table_refs = True
         return None
@@ -415,9 +420,18 @@ class RelationshipLoader:
             raise RelationshipValidationError(reasons)
 
         if self._autocompletions:
+            # CLI 未配置 logging，逐条 logger.info 映射在终端不可见；汇总告警因此附示例，
+            # 让用户不读日志也知道补了什么
+            examples = "、".join(
+                f"{raw} → {resolved}"
+                for raw, resolved in self._autocompletions[:MAX_LISTED_MAPPINGS]
+            )
+            if len(self._autocompletions) > MAX_LISTED_MAPPINGS:
+                examples += "、…"
             logger.warning(
                 f"该文件表引用未使用全限定名 <datasource>.<schema>.<table>，"
-                f"已在内存中补全 {len(self._autocompletions)} 处，建议直接改写文件"
+                f"已在内存中补全 {len(self._autocompletions)} 处（如 {examples}），"
+                f"建议直接改写文件"
             )
 
         df = pd.DataFrame(edge_rows)

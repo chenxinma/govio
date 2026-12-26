@@ -219,8 +219,10 @@ def step_rel_export(
     try:
         df_relates_to = load_relationships(relationship_file, df_tables, df_columns)
     except RelationshipValidationError as e:
+        # 成因中性：既覆盖「0 条有效关系」，也覆盖「任一表引用无法解析导致整份失败」
         print(
-            "❌ 关系文件未产生任何有效关系，未导出 RELATES_TO.csv",
+            "❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），"
+            "未导出 RELATES_TO.csv",
             file=sys.stderr,
         )
         for reason in e.reasons[:MAX_REPORTED_REASONS]:

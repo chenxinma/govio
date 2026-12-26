@@ -352,6 +352,31 @@ def test_two_segment_full_table_name_rejected(sample_tables, sample_columns):
             MetricLoader(path, sample_tables, sample_columns)
 
 
+def test_missing_type_reports_type_not_source_tables(sample_tables, sample_columns):
+    """缺 type：两个 allOf.if 都不再空过，报错指向 type（无 source_tables 假阳性）。
+
+    draft-07 下 `if` 仅含 properties 时，缺该属性的对象会同时满足两个 `if`，
+    两个 `then` 一并生效：atomic 分支要求 source_tables、derived 分支又禁止它，
+    用户看到的是 `should not be valid under {'required': ['source_tables']}` 而非真实缺陷。
+    """
+    metric = {
+        "code": "m_bill",
+        "name": "当月账单收入",
+        "business_definition": "当月实际确认的账单收入金额",
+        "unit": "元",
+        "data_type": "decimal(18,2)",
+        "source_layer": "DWS",
+    }
+    data = {"version": "1.0", "metrics": [metric]}
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = _write_json(data, tmpdir)
+        with pytest.raises(jsonschema.ValidationError) as exc:
+            MetricLoader(path, sample_tables, sample_columns)
+
+    assert "'type' is a required property" in exc.value.message
+    assert "source_tables" not in exc.value.message
+
+
 def test_derived_metric_with_source_tables_rejected(sample_tables, sample_columns):
     """derived 指标不得声明 source_tables（对齐 docs/semantic-layer.md 约束）。"""
     data = {

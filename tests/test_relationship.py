@@ -226,8 +226,9 @@ def test_autocompletion_logs_mapping_and_summary(
         load_relationships(path, sample_tables, sample_columns)
 
     assert "'schema.table1' 未使用全限定名，已补全为 'db.schema.table1'" in caplog.text
-    # 成功时额外给一条汇总提示，指引用户改写文件
+    # 成功时额外给一条汇总提示，指引用户改写文件，并附映射示例（CLI 默认不输出 info）
     assert "建议直接改写文件" in caplog.text
+    assert "如 schema.table1 → db.schema.table1" in caplog.text
 
 
 def test_bare_table_reference_autocompleted_with_warning(
