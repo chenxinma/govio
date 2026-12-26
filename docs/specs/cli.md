@@ -418,7 +418,8 @@ Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supp
 |---|---|
 | 模式 | 仅与 `--mode update` 搭配；与 `--mode rebuild` / `--mode clear` **互斥**（全量语义），互斥报错 → stderr + 退出码 1 |
 | 未知实体 | `❌ 未知实体: <名>；可用实体: <全集>` → stderr + 退出码 1 |
-| 端点完整性 | 导入边前先校验所选边 CSV 的端点 `node_id` 在**现图**存在（按端点标签分批 `WHERE n.id IN $ids`，批 ≤500）；图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 ID 集合；缺失 → `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动` → stderr + 退出码 1，**校验早于代际复制/upsert，图零改动** |
+| 端点完整性 | 导入边前先校验所选边 CSV 的端点 `node_id` 在**现图**存在（按端点标签分批 `WHERE n.id IN $ids`，批 ≤500；FalkorDB 按属性 `` `:ID(<Label>)` `` 两态探测，`id(n)` 是数字内部 id、不与 node_id 比）；图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 ID 集合；缺失 → `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动` → stderr + 退出码 1，**校验早于代际复制/upsert，图零改动** |
+| 端点门：无法可靠校验 | 探测不可靠（FalkorDB 属性 `` `:ID(<Label>)` `` 拿不到可靠的非空字符串结果、`id(n)` 返回**数字内部 id**，或图不可查）→ 走**另一条**消息 `❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（FalkorDB 节点 ID 口径不匹配或图不可查），图未做任何改动`（+ 提示先不带 `--only` 跑一次全量重建、检查 FalkorDB 版本是否把 `:ID(<Label>)` 落为节点属性）→ stderr + 退出码 1；**不把「校验不了」报成「端点全缺失」** |
 | 端点须已在现图 | 即使本轮**同时**选中某节点标签与其边（如 `--only PhysicalTable,RELATES_TO`），端点仍须**已在现图**：门只看现图，不因本轮将写入而放行（owner R4 的严格侧口径） |
 | 依赖闭包 | **不自动展开**依赖节点（owner 2026-12-26 裁决）：缺端点就硬报错，提示先不带 `--only` 跑全量 |
 | assets | **不重新生成** assets（部分刷写时 assets 反映全量会误导），stdout 打印提示引导需要时跑完整 `meta graph` |

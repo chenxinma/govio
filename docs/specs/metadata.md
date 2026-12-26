@@ -678,7 +678,8 @@ write_import_report(report, path) -> Path  # 整体序列化后单次写入，�
   快照仍报 dirA 的全部实体，而 loader 只读了 dirB）
 - `graph_state` 由 `govio.graph.graph_state` 生成（`ladybug_graph_state` / `falkordb_graph_state`
   写图后实测计数；`ladybug_node_ids` / `falkordb_node_ids` 为 `--only` 端点存在性探测，
-  FalkorDB 走「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段口径，见 [graph.md](graph.md)）；
+  FalkorDB 走「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段探测，`id(n)` 出现数字内部 id 时
+  返回 `None`（无法可靠校验，不等同空集），见 [graph.md](graph.md)）；
   未传时置 `available: false` + 未查询原因；任何失败降级为 `available: false` + `reason`，
   不抛异常、不改退出码
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)

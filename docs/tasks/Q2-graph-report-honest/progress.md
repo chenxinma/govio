@@ -154,7 +154,7 @@ exit 1；`--only RELATES_TO,NOPE` → `❌ 未知实体: NOPE；可用实体: �
 | 项 | 级别 | 处置 |
 |---|---|---|
 | P1 `applied` 取数源错误 | **必修** | `applied` 改由**本轮实际交给 loader 的 `--output` 目录**现读现算：新增 `import_report.read_applied_frames(csv_dir)`（用 `graphmodel` 的 `node_csv_files()` / `edge_csv_files()` 逐文件按 loader 同口径解析），`build_import_report` 的 `applied` 缺省分支从 `frames`（仓储快照）改为 `read_applied_frames(csv_dir)`，`--only` 照旧收窄；`import_counts` / `checks` 取数源**不变**（仓储快照，既有语义） |
-| P2-2 FalkorDB `:ID(<Label>)` 口径存疑 | P2 | `falkordb_node_ids` 改为两段探测：先按属性 `` `:ID(<Label>)` `` 查，**查询异常或返回空集时回退 `id(n)`** 并返回其结果；两条都拿不到返回空集 → 端点门按「缺失」退 1（安全侧）。回退抽为 `_falkordb_property_node_ids` / `_falkordb_native_node_ids`，`tests/test_graph_state.py` 钉住「属性命中不回退 / 空集回退 / 异常回退 / 两条都失败为空集 / 门退 1」 |
+| P2-2 FalkorDB `:ID(<Label>)` 口径存疑 | P2 | `falkordb_node_ids` 改为两段探测：先按属性 `` `:ID(<Label>)` `` 查，**查询异常或返回空集时回退 `id(n)`** 并返回其结果；两条都拿不到返回空集 → 端点门按「缺失」退 1（安全侧）。回退抽为 `_falkordb_property_node_ids` / `_falkordb_native_node_ids`，`tests/test_graph_state.py` 钉住「属性命中不回退 / 空集回退 / 异常回退 / 两条都失败为空集 / 门退 1」。**round11 Q2 增补（父代理真机实测）已推翻「bulk 路径不落属性」的口径并改为两态 `None` 守卫，见下文「真机 e2e 增补」节** |
 | P2-3 `only_entities` 收窄无 discriminating 用例 | P2 | `test_only_skips_new_rows_of_unselected_entities`：给未选中的 `Col.csv` 追加**真新行**（`COQ2NEWROW`，不参与 RELATES_TO 端点门）→ `--only RELATES_TO` 后 `graph_state.nodes.Col` 不增、`applied.nodes` 不含 Col |
 | P2-4 端点门早于 `materialize_new_gen` 未被锁定 | P2 | 负例用例加 `sorted(assets.glob("ontology.lbdb.gen*"))` 前后完全不变断言（与 CURRENT 指针 + 实测计数 + 报告 md5 三条并列） |
 | P2-5 `test_import_schema_dispatch` 用 `**kwargs` 吞 `graph_state` | P2 | 桩改 `calls["report"] = {..., **kwargs}`，并让假 `_update_graph` 回填 sentinel `graph_state` → 断言 `"graph_state" in calls["report"]` 且值逐字透传（接线丢失/改名即红） |
@@ -224,14 +224,47 @@ CURRENT    : ontology.lbdb.gen4                           # 未切换
 report md5 : e14a75f235edbf857460eda54a65d57f             # 未写半截报告
 ```
 
+## 真机 e2e 增补（FalkorDB 节点 ID 口径修正 + `id(n)` 回退守卫）
+
+父代理用 wslc 起 `falkordb/falkordb:latest`（宿主 16379）真机实测后，发现两处**与既有文档
+相反 / 未记录**的事实，本轮据此修正实现、测试与文档：
+
+| 事实 | 内容 |
+|---|---|
+| F1 | bulk（`--mode rebuild`，`falkordb-bulk-loader --nodes-with-label`）加载后 `` n.`:ID(<Label>)` `` **是节点属性**，实测 `` MATCH (n:PhysicalTable) RETURN n.`:ID(PhysicalTable)` `` 返回 `PT11B596C1`；而 `id(n)` 返回的是**引擎内部数字 id**（0、1、…）。此前文档「bulk 路径 `:ID(...)` 不落为属性、故回退 `id(n)`」是把 `metadata/caliber.py` 关于 Cypher 写入的注释误推广 |
+| F2 | 因此 `id(n)` 回退是隐患：属性探测真返回空集而走了 `id(n)` 时，数字与字符串 node_id 比较 → **所有端点被误判为缺失**，报错误导（本该是「无法校验」）→ 需守卫 |
+| F3 | graph_state 在 falkordb 上 `available=true`，6 节点 9 边计数与 ladybug 一致（PhysicalTable 4 / Col 17 / Datasource 1 / RELATES_TO 3 / HAS_COLUMN 17 / OWNS 4）；`--only RELATES_TO` 端点门通过、退出 0；端点篡改 → `❌ --only 端点校验失败：1 个端点 node_id 在现图中不存在（示例: PhysicalTable: PTdeadbeef）…`、退出 1、图内 RELATES_TO 计数前后均为 3（零写入） |
+
+改动：
+
+| 文件 | 改动 |
+|---|---|
+| `src/govio/graph/graph_state.py` | `falkordb_node_ids` 改为「可靠结果 / `None`（不可靠）」两态：属性探测非空且值均为**非空字符串** → 直接采用；属性为空或异常才试 `id(n)`；`id(n)` 出现**任何非字符串值**或为空 → 返回 `None`（不得当成空集）。docstring 写明 F1/F2 实测口径；Ladybug 侧不变 |
+| `src/govio/cli/meta/graph_ops.py` | `_existing_node_ids` / `_verify_only_endpoints` 透传 `None`（后者类型改为 `tuple[int, list[str]] | None`）；`_check_only_endpoints` 新增「无法可靠校验」分支：`❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（FalkorDB 节点 ID 口径不匹配或图不可查），图未做任何改动` + 先全量重建 / 检查 `:ID(<Label>)` 属性提示 → 退出 1（空集仍走既有「端点缺失」分支） |
+| `tests/test_graph_state.py` | 按两态重写：属性命中不回退 / 属性空但 `id(n)` 给字符串 → 采用 / 属性给数字 → 转回退 / `id(n)` 给数字 → `None` / 两探针异常 → `None` / 任一标签不可靠 → 整体 `None`；门侧补齐三分支（`None` → 「无法可靠校验」、部分命中 → 「端点缺失」、全命中 → 放行），并用 `_update_graph` + loader spy 证明 `None` 分支**写图前中止**（loader 零调用、`report_state` 未回填） |
+| `tests/test_real_falkordb.py`（新增） | 真机集成用例（`@pytest.mark.integration` + `GOVIO_REAL_FALKORDB=1`，默认 skip；连 `GOVIO_FALKORDB_HOST`:`GOVIO_FALKORDB_PORT`（默认 `localhost:16379`）的**既有**服务，图名独立 `govio_q2_it`，用例前后 `delete_falkordb_graph` 清理，不自起容器）：① 4 表/17 列/3 边 rebuild 后 `graph_state` 锁定 F3 具体值；② `` n.`:ID(PhysicalTable)` `` 属性真实存在且等于 CSV `:ID` 集合、`id(n)` 全为 int（锁 F1/F2 前提）；③ `--only RELATES_TO` 门通过且 RELATES_TO 仍 3；④ 端点篡改（`PTdeadbeef`）→ 退出 1 + 「1 个端点 node_id 在现图中不存在」+ 计数不变 + 失败目录无报告 + 原报告逐字节不变（零写入） |
+| `docs/specs/graph.md` | 端点段 FalkorDB 口径改写为 F1/F2 实测事实 + 两态守卫 + 两条失败分支消息；签名 `falkordb_node_ids(...) -> dict[str, set[str]] | None`；新增真机用例说明（`GOVIO_REAL_FALKORDB=1` + 本地服务 / 端口 / 图名） |
+| `docs/specs/cli.md` | `--only` 表新增「端点门：无法可靠校验」行（独立消息 + 退出码 1，不把「校验不了」报成「端点全缺失」），端点完整性行补 FalkorDB 两态口径 |
+| `docs/specs/metadata.md` | `graph_state` 条目补 `None`（两态不可靠）语义 |
+| `skills/govio-meta/SKILL.md` | `--only` 小节补「无法可靠校验也是失败」一条 |
+
+验证（本分支 `bd32389` 基线 991 passed / 37 skipped）：
+
+- `uv run --no-sync ruff check .` → All checks passed
+- `uv run --no-sync ruff format --check .` → 143 files already formatted
+- `uv run --no-sync lint-imports` → Contracts: 5 kept, 0 broken
+- `uv run --no-sync -m pytest tests/ -q` → **997 passed, 41 skipped**（+6 单测：`tests/test_graph_state.py` 5→11；+4 integration 默认 skip）
+- `GOVIO_REAL_FALKORDB=1 uv run --no-sync -m pytest tests/test_real_falkordb.py -v` → **4 passed**（wslc `falkordb/falkordb:latest` @ 16379）
+
+真机纪律：容器自行起停（`wslc run -d --name govio-falkordb-q2 -p 16379:6379`），跑完 `wslc stop`
++ `wslc remove` 并 `wslc list` 确认无残留（不留常驻服务给后续用例）。
+
 ## 已知风险 / 未覆盖
 
-- **FalkorDB 路径未真机实测**（本机无 FalkorDB 服务）：`falkordb_graph_state` /
-  `falkordb_node_ids` / `upsert_csv_to_falkordb(only_entities)` 按 loader 既有写入口径
-  实现，失败一律降级为 `available=false` + reason，不会改变退出码；建议在有 FalkorDB 的环境补一条 e2e。
-  评审 P2-2 后 `falkordb_node_ids` 为「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段探测，
-  **`id(n)` 回退是否真能对上 node_id 仍需真机验证**（bulk 路径的 `:ID(...)` 不落属性是
-  `metadata/caliber.py` 的口径），两条都拿不到时才会让端点门退 1（安全侧）。
+- **FalkorDB 路径已真机实测**（见上节 F1–F3）：`falkordb_graph_state` 计数与 ladybug 同口径；
+  `falkordb_node_ids` 按实测口径重写为两态（`id(n)` 的数字内部 id 不再参与比较），探测不可靠时
+  端点门报「无法可靠校验」退 1。真机未覆盖到的部分：`upsert_csv_to_falkordb(only_entities)` 只验了
+  `only_entities=["RELATES_TO"]`（RELATES_TO 计数 3 不变），未逐实体比对全部实体的收窄行为。
 - `import_counts` / `checks` 仍取仓储 `snapshot()`（既有语义，本轮只改 `applied` 的取数源）：
   共享仓储/多目录时 `import_counts` 仍可能含别的目录实体，对账请以 `applied` + `graph_state`
   为准（cli.md / metadata.md 已写明）。

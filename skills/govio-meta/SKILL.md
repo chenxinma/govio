@@ -149,6 +149,7 @@ govio-cli meta graph --output ./data/meta --only RELATES_TO --only HAS_COLUMN
 ```
 
 - **端点须已在现图**：所选边的端点 node_id 必须已在现图，缺失即 `❌ --only 端点校验失败：…`（退出码 1，图零改动、不留垃圾代文件）；不自动导入端点，先不带 `--only` 跑一次全量
+- **无法可靠校验也是失败**：若图侧探测不可靠（FalkorDB 版本没把 `:ID(<Label>)` 落为节点属性、`id(n)` 只能给数字内部 id，或图不可查），报的是另一条 `❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（…），图未做任何改动`（同样退出码 1）——这不是「端点缺失」，先不带 `--only` 全量重建再试
 - **与 rebuild / clear 互斥**：`--only` 只能配 `--mode update`（默认），与 `--mode rebuild` / `--mode clear` 互斥报错退出码 1
 - **跳过 assets**：`--only` 不重新生成 assets（部分刷写时 assets 反映全量会误导），需要最新 assets 请跑一次完整 `meta graph`
 

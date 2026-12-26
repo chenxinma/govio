@@ -195,22 +195,33 @@ Ladybug 侧是 copy-on-write 代际基底上的 upsert，未选中实体原样�
 （互斥、未知实体、assets 跳过）见 [cli.md](cli.md#--only（部分实体增量刷写）)。
 
 **端点完整性（owner 2026-12-26 裁决：缺失硬报错、图零改动、不做隐式依赖展开）**：导入所选边之前，
-先按边 CSV 表头的端点标签收集待查 `node_id`，分批（≤500）用
-`MATCH (n:<Label>) WHERE n.id IN $ids RETURN n.id` 查**现图**：
+先按边 CSV 表头的端点标签收集待查 `node_id`，分批（≤500）查**现图**：
 
 - Ladybug：先 `CALL SHOW_TABLES()` 取现有表名，未建表的标签直接按空集（避免 Binder
-  `Table ... does not exist` 被误判为「查询失败」）；只读打开当前代（`LadybugGraph(read_only=True)`）
-- FalkorDB：**ID 口径存疑，实现走两段探测**。upsert 路径按属性 `` `:ID(<Label>)` `` 写入，故先按该
-  属性分批查；但 bulk 路径（`falkordb-bulk-loader --nodes-with-label`）的 `` `:ID(...)` `` 只是 CSV
-  标识列、**不落为图属性**（见 `metadata/caliber.py` 对 `:ID(...)` 非图库属性的判定），因此属性查询
-  异常或返回空集时**回退 `id(n)`（FalkorDB 原生节点 id）并返回其结果**；两条都拿不到则返回空集，
-  端点门按「缺失」退 1（安全侧：宁可失败也不放行写入）。回退路径必须被执行到，否则
-  `--mode rebuild`（bulk）之后的 `--only` 会因口径误判把全部端点报成缺失。
-  **FalkorDB 路径本机无服务、未做真机 e2e**，需在有服务的环境补验（见 progress.md 遗留风险）。
+  `Table ... does not exist` 被误判为「查询失败」）；只读打开当前代（`LadybugGraph(read_only=True)`），
+  按 `MATCH (n:<Label>) WHERE n.id IN $ids RETURN n.id` 查
+- FalkorDB：**真机实测口径**（falkordb/falkordb:latest，见 `tests/test_real_falkordb.py`）：
+  bulk（`--mode rebuild`，`falkordb-bulk-loader --nodes-with-label`）与 upsert 两条写图路径之后
+  `` n.`:ID(<Label>)` `` **都是节点属性**，值即 10 字符 `node_id`（实测
+  `` MATCH (n:PhysicalTable) RETURN n.`:ID(PhysicalTable)` `` 返回 `PT11B596C1`）；`id(n)` 返回的是
+  引擎内部**数字 id**（0、1、…），**不是** `node_id`。故探测分两态：属性查询非空且值均为
+  非空字符串 → 直接采用；属性查询为空或异常才试 `id(n)`；`id(n)` 结果中出现任何**非字符串值**
+  （或为空）→ 「无法在现图中可靠校验端点」，**绝不把数字内部 id 与 `node_id` 比较**
+  （那会把全部端点误判成缺失并给出误导性指引，真实情况是校验不了）。
+  早前文档称「bulk 路径 `:ID(...)` 不落为属性、故回退 `id(n)`」，那是把 `metadata/caliber.py`
+  关于 Cypher 写入的注释误推广，已按实测更正。
 - 图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 `:ID(...)` 集合
 
-缺失即 `❌ --only 端点校验失败：…`（缺失数 + ≤5 条示例 + 先跑全量的指引）→ stderr、退出码 1，
-**校验早于 `materialize_new_gen` / upsert**，因此不推进代际、不切换 `CURRENT`、图文件一字未动。
+端点门的两个失败分支（都在**校验早于 `materialize_new_gen` / upsert**，因此不推进代际、
+不切换 `CURRENT`、图文件一字未动）：
+
+- **端点缺失**（探测可靠，只是 node_id 不在现图/CSV 目录）：
+  `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动。`
+  后接「请先不带 --only 跑一次全量 meta graph 把这些节点写入后重试」→ stderr、退出码 1
+- **无法可靠校验**（上一段的两态 `None`）：
+  `❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（FalkorDB 节点 ID 口径不匹配或图不可查），图未做任何改动。`
+  后接「请先不带 --only 跑一次全量 meta graph 重建图；若仍失败，检查 FalkorDB 版本是否把
+  `:ID(<Label>)` 落为节点属性」→ stderr、退出码 1——不把「校验不了」报成「端点全部缺失」
 
 ### 图状态实测计数（import-report `graph_state`）
 
@@ -220,7 +231,8 @@ Ladybug 侧是 copy-on-write 代际基底上的 upsert，未选中实体原样�
 ladybug_graph_state(db_path, *, buffer_pool_size, max_db_size) -> dict  # 类型计数段
 falkordb_graph_state(host, port, graph_name) -> dict                    # 类型计数段
 ladybug_node_ids(db_path, required, *, ...) -> dict[str, set[str]]      # 端点存在性
-falkordb_node_ids(host, port, graph_name, required) -> dict[str, set[str]]
+falkordb_node_ids(host, port, graph_name, required) -> dict[str, set[str]] | None
+#   FalkorDB 侧 `None` = 探测不可靠（节点 ID 口径不匹配/图不可查），不得当成空集
 ```
 
 口径：
@@ -233,6 +245,12 @@ falkordb_node_ids(host, port, graph_name, required) -> dict[str, set[str]]
   FalkorDB 在导入完成后查询；`backend: none` 不查询；
 - 任何失败（库文件缺失、锁冲突、语法/引擎差异）→ `available: false` + `reason` 字符串，
   **不抛异常、不改变退出码、不影响报告落盘**（报告降级而不是失败）。
+- 真机验证：`tests/test_real_falkordb.py`（`@pytest.mark.integration`，需 `GOVIO_REAL_FALKORDB=1`
+  与本地 FalkorDB 服务；默认连 `localhost:16379`，可用 `GOVIO_FALKORDB_HOST` / `GOVIO_FALKORDB_PORT`
+  覆盖，图名独立为 `govio_q2_it`，用例自行清理）覆盖：rebuild 后计数（PhysicalTable 4 / Col 17 /
+  Datasource 1 / RELATES_TO 3 / HAS_COLUMN 17 / OWNS 4，与 ladybug 同口径）、
+  `` n.`:ID(<Label>)` `` 属真实存在且 `id(n)` 为数字、`--only RELATES_TO` 端点门通过、
+  端点篡改被拒（退 1）且图内计数不变（零写入）。
 
 报告三段计数的分工（`import_counts` = CSV 行数 / `applied` = 交给 loader 的行数 /
 `graph_state` = 图里实测对象数）与「`changes.skipped` ≠ 未写入图」的口径见
