@@ -7,6 +7,7 @@
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import psycopg
@@ -17,6 +18,7 @@ from sqlalchemy.engine import URL
 
 from govio.crypto import parse_password_from_url, resolve_credential
 from govio.dburl import normalize_scheme, scheme_to_source
+from govio.graphmodel import edge_csv_files, node_csv_files
 
 from ..config import ConfigManager
 from .common import _describe_duckdb_schemas, _resolve_datasource_schemas
@@ -191,11 +193,64 @@ def cmd_metric(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _only_entities(raw: list[str] | None, graph_mode: str) -> list[str] | None:
+    """解析 `--only`：逗号分隔（可重复旗标累加）、去重保序，互斥与取值校验。
+
+    取值限定 graphmodel 实体标签全集（`node_csv_files()` / `edge_csv_files()`），
+    未知标签或与全量语义模式（rebuild/clear）同用时 stderr 报错并退出码 1。
+
+    Args:
+        raw: argparse `--only` 累加的原值列表（每项可含逗号）
+        graph_mode: graph 更新模式（update / rebuild / clear）
+
+    Returns:
+        选中的实体名列表（按命令行出现序）；未指定 `--only` 返回 None
+    """
+    if not raw:
+        return None
+    known = [*node_csv_files().values(), *edge_csv_files().values()]
+    selected: list[str] = []
+    unknown: list[str] = []
+    for chunk in raw:
+        for raw_name in chunk.split(","):
+            name = raw_name.strip()
+            if not name:
+                continue
+            if name not in known:
+                if name not in unknown:
+                    unknown.append(name)
+                continue
+            if name not in selected:
+                selected.append(name)
+    if graph_mode != "update":
+        print(
+            f"❌ --only 与 --mode {graph_mode} 互斥"
+            f"（{graph_mode} 是全量语义，不能只刷部分实体）；"
+            "请去掉 --only 或改用 --mode update",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if unknown:
+        print(
+            f"❌ 未知实体: {', '.join(unknown)}；可用实体: {', '.join(known)}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not selected:
+        print(
+            "❌ --only 未指定实体（逗号分隔的节点标签/边类型，如 RELATES_TO,HAS_COLUMN）",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return selected
+
+
 def cmd_graph(args: argparse.Namespace) -> None:
     """meta graph — 更新/重建/清空图数据库 + 生成 assets"""
     output = Path(args.output) if args.output else Path("./output")
     graph_mode = args.mode if hasattr(args, "mode") and args.mode else "update"
     assets_dir = Path(args.assets_dir) if args.assets_dir else DEFAULT_ASSETS_DIR
+    only = _only_entities(getattr(args, "only", None), graph_mode)
 
     if graph_mode == "clear":
         _clear_graph(
@@ -209,16 +264,32 @@ def cmd_graph(args: argparse.Namespace) -> None:
         print(f"❌ 输出目录不存在: {output}", file=sys.stderr)
         sys.exit(1)
 
+    report_state: dict[str, Any] = {}
     if not _update_graph(
         output,
         graph_mode,
         lock_wait=getattr(args, "wait", None),
         lock_fail_fast=getattr(args, "fail_fast", False),
+        only=only,
+        report_state=report_state,
     ):
         print("❌ graph 更新失败（未生成校验报告）", file=sys.stderr)
         sys.exit(1)
-    _generate_assets(assets_dir)
-    _write_import_report(output, graph_mode, getattr(args, "report", None))
+    if only:
+        # 部分刷写不重生成 assets：assets 反映全量图，只刷部分时重生成会误导
+        print(
+            "提示: --only 只刷新所选实体，未重新生成 assets；"
+            "需要最新 assets 时请不带 --only 跑一次完整 meta graph"
+        )
+    else:
+        _generate_assets(assets_dir)
+    _write_import_report(
+        output,
+        graph_mode,
+        getattr(args, "report", None),
+        only=only,
+        graph_state=report_state.get("graph_state"),
+    )
 
     print("\n✅ graph 更新完成！")
 
@@ -402,16 +473,23 @@ def cmd_import_schema(args: argparse.Namespace) -> None:
     if result is None:
         sys.exit(1)
 
+    report_state: dict[str, Any] = {}
     if not _update_graph(
         output,
         args.mode,
         lock_wait=getattr(args, "wait", None),
         lock_fail_fast=getattr(args, "fail_fast", False),
+        report_state=report_state,
     ):
         print("❌ import-schema 图数据更新失败（未生成校验报告）", file=sys.stderr)
         sys.exit(1)
     _generate_assets(assets_dir)
-    _write_import_report(output, args.mode, getattr(args, "report", None))
+    _write_import_report(
+        output,
+        args.mode,
+        getattr(args, "report", None),
+        graph_state=report_state.get("graph_state"),
+    )
     print("\n✅ import-schema 完成！")
 
 

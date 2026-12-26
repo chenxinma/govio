@@ -1,17 +1,28 @@
 """导入校验报告（import-report.json）。
 
 `meta graph` / `meta import-schema` 在图库更新成功后生成校验报告：各节点/边类型
-导入计数、本次新增/更新/跳过数、校验项结果（重复 node_id / 必填缺失 / 孤儿边）。
+导入计数、本次实际写入图的记录数、写图后实测图状态、仓储视角的会话增量、校验项
+结果（重复 node_id / 必填缺失 / 孤儿边）。
 
-报告数据源为元数据仓储（round8 A4 仓储化）：`import_counts` 与三项校验取自
-`MetadataRepository.snapshot()`（与 parse_*_csv(export 产物) 同构的帧），
-`changes` 取自 `take_changes()`（增量累计取走清零）；`import-delta.json`
-机制随仓储化退役。手工/旧产物目录先经 `adopt_csv_dir` 收编再出报告。
+三段计数口径必须分开读（round11 Q2 口径诚实化，report_version=2）：
+
+- `import_counts`：CSV 目录现状各实体行数（帧取自仓储 `snapshot()`，与
+  parse_*_csv(export 产物) 同构）；
+- `applied`：本次真正交给图 loader 的行数（`--only` 时只含所选实体；
+  backend=none 时为 null + `applied_reason`）；
+- `graph_state`：写图后对图后端实测的类型计数（`available`/`reason`），
+  后端不可查时 null + reason，不抛异常、不改退出码；
+- `changes`：**仓储视角的本会话增量**（`take_changes()` 取走清零），新增=业务键
+  不存在、更新=键存在但值变、跳过=值与上次同（`skipped` ≠ 未写入图——本轮仍
+  交给了图 loader，见 `applied`）。
+
+`import-delta.json` 机制随仓储化退役。手工/旧产物目录先经 `adopt_csv_dir`
+收编再出报告。
 """
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,10 +37,16 @@ from ..graphmodel import (
 from .repository import REPORT_CHANGE_KEYS
 
 REPORT_FILE = "import-report.json"
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 
 # 每项校验最多列出的样例条数
 MAX_EXAMPLES = 5
+
+# backend=none（不写图）时 applied 段为 null，原因落 applied_reason
+APPLIED_REASON_NO_BACKEND = "未配置 graph backend（backend=none），本次未向图写入"
+
+# 未执行图状态查询（调用方没传 graph_state 段）时的占位原因
+GRAPH_STATE_REASON_NOT_QUERIED = "未执行图状态查询（未传入 graph_state 段）"
 
 
 def _empty_changes() -> dict[str, dict]:
@@ -60,6 +77,35 @@ def collect_import_counts(
         if parsed is None:
             continue
         counts["edges"][edge_type] = len(parsed.df)
+    return counts
+
+
+def collect_applied_counts(
+    frames: Mapping[str, ParsedNodeCsv | ParsedEdgeCsv],
+    only: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """本次交给图 loader 的行数（按实体名）：`{nodes, edges, totals}`。
+
+    口径与 `collect_import_counts` 同源（帧即 loader 读到的 CSV 行），区别只在
+    `only` 非空时只统计所选实体（`meta graph --only` 的部分刷写）。
+
+    Args:
+        frames: 状态帧（`MetadataRepository.snapshot()` 或 `read_csv_dir` 的结果）
+        only: 只统计的实体名（CSV 文件对应的节点标签/边类型）；None = 全量
+    """
+    selected = None if only is None else set(only)
+    counts: dict[str, Any] = {"nodes": {}, "edges": {}, "totals": 0}
+    for filename, label in node_csv_files().items():
+        parsed = frames.get(filename)
+        if parsed is None or (selected is not None and label not in selected):
+            continue
+        counts["nodes"][label] = len(parsed.df)
+    for filename, edge_type in edge_csv_files().items():
+        parsed = frames.get(filename)
+        if parsed is None or (selected is not None and edge_type not in selected):
+            continue
+        counts["edges"][edge_type] = len(parsed.df)
+    counts["totals"] = sum(counts["nodes"].values()) + sum(counts["edges"].values())
     return counts
 
 
@@ -154,6 +200,10 @@ def build_import_report(
     mode: str,
     backend: str,
     changes: dict[str, dict] | None = None,
+    *,
+    applied: dict[str, Any] | None = None,
+    graph_state: dict[str, Any] | None = None,
+    only: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """组装校验报告字典（不落盘）。
 
@@ -163,12 +213,32 @@ def build_import_report(
         mode: graph 更新模式（update / rebuild）
         backend: 图后端名（falkordb / ladybug / none）
         changes: `MetadataRepository.take_changes()` 的结果；缺省按零值处理
+        applied: 本次交给图 loader 的行数（`collect_applied_counts` 形状）；
+            缺省由 frames 现算，backend=none 时忽略并置 null
+        graph_state: 写图后实测图状态段（`govio.graph.graph_state` 生成）；
+            缺省为 `available: false` + 未查询原因
+        only: `--only` 所选实体名（只影响 applied 的行数统计范围）
 
     Returns:
         报告字典，结构见 docs/specs/cli.md「校验报告」
     """
     if changes is None:
         changes = _empty_changes()
+    applied_section = None
+    applied_reason = APPLIED_REASON_NO_BACKEND if backend == "none" else None
+    if backend != "none":
+        counts = (
+            applied if applied is not None else collect_applied_counts(frames, only)
+        )
+        applied_section = {"mode": mode, **counts}
+    if graph_state is None:
+        graph_state = {
+            "available": False,
+            "queried_at": None,
+            "nodes": None,
+            "edges": None,
+            "reason": GRAPH_STATE_REASON_NOT_QUERIED,
+        }
     checks = run_validation_checks(frames)
     failed = sum(1 for c in checks if c["status"] != "pass")
     return {
@@ -178,6 +248,9 @@ def build_import_report(
         "mode": mode,
         "backend": backend,
         "import_counts": collect_import_counts(frames),
+        "applied": applied_section,
+        "applied_reason": applied_reason,
+        "graph_state": graph_state,
         "changes": changes,
         "checks": checks,
         "summary": {
@@ -185,6 +258,7 @@ def build_import_report(
             "checks_total": len(checks),
             "checks_failed": failed,
             "changes_totals": dict(changes["totals"]),
+            "applied_totals": applied_section["totals"] if applied_section else None,
         },
     }
 
