@@ -8,8 +8,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # 输出契约解析
 # ---------------------------------------------------------------------------
@@ -102,13 +100,97 @@ def test_q09_ladybug_rejects_non_match(ladybug_db: Path, write_config, run_cli) 
     assert out.strip() == "Please write a MATCH query."
 
 
-def test_q10_ladybug_invalid_cypher_raises(
+def test_q10_ladybug_invalid_cypher_concise_stderr(
     ladybug_db: Path, write_config, run_cli
 ) -> None:
-    """Q10: 非法 Cypher 包装为 ValueError（当前契约）"""
+    """Q10: 非法 Cypher → stderr ≤2 行可读原因 + 提示、stdout 空、退出码 1"""
     write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
-    with pytest.raises(ValueError, match="Generated Cypher Statement is not valid"):
-        run_cli("query", "-c", "MATCH (n RETURN n")
+    code, out, err = run_cli("query", "-c", "MATCH (n RETURN n")
+
+    assert code == 1
+    assert out == ""
+    lines = err.strip().splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("❌ 查询失败: Parser exception:")
+    assert "offset: " in lines[0]
+    assert lines[1].startswith("   提示: ")
+    assert "GOVIO_DEBUG=1" in lines[1]
+    assert "Traceback" not in err
+    assert "Generated Cypher Statement is not valid" not in err
+
+
+def test_q10a_ladybug_reserved_alias_hint(
+    ladybug_db: Path, write_config, run_cli
+) -> None:
+    """Q10a: AS desc 撞保留字 → 原因含 offset、提示建议改别名/反引号，全程无栈帧"""
+    write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
+    code, out, err = run_cli(
+        "query", "-c", "MATCH (t:PhysicalTable) RETURN t.name AS desc"
+    )
+
+    assert code == 1
+    assert out == ""
+    lines = err.strip().splitlines()
+    assert len(lines) == 2
+    assert "mismatched input 'desc'" in lines[0]
+    assert "offset: " in lines[0]
+    # 100+ token 的期望列表被折叠，输出不刷屏
+    assert "…}" in lines[0]
+    assert len(lines[0]) < 300
+    assert "保留字" in lines[1]
+    assert "`desc`" in lines[1]
+    assert "Traceback" not in err
+
+
+def test_q10b_ladybug_missing_label_hint(
+    ladybug_db: Path, write_config, run_cli
+) -> None:
+    """Q10b: 不存在的节点标签 → Binder 原因 + 查可用标签的提示"""
+    write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
+    code, out, err = run_cli("query", "-c", "MATCH (x:NoSuchLabel) RETURN x LIMIT 300")
+
+    assert code == 1
+    assert out == ""
+    lines = err.strip().splitlines()
+    assert len(lines) == 2
+    assert (
+        lines[0] == "❌ 查询失败: Binder exception: Table NoSuchLabel does not exist."
+    )
+    assert "label(n)" in lines[1]
+    assert "type(r)" in lines[1]
+
+
+def test_q10c_ladybug_missing_edge_type_hint(
+    ladybug_db: Path, write_config, run_cli
+) -> None:
+    """Q10c: 不存在的边类型 → Binder 原因 + 查可用边类型的提示（输出 ≤3 行）"""
+    write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
+    code, out, err = run_cli(
+        "query", "-c", "MATCH ()-[r:NO_SUCH_EDGE]->() RETURN r LIMIT 300"
+    )
+
+    assert code == 1
+    assert out == ""
+    lines = err.strip().splitlines()
+    assert len(lines) <= 3
+    assert lines[0].startswith("❌ 查询失败: Binder exception: Table NO_SUCH_EDGE")
+    assert "type(r)" in lines[1]
+    assert "Traceback" not in err
+
+
+def test_q10d_ladybug_invalid_cypher_debug_keeps_traceback(
+    ladybug_db: Path, write_config, run_cli, monkeypatch
+) -> None:
+    """Q10d: GOVIO_DEBUG=1 时额外回显完整栈帧与原始错误，退出码仍为 1"""
+    write_config(graph={"backend": "ladybug", "ladybug": {"db_path": str(ladybug_db)}})
+    monkeypatch.setenv("GOVIO_DEBUG", "1")
+    code, out, err = run_cli("query", "-c", "MATCH (x:NoSuchLabel) RETURN x")
+
+    assert code == 1
+    assert out == ""
+    assert "Traceback (most recent call last)" in err
+    assert "Generated Cypher Statement is not valid" in err
+    assert err.count("❌ 查询失败: ") == 1
 
 
 def test_q11_ladybug_missing_db_path(write_config, run_cli) -> None:
