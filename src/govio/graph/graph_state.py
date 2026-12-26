@@ -194,38 +194,43 @@ def ladybug_node_ids(
 
 def falkordb_node_ids(
     host: str, port: int, graph_name: str, required: Mapping[str, Iterable[str]]
-) -> dict[str, set[str]]:
-    """现图中各标签下存在的 node_id（两段探测：属性 `` `:ID(<Label>)` `` → 回退 `id(n)`）。
+) -> dict[str, set[str]] | None:
+    """现图中各标签下存在的 node_id；两态返回：可靠结果 / `None`（不可靠）。
 
-    FalkorDB 的 node_id 落地口径存疑（docs/specs/graph.md）：upsert 路径按属性
-    `` `:ID(<Label>)` `` 写入；但 bulk 路径（`falkordb-bulk-loader --nodes-with-label`）
-    的 `` `:ID(...)` `` 只是 CSV 标识列、不落为图属性（见 metadata/caliber.py 对
-    `:ID(...)` 非图库属性的判定）。故逐标签先按属性查，**查询异常或返回空集时回退
-    `id(n)`（FalkorDB 原生节点 id）**；两条都拿不到返回空集，端点门按「缺失」退 1
-    （安全侧：宁可失败也不放行写入）。
+    口径（FalkorDB 真机 e2e 实测，见 docs/specs/graph.md）：upsert 与 bulk 两条写图路径
+    之后 `` n.`:ID(<Label>)` `` 都是**节点属性**（`--mode rebuild` 的 bulk 导入后
+    `` RETURN n.`:ID(PhysicalTable)` `` 返回 `PT11B596C1`）；`id(n)` 返回的是引擎内部**数字 id**
+    （0、1、…），与 10 字符 node_id 完全不同口径。
 
-    回退必须被执行到：否则 `--mode rebuild`（bulk）之后跑 `--only` 会因口径误判
-    把全部端点报成缺失。本机无 FalkorDB 服务，此路径未做真机 e2e。
+    故逐标签先查属性：非空且值均为**非空字符串** → 直接采用；属性查询为空或异常时
+    才试 `id(n)`；`id(n)` 结果中出现**任何非字符串值**（或为空）→ 整体返回 `None`，
+    表示「无法在现图中可靠校验端点」。绝不能把内部数字 id 当命中值返回：那会把
+    全部端点误判为缺失并给出误导性指引，真实情况是「校验不了」（端点门有独立分支）。
 
     Args:
         required: {节点标签: 待查 node_id}
 
     Returns:
-        {节点标签: 图中存在的 node_id 集合}
+        {节点标签: 图中存在的 node_id 集合}；`None` = 探测不可靠（调用方须报「无法校验」，
+        不得按空集当成「端点全部缺失」）
     """
     graph = FalkorDB(host=host, port=port).select_graph(graph_name)
     found: dict[str, set[str]] = {}
     for label, ids in required.items():
         wanted = sorted(str(i) for i in ids)
         present = _falkordb_property_node_ids(graph, label, wanted)
-        if not present:
+        if present is None:
             present = _falkordb_native_node_ids(graph, label, wanted)
+            if present is None:
+                return None
         found[label] = present
     return found
 
 
-def _falkordb_property_node_ids(graph, label: str, wanted: list[str]) -> set[str]:
-    """按属性 `` `:ID(<Label>)` `` 查存在集（upsert 路径口径）；查询失败按空集（触发回退）。"""
+def _falkordb_property_node_ids(
+    graph, label: str, wanted: list[str]
+) -> set[str] | None:
+    """按属性 `` `:ID(<Label>)` `` 查存在集；查询异常、空集或值非纯非空字符串 → `None`（转回退）。"""
     prop = f":ID({label})"
     present: set[str] = set()
     for start in range(0, len(wanted), BATCH_SIZE):
@@ -235,14 +240,17 @@ def _falkordb_property_node_ids(graph, label: str, wanted: list[str]) -> set[str
                 {"ids": wanted[start : start + BATCH_SIZE]},
             ).result_set
         except Exception:
-            # 属性查询不可用（语法差异/属性不存在）→ 整体按空集，交给 id(n) 回退
-            return set()
-        present.update(str(row[0]) for row in result if row and row[0] is not None)
-    return present
+            # 属性查询不可用（语法差异/属性不存在）→ 视为不可靠，交给 id(n) 探测
+            return None
+        values = [row[0] for row in result if row and row[0] is not None]
+        if any(not (isinstance(v, str) and v) for v in values):
+            return None
+        present.update(values)
+    return present or None
 
 
-def _falkordb_native_node_ids(graph, label: str, wanted: list[str]) -> set[str]:
-    """按 FalkorDB 原生 `id(n)` 查存在集（bulk 路径口径）；查询失败按空集。"""
+def _falkordb_native_node_ids(graph, label: str, wanted: list[str]) -> set[str] | None:
+    """按原生 `id(n)` 查存在集；出现非字符串值（数字内部 id）或空/异常 → `None`（口径不匹配）。"""
     present: set[str] = set()
     for start in range(0, len(wanted), BATCH_SIZE):
         try:
@@ -251,6 +259,10 @@ def _falkordb_native_node_ids(graph, label: str, wanted: list[str]) -> set[str]:
                 {"ids": wanted[start : start + BATCH_SIZE]},
             ).result_set
         except Exception:
-            return set()
-        present.update(str(row[0]) for row in result if row and row[0] is not None)
-    return present
+            return None
+        values = [row[0] for row in result if row and row[0] is not None]
+        # 任何数字内部 id 都证明 id(n) 与 node_id 不是同一口径：此时返回值不可信
+        if any(not (isinstance(v, str) and v) for v in values):
+            return None
+        present.update(values)
+    return present or None

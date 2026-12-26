@@ -123,8 +123,13 @@ def _existing_node_ids(
     required: Mapping[str, set[str]],
     backend: str | None,
     graph_config: Mapping[str, Any],
-) -> dict[str, set[str]]:
-    """端点 node_id 在现图（ladybug/falkordb）或 output 节点 CSV（backend=none）中的存在集。"""
+) -> dict[str, set[str]] | None:
+    """端点 node_id 在现图（ladybug/falkordb）或 output 节点 CSV（backend=none）中的存在集。
+
+    Returns:
+        {节点标签: 存在集}；`None` = 图侧探测不可靠（FalkorDB 节点 ID 口径不匹配），
+        调用方不得按空集当成「端点全缺失」
+    """
     if backend == "ladybug":
         cfg = graph_config.get("ladybug") or {}
         return ladybug_node_ids(
@@ -149,16 +154,19 @@ def _verify_only_endpoints(
     only: Sequence[str],
     backend: str | None,
     graph_config: Mapping[str, Any],
-) -> tuple[int, list[str]]:
+) -> tuple[int, list[str]] | None:
     """校验 `--only` 所选边的端点 node_id 存在（不展开依赖，owner 裁决）。
 
     Returns:
-        (缺失端点 node_id 总数, 最多 MAX_MISSING_ENDPOINT_EXAMPLES 条示例)
+        (缺失端点 node_id 总数, 最多 MAX_MISSING_ENDPOINT_EXAMPLES 条示例)；
+        `None` = 无法可靠校验（原图侧探测不可靠）
     """
     required = _edge_endpoint_requirements(csv_dir, only)
     if not required:
         return 0, []
     existing = _existing_node_ids(csv_dir, required, backend, graph_config)
+    if existing is None:
+        return None
     total = 0
     examples: list[str] = []
     for label, ids in required.items():
@@ -176,8 +184,19 @@ def _check_only_endpoints(
     backend: str | None,
     graph_config: Mapping[str, Any],
 ) -> bool:
-    """`--only` 端点门：缺失则 stderr 报错并返回 False（调用方须在写图前中止）。"""
-    total, examples = _verify_only_endpoints(csv_dir, only, backend, graph_config)
+    """`--only` 端点门：缺失/无法校验则 stderr 报错并返回 False（调用方须在写图前中止）。"""
+    verified = _verify_only_endpoints(csv_dir, only, backend, graph_config)
+    if verified is None:
+        # 与「端点缺失」分开报：图侧口径不匹配时端点一个也认不出来，报缺失会误导
+        print(
+            "❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id"
+            "（FalkorDB 节点 ID 口径不匹配或图不可查），图未做任何改动。"
+            "请先不带 --only 跑一次全量 meta graph 重建图；若仍失败，检查 FalkorDB 版本"
+            "是否把 `:ID(<Label>)` 落为节点属性（bulk 与 upsert 两条写图路径同口径）",
+            file=sys.stderr,
+        )
+        return False
+    total, examples = verified
     if not total:
         return True
     scope = "现图" if backend in ("ladybug", "falkordb") else "CSV 目录"
