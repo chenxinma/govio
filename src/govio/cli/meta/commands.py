@@ -156,7 +156,10 @@ def cmd_rel(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     output = Path(args.output) if args.output else Path("./output")
-    if not step_rel_export(output, args.file):
+    # --datasource 可选：未给时行为与 Q1 一致（全局唯一后缀补全）；旧调用方的
+    # Namespace 可能没有该属性，用 getattr 保持向后兼容
+    datasource = getattr(args, "datasource", None) or None
+    if not step_rel_export(output, args.file, datasource=datasource):
         sys.exit(1)
 
 

@@ -313,8 +313,10 @@ VALID_RELATIONSHIP_TYPES = {"one_to_one", "one_to_many", "many_to_one", "many_to
 ### Constructor
 
 ```python
-RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame)
+RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame, *, datasource: str | None = None)
 ```
+
+`datasource` 为数据源作用域（`meta rel --datasource`）；`None` 时按 Q1 的全局唯一后缀补全（行为逐字节不变）。
 
 ### Methods
 
@@ -322,9 +324,9 @@ RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataF
 load_json() -> dict                                              # Parse JSON；先表引用归一（唯一后缀补全）再 jsonschema 校验
 validate() -> None                                               # 同上（只校验不取边）
 validate_relationship(rel: dict, index: int) -> bool             # 结构校验（缺字段/非法 relationship_type 记拒绝原因）
-validate_table_and_columns(rel: dict, index: int) -> bool        # 解析表引用（精确 → 唯一后缀补全）并用解析后的全限定名校验列
+validate_table_and_columns(rel: dict, index: int) -> bool        # 解析表引用（精确 → 作用域/唯一后缀补全）并用解析后的全限定名校验列
 load_relationships() -> pd.DataFrame                             # Full pipeline -> edge rows；0 条有效关系抛异常
-_validate_table_exists(table_name, context) -> str | None         # 表引用解析：全限定名，None = 未命中/多候选
+_validate_table_exists(table_name, context) -> str | None         # 表引用解析：全限定名，None = 未命中/多候选/跨源矛盾
 ```
 
 Result columns: `source`, `target`, `relationship_type`, `description`, `source_columns`, `target_columns`
@@ -336,7 +338,7 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 
 | 环节 | 行为 |
 |---|---|
-| 全限定名精确命中 `full_table_name` | 原样使用 |
+| 全限定名精确命中 `full_table_name` | 原样使用（带 `datasource` 时还要求第一段一致，否则报跨源矛盾，见下） |
 | 缺前缀：`schema.table` / 裸 `table`，后缀匹配唯一 | 补全为全限定名；逐条映射走 `logger.info`（裸表名升 `warning`），累计到 `loader._autocompletions` |
 | 缺前缀但多候选 | 不猜：报出候选 `full_table_name`（单 context 最多 10 个 + `…`），抛 `RelationshipValidationError` |
 | 0 候选（含 4 段以上错位输入） | 不猜：报错含「表引用必须是 `<datasource>.<schema>.<table>`」指引 + 候选查看途径 |
@@ -346,9 +348,26 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 （`MAX_LISTED_MAPPINGS`，超出以 `、…` 收尾）。逐条映射走 `logger.info`，且 `meta` 命令未配置 logging、
 终端默认不输出，因此示例是该告警存在的意义：用户不读日志也知道补了什么。
 
+### 数据源作用域解析（`datasource` 非 None）
+
+给 `datasource`（`meta rel --datasource X`）时，解析变成**确定性**的，且不再做全局后缀匹配
+（两段式在同一目录内有多个同名 `schema.table` 时不再多候选报错）：
+
+| 顺序 | 条件 | 结果 |
+|---|---|---|
+| a | 引用精确命中 `full_table_name` | 第一段（数据源）`== X` → 直接用；否则报「表 '<full>' 属于数据源 'A'，与 --datasource 'X' 不一致」 |
+| b | `<X>.<引用>` 精确命中 | 用该行（`schema.table` / 裸 `table` 都靠这一步；映射走 `logger.info`：「已按 --datasource X 解析为 …」） |
+| c | 仍不命中 | 只在数据源 `X` 作用域内（第一段 `== X`）做后缀唯一匹配：唯一则用；0 或多候选报错 |
+
+作用域内失败的原因文案与全局口径区分开：`在数据源 'X' 内不存在（无候选）` /
+`在数据源 'X' 内有 N 个候选（…）`。作用域补全同样累计到 `loader._autocompletions`，
+因此成功的汇总告警文案与全局路径一致（沿用 Q1 文案）。加载器自己不校验 `X` 是否存在
+（它只拿到 `PhysicalTable` 帧）——`step_rel_export` 从仓储的 `Datasource` 帧（`datasource_name`
+列）校验，不存在则报错不写 CSV。
+
 `RelationshipValidationError(Exception)`（`reasons: list[str]`，每条一行可读原因）在两类情形抛出：
 
-- 有表引用无法解析（0 命中/多候选）——即便其它关系有效也整体失败，不静默丢边
+- 有表引用无法解析（0 命中 / 多候选 / 与 `datasource` 作用域矛盾）——即便其它关系有效也整体失败，不静默丢边
 - `relationships` 非空但 0 条有效关系（表引用/列全部不匹配），此时 `reasons` 含首个未匹配表名与候选
 
 `validate_table_and_columns` 用**补全后的全限定名**做列校验与 `ID` 解析；拒绝原因（表/列/结构）
@@ -357,7 +376,7 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 ### Convenience Function
 
 ```python
-load_relationships(json_path, df_tables, df_columns) -> pd.DataFrame
+load_relationships(json_path, df_tables, df_columns, *, datasource=None) -> pd.DataFrame
 ```
 
 Raises `RelationshipValidationError`（透传 loader 的判定，见下节）。

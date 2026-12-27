@@ -96,7 +96,8 @@ rm -rf "$tmp"
 
 - **`--output` 必须指向已含 `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录**（先跑 `meta meta`）；否则 `❌ 需要先导入元数据…` 退出 1
 - **表引用必须是全限定名 `<datasource>.<schema>.<table>`**，与 `PhysicalTable.csv` 的 `full_table_name` 一致（例：`chocolate.chocolate.fact_sales`）。`meta schema relationship` 的 pattern 就是这个口径
-- 缺前缀时 CLI 会在**唯一后缀命中**时自动补全（`chocolate.fact_sales` → `chocolate.chocolate.fact_sales`，裸表名 `fact_sales` 同理）：逐条映射走 `logger.info`（CLI 默认不输出），成功时汇总告警会示例最多 3 条映射；补全**只在内存**，不改你的 JSON 文件；**歧义（多候选）或未命中一律不猜**，逐条列出输入名、候选与全限定名指引后**退出非零**——此时按提示补全文件名重跑即可
+- **有数据源上下文时优先带 `--datasource <名>`**：作用域下 `schema.table` / 裸 `table` 是**确定性**解析（先试 `<名>.<引用>`，再在该数据源内做后缀唯一匹配），同一目录里多个数据源的同名 `schema.table` 不再歧义；全限定引用与 `--datasource` 矛盾会**直接报错**（「表 X 属于数据源 A，与 --datasource B 不一致」），不静默改用另一数据源的表。取值必须存在于 `--output` 目录的 `Datasource.csv`，否则 `❌ 数据源 'X' 不存在（可用: …）` 退 1
+- 不带 `--datasource`：Q1 口径的**全局**唯一后缀补全——缺前缀时按 `full_table_name` 后缀命中唯一才补全（`chocolate.fact_sales` → `chocolate.chocolate.fact_sales`，裸表名 `fact_sales` 同理）：逐条映射走 `logger.info`（CLI 默认不输出），成功时汇总告警会示例最多 3 条映射；补全**只在内存**，不改你的 JSON 文件；**歧义（多候选）或未命中一律不猜**，逐条列出输入名、候选与全限定名指引后**退出非零**——此时改写全限定名，或补上 `--datasource` 重跑
 - **关系文件校验失败即退 1**（两种成因：任一表引用无法解析 → 整份文件失败、不部分成功；或 0 条有效关系）：`❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 原因摘要；**既有 `RELATES_TO.csv` 逐字节不变**（不存在则不创建），不存在“导出 0 个关系也算成功”的假成功口径
 - 成功导出 ≥1 条边才会出现 `✓ RELATES_TO 已导出: N 个关系 来自[<file>]`
 
@@ -117,7 +118,8 @@ govio-cli meta compliance --kundb "mysql+pymysql://..." --workspace-uuid <uuid> 
   --datasources-file ./ref/datasources.json --output ./data/meta
 
 # 表关系 / 指标维度（--output 必须已含 PhysicalTable.csv 与 Col.csv；表引用写全限定名，见下节）
-govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
+# 有数据源上下文时推荐带 --datasource：两段式 schema.table / 裸 table 确定性解析
+govio-cli meta rel --file ./ref/relationships.json --output ./data/meta --datasource mydb
 govio-cli meta metric --file ./ref/metrics.json --output ./data/meta
 
 # 导入图库 + 生成 assets（默认 assets 目录 .agents/skills/govio/assets）
