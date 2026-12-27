@@ -120,6 +120,11 @@ def meta():
     p_rel = sub.add_parser("rel", help="导入表关系（RELATES_TO 边）")
     p_rel.add_argument("--file", type=str, required=True, help="表关系 JSON 文件路径")
     p_rel.add_argument("--output", type=str, help="CSV 输出目录（默认 ./output）")
+    p_rel.add_argument(
+        "--datasource",
+        type=str,
+        help="指定数据源作用域，使 schema.table / 裸 table 可确定性解析",
+    )
     p_rel.set_defaults(func=cmd_rel)
 
     # meta metric — 指标维度导入

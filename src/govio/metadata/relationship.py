@@ -42,20 +42,33 @@ class RelationshipValidationError(Exception):
 
 
 class RelationshipLoader:
-    """加载和验证表关系JSON文件"""
+    """加载和验证表关系JSON文件
+
+    ``datasource`` 非 None 时启用**数据源作用域**解析（``meta rel --datasource``）：
+    两段式 ``schema.table`` / 裸 ``table`` 在该数据源内确定性解析，跨源矛盾报错而不是
+    静默取全局唯一后缀（见 ``_validate_table_exists``）。
+    """
 
     def __init__(
-        self, json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame
+        self,
+        json_path: str,
+        df_tables: pd.DataFrame,
+        df_columns: pd.DataFrame,
+        *,
+        datasource: str | None = None,
     ):
         """
         Args:
             json_path: JSON文件路径
             df_tables: PhysicalTable DataFrame
             df_columns: Col DataFrame
+            datasource: 数据源作用域（``--datasource``）；None 时为 Q1 的全局唯一
+                后缀补全行为（逐字节不变）
         """
         self.json_path = Path(json_path)
         self.df_tables = df_tables
         self.df_columns = df_columns
+        self.datasource = datasource or None
         # 拒绝原因（供 RelationshipValidationError.reasons）与补全记录（输入名, 全限定名）
         self._rejections: list[str] = []
         self._autocompletions: list[tuple[str, str]] = []
@@ -181,21 +194,46 @@ class RelationshipLoader:
 
         return True
 
+    def _datasource_of(self, full_table_name: str) -> str:
+        """全限定表名的第一段（即所属数据源名）"""
+        return full_table_name.split(".", 1)[0]
+
+    def _record_completion(self, table_name: str, resolved: str, context: str) -> None:
+        """记录作用域内的确定性补全（逐条 info + 累计进 ``_autocompletions``）"""
+        logger.info(
+            f"{context}: 表引用 '{table_name}' 已按 --datasource {self.datasource} "
+            f"解析为 '{resolved}'"
+        )
+        self._autocompletions.append((table_name, resolved))
+
+    def _fail_resolution(self, table_name: str, reason: str, context: str) -> None:
+        """表引用无法解析的统一收尾：告警 + 记拒绝原因 + 置整体失败标志"""
+        logger.warning(
+            f"{context}: 表 '{table_name}' 无法解析为全限定表名（整份文件失败）"
+        )
+        self._record_rejection(reason)
+        self._unresolved_table_refs = True
+
     def _validate_table_exists(self, table_name: str, context: str) -> str | None:
         """
         验证表引用是否存在，并返回解析后的全限定表名
 
-        匹配规则：全限定名精确命中 → 原样返回；否则按
-        ``full_table_name.endswith("." + table_name)`` 做后缀匹配——唯一候选即补全
-        （两段式 schema.table / 裸 table 均已裁决允许），0 或多个候选一律不猜，
-        记录拒绝原因（含候选列表与全限定名指引）。
+        匹配规则（``datasource`` 为 ``--datasource``，None 时按 Q1 口径）：
+
+        1. 全限定名精确命中 ``full_table_name`` → 原样返回；给了 ``datasource`` 时
+           还要求第一段一致，不一致直接报错（跨源矛盾不静默）；
+        2. 未精确命中且给了 ``datasource``：先试 ``<datasource>.<引用>`` 精确命中
+           （``schema.table`` 与裸 ``table`` 都靠它确定性解析）；
+        3. 仍不命中：给了 ``datasource`` 时只在该数据源作用域内做后缀唯一匹配；
+           否则按全局后缀唯一匹配（Q1 行为，逐字节不变）；
+        4. 0 或多个候选一律不猜，记录拒绝原因（含候选列表与全限定名指引）。
 
         Args:
             table_name: 表引用（可以是全限定名、schema.table 或裸 table）
             context: 上下文描述（用于错误消息）
 
         Returns:
-            str | None: 解析后的全限定表名；None 表示未命中或多候选
+            str | None: 解析后的全限定表名；None 表示未命中、多候选或跨源矛盾
         """
         table_names = self.df_tables.get(
             "full_table_name", self.df_tables.get("name", pd.Series())
@@ -203,8 +241,65 @@ class RelationshipLoader:
         known_names = {str(name) for name in table_names.values}
 
         if table_name in known_names:
+            if self.datasource is not None:
+                actual = self._datasource_of(table_name)
+                if actual != self.datasource:
+                    self._fail_resolution(
+                        table_name,
+                        f"{context}: 表 '{table_name}' 属于数据源 '{actual}'，"
+                        f"与 --datasource '{self.datasource}' 不一致；"
+                        f"请改用属于 '{self.datasource}' 的表，"
+                        f"或把 --datasource 改为 '{actual}'",
+                        context,
+                    )
+                    return None
             return table_name
 
+        if self.datasource is not None:
+            return self._resolve_in_datasource(table_name, known_names, context)
+
+        return self._resolve_by_suffix_unique(table_name, known_names, context)
+
+    def _resolve_in_datasource(
+        self, table_name: str, known_names: set[str], context: str
+    ) -> str | None:
+        """作用域解析：``<datasource>.<引用>`` 精确命中 → 作用域内后缀唯一"""
+        prefixed = f"{self.datasource}.{table_name}"
+        if prefixed in known_names:
+            self._record_completion(table_name, prefixed, context)
+            return prefixed
+
+        candidates = sorted(
+            name
+            for name in known_names
+            if self._datasource_of(name) == self.datasource
+            and name.endswith("." + table_name)
+        )
+        if len(candidates) == 1:
+            self._record_completion(table_name, candidates[0], context)
+            return candidates[0]
+
+        if not candidates:
+            reason = (
+                f"{context}: 表 '{table_name}' 在数据源 '{self.datasource}' 内不存在（无候选）；"
+                f"{QUALIFIED_TABLE_HINT}（数据源 '{self.datasource}' 下的表可用 "
+                "govio-cli meta schema relationship 或 PhysicalTable.csv 查看）"
+            )
+        else:
+            listed = "、".join(candidates[:MAX_LISTED_CANDIDATES])
+            if len(candidates) > MAX_LISTED_CANDIDATES:
+                listed += " …"
+            reason = (
+                f"{context}: 表 '{table_name}' 在数据源 '{self.datasource}' 内有 "
+                f"{len(candidates)} 个候选（{listed}），请写全限定名避免歧义"
+            )
+        self._fail_resolution(table_name, reason, context)
+        return None
+
+    def _resolve_by_suffix_unique(
+        self, table_name: str, known_names: set[str], context: str
+    ) -> str | None:
+        """全局唯一后缀补全（无 ``--datasource`` 的 Q1 口径，行为与文案不变）"""
         candidates = sorted(n for n in known_names if n.endswith("." + table_name))
         if len(candidates) == 1:
             resolved = candidates[0]
@@ -236,11 +331,7 @@ class RelationshipLoader:
                 f"{context}: 表 '{table_name}' 有 {len(candidates)} 个候选"
                 f"（{listed}），请写全限定名避免歧义"
             )
-        logger.warning(
-            f"{context}: 表 '{table_name}' 无法解析为全限定表名（整份文件失败）"
-        )
-        self._record_rejection(reason)
-        self._unresolved_table_refs = True
+        self._fail_resolution(table_name, reason, context)
         return None
 
     def _validate_column_exists(
@@ -441,7 +532,11 @@ class RelationshipLoader:
 
 
 def load_relationships(
-    json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame
+    json_path: str,
+    df_tables: pd.DataFrame,
+    df_columns: pd.DataFrame,
+    *,
+    datasource: str | None = None,
 ) -> pd.DataFrame:
     """
     便捷函数：加载关系JSON并返回边数据
@@ -450,6 +545,7 @@ def load_relationships(
         json_path: JSON文件路径
         df_tables: PhysicalTable DataFrame
         df_columns: Col DataFrame
+        datasource: 数据源作用域（``--datasource``）；None 时按全局唯一后缀补全
 
     Returns:
         pd.DataFrame: 边数据 DataFrame
@@ -457,5 +553,5 @@ def load_relationships(
     Raises:
         RelationshipValidationError: 关系非空但 0 条有效（reasons 为逐条原因）
     """
-    loader = RelationshipLoader(json_path, df_tables, df_columns)
+    loader = RelationshipLoader(json_path, df_tables, df_columns, datasource=datasource)
     return loader.load_relationships()
