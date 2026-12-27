@@ -43,6 +43,8 @@ git push origin v0.7.2
 
 ## 3. 构建资产（干净树）
 
+> 主树构建的 sdist 会把**未跟踪残留**一起打进去（历史上是 `.delta/` 的 worktree/clone 缓存，2026-12-27 已加入 `.gitignore`；其它未忽略的本地文件同理）。因此发版仍**一律在干净检出构建**：`git clone --depth 1 --branch <tag>`。`dist/`、`/data/` 本就在 `.gitignore`，不受影响；whl/skills.zip 与 sdist 不同，不受未跟踪残留影响。
+
 ```bash
 rm -f dist/govio-*.whl dist/govio-*.tar.gz dist/govio-skills.zip
 uv build
@@ -168,6 +170,7 @@ curl -s https://pypi.org/pypi/govio/json | jq -r .info.version
 - 测试基线：**634 passed / 18 skipped**（较 v0.8.1 的 559+18 新增 75 个用例：并发锁单测、T6 并发/崩溃验收、fsutil 等）
 - 范围 `v0.8.1..v0.8.2`：并发锁架构 L0-L1'（读写分离、写者串行化、copy-on-write 代际指针，PR #27）、T6 并发验收测试矩阵 + Windows 句柄竞争修复（fsutil 原子替换/读取退避重试，PR #28）、T6 子进程 stdio UTF-8 固定与崩溃注入击杀竞态加固、CI 双平台矩阵 + Ladybug 原生 OpenSSL 补齐、uv.lock 双源策略（AGENTS.md + `uv.lock.pypi`）
 - 备注：sdist 本次以**干净检出**构建为准——主工作树构建会把未跟踪残留（`.delta/` 旧工具目录）与被 `uv run` 隐式 sync 改写成镜像源的 uv.lock 一起打进 sdist，whl/skills.zip 不受此影响；后续可考虑把 `.delta/` 加入 `.gitignore` 或发版统一在干净检出构建。uv.lock 提交纪律已改为双源策略（见 AGENTS.md），本条替代 v0.8.1 备注
+- 处置（2026-12-27）：`.delta/` 已加入 `.gitignore`（`chore/gitignore-delta`），主工作树构建的 sdist 不再包含该目录；干净检出仍是发版首选口径，其它未跟踪文件同理需自行清理
 
 ## v0.9.1 实测记录（参照）
 
