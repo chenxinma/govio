@@ -154,7 +154,8 @@ def cmd_rel(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     output = Path(args.output) if args.output else Path("./output")
-    step_rel_export(output, args.file)
+    if not step_rel_export(output, args.file):
+        sys.exit(1)
 
 
 def cmd_std(args: argparse.Namespace) -> None:

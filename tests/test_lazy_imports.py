@@ -38,7 +38,7 @@ def test_lazy_public_api_resolves():
         "from govio import FalkorDBGraph, LadybugGraph, "
         "build_metric_sql, main; "
         "from govio.metadata import StandardRecommender, DEFAULT_WEIGHTS, "
-        "load_relationships; print('ok')"
+        "load_relationships, RelationshipValidationError; print('ok')"
     )
     result = _run(code)
     assert result.returncode == 0, result.stderr

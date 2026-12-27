@@ -69,6 +69,7 @@
         "full_table_name": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[^.]+\\.[^.]+\\.[^.]+$",
           "description": "全限定表标识 <datasource_name>.<schema>.<table>"
         },
         "columns": {
@@ -171,22 +172,28 @@
       "allOf": [
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": { "const": "atomic" }
             }
           },
           "then": {
-            "required": ["source_tables"]
+            "required": ["source_tables"],
+            "properties": {
+              "source_tables": { "minItems": 1 }
+            }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": { "const": "derived" }
             }
           },
           "then": {
-            "required": ["derived_from", "formula"]
+            "required": ["derived_from", "formula"],
+            "not": { "required": ["source_tables"] }
           }
         }
       ]

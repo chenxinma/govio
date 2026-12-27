@@ -11,7 +11,7 @@ import pytest
 def _mock_tds_tables():
     return pd.DataFrame(
         {
-            "full_table_name": ["dm.orders", "dm.customers"],
+            "full_table_name": ["billing.dm.orders", "billing.dm.customers"],
             "schema": ["dm", "dm"],
             "table_name": ["orders", "customers"],
             "name": ["Orders", "Customers"],
@@ -24,10 +24,18 @@ def _mock_tds_tables():
 def _mock_tds_columns():
     return pd.DataFrame(
         {
-            "column": ["dm.orders.id", "dm.orders.amount", "dm.customers.id"],
+            "column": [
+                "billing.dm.orders.id",
+                "billing.dm.orders.amount",
+                "billing.dm.customers.id",
+            ],
             "column_name": ["id", "amount", "id"],
             "name": ["ID", "Amount", "ID"],
-            "full_table_name": ["dm.orders", "dm.orders", "dm.customers"],
+            "full_table_name": [
+                "billing.dm.orders",
+                "billing.dm.orders",
+                "billing.dm.customers",
+            ],
             "data_entity_type": ["MYSQL_COLUMN"] * 3,
             "dtype": ["int", "decimal", "int"],
             "size": [0, 10, 0],
@@ -42,7 +50,7 @@ def _mock_tds_columns():
 def _mock_duck_tables():
     return pd.DataFrame(
         {
-            "full_table_name": ["dm.orders", "dm.customers"],
+            "full_table_name": ["billing.dm.orders", "billing.dm.customers"],
             "schema": ["dm", "dm"],
             "table_name": ["orders", "customers"],
             "name": ["Orders", "Customers"],
@@ -55,10 +63,18 @@ def _mock_duck_tables():
 def _mock_duck_columns():
     return pd.DataFrame(
         {
-            "column": ["dm.orders.id", "dm.orders.amount", "dm.customers.id"],
+            "column": [
+                "billing.dm.orders.id",
+                "billing.dm.orders.amount",
+                "billing.dm.customers.id",
+            ],
             "column_name": ["id", "amount", "id"],
             "name": ["ID", "Amount", "ID"],
-            "full_table_name": ["dm.orders", "dm.orders", "dm.customers"],
+            "full_table_name": [
+                "billing.dm.orders",
+                "billing.dm.orders",
+                "billing.dm.customers",
+            ],
             "data_entity_type": ["DUCKDB_COLUMN"] * 3,
             "dtype": ["int", "decimal", "int"],
             "size": [0, 10, 0],
@@ -252,7 +268,7 @@ def test_metric_edges_use_string_ids(tmp_path):
                 "source_layer": "DM",
                 "source_tables": [
                     {
-                        "full_table_name": "dm.orders",
+                        "full_table_name": "billing.dm.orders",
                         "columns": [{"column_name": "amount", "role": "measure"}],
                     }
                 ],
@@ -441,7 +457,7 @@ def test_duckdb_skips_tds_and_std(tmp_path):
         tds_m.return_value.Col = _mock_tds_columns()
         duck_m.return_value.PhysicalTable = pd.DataFrame(
             {
-                "full_table_name": ["dm.orders"],
+                "full_table_name": ["billing.dm.orders"],
                 "schema": ["dm"],
                 "table_name": ["orders"],
                 "name": ["Orders"],
@@ -451,10 +467,10 @@ def test_duckdb_skips_tds_and_std(tmp_path):
         )
         duck_m.return_value.Col = pd.DataFrame(
             {
-                "column": ["dm.orders.id", "dm.orders.amount"],
+                "column": ["billing.dm.orders.id", "billing.dm.orders.amount"],
                 "column_name": ["id", "amount"],
                 "name": ["ID", "Amount"],
-                "full_table_name": ["dm.orders", "dm.orders"],
+                "full_table_name": ["billing.dm.orders", "billing.dm.orders"],
                 "data_entity_type": ["DUCKDB_COLUMN", "DUCKDB_COLUMN"],
                 "dtype": ["int", "decimal"],
                 "size": [0, 10],
@@ -482,9 +498,9 @@ def test_duckdb_skips_tds_and_std(tmp_path):
     # DuckDB 模式跳过 Standard 数据标准读取
     std_m.assert_not_called()
 
-    # 只导出 dm.orders
+    # 只导出 billing.dm.orders
     tables = pd.read_csv(out / "PhysicalTable.csv")
-    assert set(tables["full_table_name"]) == {"dm.orders"}
+    assert set(tables["full_table_name"]) == {"billing.dm.orders"}
 
     # Datasource 自动声明（filter.schemas 取 --schemas）
     ds_df = pd.read_csv(out / "Datasource.csv")

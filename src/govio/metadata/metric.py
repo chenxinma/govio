@@ -54,11 +54,19 @@ class MetricLoader:
         self._build_dataframes()
 
     def _validate_schema(self):
-        """使用 JSON Schema 校验文件结构"""
+        """使用 JSON Schema 校验文件结构
+
+        传 ``format_checker``：draft-07 下 ``format`` 默认仅作注解，不传即不校验
+        （``effective_from`` 的 ``format: date`` 需要它才真正生效）。
+        """
         with open(SCHEMA_PATH, encoding="utf-8") as f:
             schema = json.load(f)
 
-        jsonschema.validate(instance=self._data, schema=schema)
+        jsonschema.validate(
+            instance=self._data,
+            schema=schema,
+            format_checker=jsonschema.FormatChecker(),
+        )
 
     def _validate_semantics(self):
         """校验语义约束：source_tables 引用、derived_from 引用、DAG 无环"""

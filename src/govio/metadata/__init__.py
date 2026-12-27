@@ -13,6 +13,7 @@ __all__ = [
     "DEFAULT_WEIGHTS",
     "MIN_SIMILARITY",
     "RelationshipLoader",
+    "RelationshipValidationError",
     "StandardRecommender",
     "create_recommender",
     "load_relationships",
@@ -26,6 +27,7 @@ _LAZY_ATTRS = {
     "DEFAULT_TOP_N": ".recommender",
     "MIN_SIMILARITY": ".recommender",
     "RelationshipLoader": ".relationship",
+    "RelationshipValidationError": ".relationship",
     "load_relationships": ".relationship",
 }
 
