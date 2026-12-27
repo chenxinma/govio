@@ -7,6 +7,9 @@ wheels/
 *.egg-info
 .trae/
 
+# Orca/.delta 本地工作树与克隆缓存（工具生成、体积小但会污染主树 sdist 构建）
+.delta/
+
 # Virtual environments
 .venv
 logs/
