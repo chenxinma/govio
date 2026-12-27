@@ -64,3 +64,13 @@ cp uv.lock uv.lock.pypi     # 双副本
 - FalkorDB 真机用例仅本机跑过（`GOVIO_REAL_FALKORDB=1` 未进 CI）；若要把 wslc falkordb 纳入 CI，需要 runner 里有容器权限
 - `import_counts` / `checks` 仍取仓储快照（既有语义）；跨目录对账读 `applied` + `graph_state`
 - `--only` 端点门在「本轮同时选中节点标签与其新边」时仍要求端点已在现图（严格侧，已在 `cli.md` 写明）
+
+## 执行记录（2026-12-27 完成）
+
+- 升版提交 `b5bcd0e`（9 文件）；tag `v0.9.4` @ `b5bcd0e`；GitHub Release 已发（Latest、四资产、`targetCommitish=main`）
+- 四资产 SHA256：whl `1d29981f…`（220,261 B）、sdist `e599808b…`（4,227,215 B）、skills.zip `d1eda154…`（64,768 B / 21 条目）、chocolate.zip `b25e53c6…`（5,802,805 B）
+- 下载回验：GitHub Release 与 PyPI `files.pythonhosted.org` 两路下载的 whl/sdist 与本机构建**逐字节一致**
+- PyPI 发布：`2026-12-27T01:07Z`（owner 手工），`latest=0.9.4`；PyPI 版 `govio-cli -V` = `govio 0.9.4`、`meta rel --help` 含 `--datasource`
+- 文档：`docs/release.md` 已补「v0.9.4 实测记录（参照）」（`c9a5de0`），并把「待发版本」块改为「最近一次发版」
+- 分支清理：`feat/q1..q4` 四个远端 + 本地分支已删除（内容全在 main）
+- 本机镜像源延迟：发布当时 `UV_DEFAULT_INDEX`（阿里镜像）尚未同步 0.9.4，直连需 `env -u UV_DEFAULT_INDEX --index-url https://pypi.org/simple`

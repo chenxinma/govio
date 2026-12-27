@@ -8,7 +8,7 @@ govio 的版本发布 = **git tag + GitHub Release（四资产）+ PyPI**。本�
 
 GitHub Release 已发（tag `v0.9.4` @ `b5bcd0e`，Latest，四资产齐）；实测记录见文末「v0.9.4 实测记录（参照）」。
 发版材料归档在 `docs/tasks/round11-release/`（`release-notes-0.9.4-draft.md`、`checklist-0.9.4.md`）。
-PyPI `0.9.4` 待 owner 手工 `uv publish`。
+PyPI `0.9.4` 已发布（owner 手工 `uv publish`，上传 2026-12-27T01:07Z，whl/sdist 哈希与 GitHub 资产逐一相等）。
 
 ## 1. 前置检查
 
@@ -196,4 +196,5 @@ curl -s https://pypi.org/pypi/govio/json | jq -r .info.version
 - 安装自检：临时 venv `uv pip install govio-0.9.4-py3-none-any.whl` → `govio-cli -V` = `govio 0.9.4`
 - 测试基线：**1045 passed / 41 skipped**（round10 基线 945/37；新增 100 个用例，integration 默认 skip）
 - 范围 `v0.9.2...v0.9.4`（**跳过 v0.9.3 tag**）：0.9.3 于 2026-12-23 直发 PyPI、无 tag/Release（见上文「v0.9.3（PyPI-only）」），故本区间提交包含 round10 P1/P2、0.9.3 版本同步、round11 Q1–Q4（PR #41/#42/#43/#44 + 收口 PR #45）
-- 备注：Release notes 已把 0.9.3（PyPI-only）的凭据单点化与连接测试标准化并入，避免只看 GitHub Release 的用户漏掉；PyPI `0.9.4` 待 owner `uv publish dist/govio-0.9.4*`
+- PyPI：`0.9.4` 于 **2026-12-27T01:07Z** 上传（owner 手工 `uv publish`），`files.pythonhosted.org` 下载回验 whl `1d29981f…` / sdist `e599808b…` 与 GitHub Release 资产**逐字节一致**；`uv pip install govio==0.9.4` 后 `govio-cli -V` = `govio 0.9.4`，`meta rel --help` 含 `--datasource`（PyPI 版冒烟通过）
+- 备注：Release notes 已把 0.9.3（PyPI-only）的凭据单点化与连接测试标准化并入，避免只看 GitHub Release 的用户漏掉；本机阿里镜像 `UV_DEFAULT_INDEX` 当时尚未同步 0.9.4（`uv pip install govio==0.9.4` 报无该版本），需 `env -u UV_DEFAULT_INDEX --index-url https://pypi.org/simple` 才能直连取版——镜像同步延迟属已知现象
