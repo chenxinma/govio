@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 from falkordb import FalkorDB
@@ -130,12 +131,21 @@ def _execute_batch(graph, query: str, rows: list[list]) -> int:
 
 
 def upsert_csv_to_falkordb(
-    csv_dir: Path, host: str, port: int, graph_name: str
+    csv_dir: Path,
+    host: str,
+    port: int,
+    graph_name: str,
+    only_entities: Collection[str] | None = None,
 ) -> None:
-    """Incremental upsert via direct Cypher MERGE (batch 500 rows)."""
+    """Incremental upsert via direct Cypher MERGE (batch 500 rows).
+
+    Args:
+        only_entities: 只写入这些实体（节点标签/边类型）；None = 全量（既有行为）
+    """
     csv_path = Path(csv_dir)
     if not csv_path.exists():
         raise FileNotFoundError(f"CSV 目录不存在: {csv_path}")
+    selected = None if only_entities is None else set(only_entities)
 
     print(f"\n正在增量更新 FalkorDB ({host}:{port}/{graph_name})...")
     client = FalkorDB(host=host, port=port)
@@ -143,6 +153,8 @@ def upsert_csv_to_falkordb(
 
     # Node CSVs
     for filename, label in _NODE_CSVS.items():
+        if selected is not None and label not in selected:
+            continue
         filepath = csv_path / filename
         if not filepath.exists():
             continue
@@ -163,6 +175,8 @@ def upsert_csv_to_falkordb(
 
     # Edge CSVs
     for filename, rel_type in _EDGE_CSVS.items():
+        if selected is not None and rel_type not in selected:
+            continue
         filepath = csv_path / filename
         if not filepath.exists():
             continue

@@ -1,0 +1,20 @@
+{
+  "task": "Q4",
+  "status": "done",
+  "summary": "meta rel 新增 --datasource <name>：两段式表名（schema.table / 裸 table）在指定数据源作用域内确定性解析，取代 Q1 的全局后缀猜测。解析顺序：a) 全限定名精确命中 → 第一段（数据源）与 --datasource 不一致则报错（表 X 属于数据源 A，与 --datasource B 不一致）；b) 未精确命中时先试 <datasource>.<引用> 精确命中（schema.table 与裸 table 都靠这一步，映射走 logger.info）；c) 仍不命中 → 仅在该数据源作用域内做后缀唯一匹配，0/多候选报错（候选只列该数据源内的表）。不带 --datasource 时走原全局路径，行为与文案逐字节不变（Q1 零回归）。--datasource X 必须存在于 --output 目录 Datasource.csv 的 datasource_name（缺帧 fail-closed 报错），否则 stderr ❌ 数据源 'X' 不存在（可用: …）+ 退 1，不写 CSV。成功文案与 0 关系口径不变。",
+  "files": [
+    "src/govio/metadata/relationship.py",
+    "src/govio/cli/meta/parser.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/steps.py",
+    "tests/test_relationship.py",
+    "tests/test_meta_rel_datasource.py",
+    "docs/specs/cli.md",
+    "docs/specs/metadata.md",
+    "skills/govio-meta/SKILL.md",
+    "docs/install.md",
+    "docs/tasks/Q4-meta-rel-datasource/progress.md",
+    "docs/tasks/Q4-meta-rel-datasource/status.json"
+  ],
+  "notes": "门禁：ruff check 通过 / ruff format --check 146 files already formatted / lint-imports 5 kept 0 broken / pytest 1045 passed 41 skipped（基线 1031/41，+14：loader 7 + CLI 7）。e2e（真实 chocolate DuckDB + 隔离 GOVIO_HOME）：① --datasource chocolate + 两段式 3 条 → 3 条导出，RELATES_TO.csv 与三段式版本、与 govio-map 既有产物逐字节一致（cmp 两次 IDENTICAL）；② 多数据源同名 schema.table：不带 --datasource 多候选退 1、--datasource chocolate 出 PT1/PT2、--datasource other 出 PT3/PT4；③ 三段式与 --datasource other 矛盾 → 报「属于数据源 'chocolate'，与 --datasource 'other' 不一致」退 1 且 CSV md5 不变；④ --datasource nope → ❌ 数据源 'nope' 不存在（可用: chocolate、other）退 1；补充作用域内 0 候选文案实测。判别性：把 self.datasource 强制置 None 后 9 条用例变红。边界：未逐字授权的「缺 Datasource.csv」分支选择 fail-closed（已在 cli.md 退出码表写明）；未 push / 未开 PR / 未升版 / 未改 task-plan.json / pyproject.toml 与 uv.lock 未提交。"
+}

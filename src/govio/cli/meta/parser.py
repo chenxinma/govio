@@ -120,6 +120,11 @@ def meta():
     p_rel = sub.add_parser("rel", help="导入表关系（RELATES_TO 边）")
     p_rel.add_argument("--file", type=str, required=True, help="表关系 JSON 文件路径")
     p_rel.add_argument("--output", type=str, help="CSV 输出目录（默认 ./output）")
+    p_rel.add_argument(
+        "--datasource",
+        type=str,
+        help="指定数据源作用域，使 schema.table / 裸 table 可确定性解析",
+    )
     p_rel.set_defaults(func=cmd_rel)
 
     # meta metric — 指标维度导入
@@ -166,6 +171,16 @@ def meta():
         "--report",
         type=str,
         help="校验报告输出路径（默认 <output>/import-report.json）",
+    )
+    p_graph.add_argument(
+        "--only",
+        action="append",
+        metavar="ENTITY[,ENTITY]",
+        help=(
+            "只刷所选实体（节点标签/边类型，如 RELATES_TO,HAS_COLUMN；可重复累加）。"
+            "仅与 --mode update 搭配（与 rebuild/clear 互斥）；边端点须已在现图，"
+            "部分刷写不重生成 assets"
+        ),
     )
     _add_lock_args(p_graph)
     p_graph.set_defaults(func=cmd_graph)

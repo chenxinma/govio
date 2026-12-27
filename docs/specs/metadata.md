@@ -313,8 +313,10 @@ VALID_RELATIONSHIP_TYPES = {"one_to_one", "one_to_many", "many_to_one", "many_to
 ### Constructor
 
 ```python
-RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame)
+RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame, *, datasource: str | None = None)
 ```
+
+`datasource` 为数据源作用域（`meta rel --datasource`）；`None` 时按 Q1 的全局唯一后缀补全（行为逐字节不变）。
 
 ### Methods
 
@@ -322,9 +324,9 @@ RelationshipLoader(json_path: str, df_tables: pd.DataFrame, df_columns: pd.DataF
 load_json() -> dict                                              # Parse JSON；先表引用归一（唯一后缀补全）再 jsonschema 校验
 validate() -> None                                               # 同上（只校验不取边）
 validate_relationship(rel: dict, index: int) -> bool             # 结构校验（缺字段/非法 relationship_type 记拒绝原因）
-validate_table_and_columns(rel: dict, index: int) -> bool        # 解析表引用（精确 → 唯一后缀补全）并用解析后的全限定名校验列
+validate_table_and_columns(rel: dict, index: int) -> bool        # 解析表引用（精确 → 作用域/唯一后缀补全）并用解析后的全限定名校验列
 load_relationships() -> pd.DataFrame                             # Full pipeline -> edge rows；0 条有效关系抛异常
-_validate_table_exists(table_name, context) -> str | None         # 表引用解析：全限定名，None = 未命中/多候选
+_validate_table_exists(table_name, context) -> str | None         # 表引用解析：全限定名，None = 未命中/多候选/跨源矛盾
 ```
 
 Result columns: `source`, `target`, `relationship_type`, `description`, `source_columns`, `target_columns`
@@ -336,7 +338,7 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 
 | 环节 | 行为 |
 |---|---|
-| 全限定名精确命中 `full_table_name` | 原样使用 |
+| 全限定名精确命中 `full_table_name` | 原样使用（带 `datasource` 时还要求第一段一致，否则报跨源矛盾，见下） |
 | 缺前缀：`schema.table` / 裸 `table`，后缀匹配唯一 | 补全为全限定名；逐条映射走 `logger.info`（裸表名升 `warning`），累计到 `loader._autocompletions` |
 | 缺前缀但多候选 | 不猜：报出候选 `full_table_name`（单 context 最多 10 个 + `…`），抛 `RelationshipValidationError` |
 | 0 候选（含 4 段以上错位输入） | 不猜：报错含「表引用必须是 `<datasource>.<schema>.<table>`」指引 + 候选查看途径 |
@@ -346,9 +348,26 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 （`MAX_LISTED_MAPPINGS`，超出以 `、…` 收尾）。逐条映射走 `logger.info`，且 `meta` 命令未配置 logging、
 终端默认不输出，因此示例是该告警存在的意义：用户不读日志也知道补了什么。
 
+### 数据源作用域解析（`datasource` 非 None）
+
+给 `datasource`（`meta rel --datasource X`）时，解析变成**确定性**的，且不再做全局后缀匹配
+（两段式在同一目录内有多个同名 `schema.table` 时不再多候选报错）：
+
+| 顺序 | 条件 | 结果 |
+|---|---|---|
+| a | 引用精确命中 `full_table_name` | 第一段（数据源）`== X` → 直接用；否则报「表 '<full>' 属于数据源 'A'，与 --datasource 'X' 不一致」 |
+| b | `<X>.<引用>` 精确命中 | 用该行（`schema.table` / 裸 `table` 都靠这一步；映射走 `logger.info`：「已按 --datasource X 解析为 …」） |
+| c | 仍不命中 | 只在数据源 `X` 作用域内（第一段 `== X`）做后缀唯一匹配：唯一则用；0 或多候选报错 |
+
+作用域内失败的原因文案与全局口径区分开：`在数据源 'X' 内不存在（无候选）` /
+`在数据源 'X' 内有 N 个候选（…）`。作用域补全同样累计到 `loader._autocompletions`，
+因此成功的汇总告警文案与全局路径一致（沿用 Q1 文案）。加载器自己不校验 `X` 是否存在
+（它只拿到 `PhysicalTable` 帧）——`step_rel_export` 从仓储的 `Datasource` 帧（`datasource_name`
+列）校验，不存在则报错不写 CSV。
+
 `RelationshipValidationError(Exception)`（`reasons: list[str]`，每条一行可读原因）在两类情形抛出：
 
-- 有表引用无法解析（0 命中/多候选）——即便其它关系有效也整体失败，不静默丢边
+- 有表引用无法解析（0 命中 / 多候选 / 与 `datasource` 作用域矛盾）——即便其它关系有效也整体失败，不静默丢边
 - `relationships` 非空但 0 条有效关系（表引用/列全部不匹配），此时 `reasons` 含首个未匹配表名与候选
 
 `validate_table_and_columns` 用**补全后的全限定名**做列校验与 `ID` 解析；拒绝原因（表/列/结构）
@@ -357,7 +376,7 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 ### Convenience Function
 
 ```python
-load_relationships(json_path, df_tables, df_columns) -> pd.DataFrame
+load_relationships(json_path, df_tables, df_columns, *, datasource=None) -> pd.DataFrame
 ```
 
 Raises `RelationshipValidationError`（透传 loader 的判定，见下节）。
@@ -631,8 +650,9 @@ apply(changeset, record_changes=True) -> None
 snapshot() -> dict                 # 当前状态快照
 node_frame(node_type) -> DataFrame | None
 export_csv(output) -> list[Path]   # 导出 CSV（列序按元模型规范化，供 loader 消费）
-peek_changes() -> dict             # 只读分类计数（不清零，供易失败动作前置读取）
-take_changes() -> dict             # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+peek_changes(entities=None) -> dict  # 只读分类计数（不清零，供易失败动作前置读取）
+take_changes(entities=None) -> dict  # 取用并清零分类计数（changes 结构：nodes/edges 按类型 + totals）
+                                    # entities 非空时只订阅这些实体（`meta graph --only`），其余增量为下一次报告保留
 adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 ```
 
@@ -651,17 +671,36 @@ adopt_csv_dir(csv_dir) -> None     # 存量 CSV 目录收编入仓储
 # 增量分类已迁 metadata/repository.py（MetadataRepository / ChangeSet / classify_rows），
 # 原 merge.py + import-delta.json 机制退役；changes 由仓储 take_changes() 提供
 
-collect_import_counts(csv_dir) -> dict[str, dict[str, int]]
+collect_import_counts(frames) -> dict[str, dict[str, int]]
 # 各节点/边类型导入行数（只统计表头符合约定的固定文件名 CSV）
 
-run_validation_checks(csv_dir) -> list[dict]
+read_applied_frames(csv_dir) -> dict[str, ParsedNodeCsv | ParsedEdgeCsv]
+# 本轮实际交给图 loader 的目录帧：用 graphmodel 的 node_csv_files()/edge_csv_files()
+# 逐文件按 loader 同口径解析；表头不合约定/不可读的文件跳过
+
+collect_applied_counts(frames, only=None) -> dict[str, Any]
+# 本次交给 loader 的行数（nodes/edges 按实体名 + totals）；only 非空时只统计所选中实体
+
+run_validation_checks(frames) -> list[dict]
 # 三项校验：duplicate_node_ids / missing_required / orphan_edges
 # 每项 {name, status: "pass"/"fail", count, examples}（样例最多 5 条）
 
-build_import_report(csv_dir, mode, backend, changes=None) -> dict
+build_import_report(frames, csv_dir, mode, backend, changes=None, *,
+                    applied=None, graph_state=None, only=None) -> dict
 write_import_report(report, path) -> Path  # 整体序列化后单次写入，失败不留半截
 ```
 
+- `frames`（`MetadataRepository.snapshot()` 或 `read_csv_dir`）驱动 `import_counts`/`checks`；
+  `applied` 的取数源不同：缺省由 `read_applied_frames(csv_dir)` 现读现算，即**本轮真正交给
+  loader 的 `--output` 目录**，**不用 `snapshot()`**——仓储全局持久且 `adopt_csv_dir` 不清理，
+  共享仓储/多目录时快照会虚报（例：dirA 全量后再用只放几条边的 dirB 跑 `meta graph`，
+  快照仍报 dirA 的全部实体，而 loader 只读了 dirB）
+- `graph_state` 由 `govio.graph.graph_state` 生成（`ladybug_graph_state` / `falkordb_graph_state`
+  写图后实测计数；`ladybug_node_ids` / `falkordb_node_ids` 为 `--only` 端点存在性探测，
+  FalkorDB 走「属性 `` `:ID(<Label>)` `` → 回退 `id(n)`」两段探测，`id(n)` 出现数字内部 id 时
+  返回 `None`（无法可靠校验，不等同空集），见 [graph.md](graph.md)）；
+  未传时置 `available: false` + 未查询原因；任何失败降级为 `available: false` + `reason`，
+  不抛异常、不改退出码
 - 报告默认写入 `<output>/import-report.json`（`--report` 可覆盖），字段契约见 [cli.md](cli.md#校验报告import-reportjson)
 - 增量分类口径：新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同（值按字符串比较，NaN 视为空串）；由 `metadata.repository.ChangeSet` 承载，`take_changes()` 取用并清零（`import-delta.json` 机制已退役）
 - 校验口径：`duplicate_node_ids` = 同一节点 CSV 内 `:ID(...)` 重复；`missing_required` = 节点缺 node_id 或必填属性（必填集由 `graphmodel.required_attrs` 元模型声明驱动：业务键 + `name`，属性列存在时检非空、缺列不报）、边缺端点 ID；`orphan_edges` = 边端点不在任何节点 CSV 中（空端点只计 missing_required）

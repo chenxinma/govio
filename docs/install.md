@@ -73,6 +73,10 @@ govio-cli meta meta --source duckdb --db ./chocolate.db --datasource chocolate -
 # 唯一后缀命中会自动补全并在日志提示，歧义/未命中直接失败退出非零）
 govio-cli meta rel --file ./chocolate_relationships.json --output ./output
 
+# （可选）有数据源上下文时加 --datasource：缺前缀形式变成确定性解析，
+# 跨数据源同名 schema.table 也不歧义；取值需存在于 ./output/Datasource.csv
+govio-cli meta rel --file ./chocolate_relationships.json --output ./output --datasource chocolate
+
 # 读取指标和维度定义
 govio-cli meta metric --file ./chocolate_metrics.json --output ./output
 ```

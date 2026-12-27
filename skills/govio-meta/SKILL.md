@@ -96,7 +96,8 @@ rm -rf "$tmp"
 
 - **`--output` 必须指向已含 `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录**（先跑 `meta meta`）；否则 `❌ 需要先导入元数据…` 退出 1
 - **表引用必须是全限定名 `<datasource>.<schema>.<table>`**，与 `PhysicalTable.csv` 的 `full_table_name` 一致（例：`chocolate.chocolate.fact_sales`）。`meta schema relationship` 的 pattern 就是这个口径
-- 缺前缀时 CLI 会在**唯一后缀命中**时自动补全（`chocolate.fact_sales` → `chocolate.chocolate.fact_sales`，裸表名 `fact_sales` 同理）：逐条映射走 `logger.info`（CLI 默认不输出），成功时汇总告警会示例最多 3 条映射；补全**只在内存**，不改你的 JSON 文件；**歧义（多候选）或未命中一律不猜**，逐条列出输入名、候选与全限定名指引后**退出非零**——此时按提示补全文件名重跑即可
+- **有数据源上下文时优先带 `--datasource <名>`**：作用域下 `schema.table` / 裸 `table` 是**确定性**解析（先试 `<名>.<引用>`，再在该数据源内做后缀唯一匹配），同一目录里多个数据源的同名 `schema.table` 不再歧义；全限定引用与 `--datasource` 矛盾会**直接报错**（「表 X 属于数据源 A，与 --datasource B 不一致」），不静默改用另一数据源的表。取值必须存在于 `--output` 目录的 `Datasource.csv`，否则 `❌ 数据源 'X' 不存在（可用: …）` 退 1
+- 不带 `--datasource`：Q1 口径的**全局**唯一后缀补全——缺前缀时按 `full_table_name` 后缀命中唯一才补全（`chocolate.fact_sales` → `chocolate.chocolate.fact_sales`，裸表名 `fact_sales` 同理）：逐条映射走 `logger.info`（CLI 默认不输出），成功时汇总告警会示例最多 3 条映射；补全**只在内存**，不改你的 JSON 文件；**歧义（多候选）或未命中一律不猜**，逐条列出输入名、候选与全限定名指引后**退出非零**——此时改写全限定名，或补上 `--datasource` 重跑
 - **关系文件校验失败即退 1**（两种成因：任一表引用无法解析 → 整份文件失败、不部分成功；或 0 条有效关系）：`❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 原因摘要；**既有 `RELATES_TO.csv` 逐字节不变**（不存在则不创建），不存在“导出 0 个关系也算成功”的假成功口径
 - 成功导出 ≥1 条边才会出现 `✓ RELATES_TO 已导出: N 个关系 来自[<file>]`
 
@@ -117,7 +118,8 @@ govio-cli meta compliance --kundb "mysql+pymysql://..." --workspace-uuid <uuid> 
   --datasources-file ./ref/datasources.json --output ./data/meta
 
 # 表关系 / 指标维度（--output 必须已含 PhysicalTable.csv 与 Col.csv；表引用写全限定名，见下节）
-govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
+# 有数据源上下文时推荐带 --datasource：两段式 schema.table / 裸 table 确定性解析
+govio-cli meta rel --file ./ref/relationships.json --output ./data/meta --datasource mydb
 govio-cli meta metric --file ./ref/metrics.json --output ./data/meta
 
 # 导入图库 + 生成 assets（默认 assets 目录 .agents/skills/govio/assets）
@@ -138,6 +140,20 @@ govio-cli meta import-schema --datasource mydb --schemas main --output ./data/me
 ```
 
 `meta graph --mode`：`update` 增量 MERGE（默认）· `rebuild` 全量重建 · `clear` 只清空不导入。`meta import-schema --mode` 取值相同，但 **`clear` 不清空图库**（已知尖角：直传更新管线走重建分支，清空请用 `meta graph --mode clear`）。`--report <path>` 可改校验报告输出位置（默认 `<output>/import-report.json`）。
+
+### 只刷部分实体（`meta graph --only`）
+
+只补几条边/一类实体时，用 `--only` 避免重导全量（可重复累加）：
+
+```bash
+govio-cli meta graph --output ./data/meta --only RELATES_TO
+govio-cli meta graph --output ./data/meta --only RELATES_TO --only HAS_COLUMN
+```
+
+- **端点须已在现图**：所选边的端点 node_id 必须已在现图，缺失即 `❌ --only 端点校验失败：…`（退出码 1，图零改动、不留垃圾代文件）；不自动导入端点，先不带 `--only` 跑一次全量
+- **无法可靠校验也是失败**：若图侧探测不可靠（FalkorDB 版本没把 `:ID(<Label>)` 落为节点属性、`id(n)` 只能给数字内部 id，或图不可查），报的是另一条 `❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（…），图未做任何改动`（同样退出码 1）——这不是「端点缺失」，先不带 `--only` 全量重建再试
+- **与 rebuild / clear 互斥**：`--only` 只能配 `--mode update`（默认），与 `--mode rebuild` / `--mode clear` 互斥报错退出码 1
+- **跳过 assets**：`--only` 不重新生成 assets（部分刷写时 assets 反映全量会误导），需要最新 assets 请跑一次完整 `meta graph`
 
 ## 数据标准推荐 → 人工定稿（COMPLIES_WITH）
 
@@ -181,10 +197,12 @@ meta → std → compliance → rel → metric → graph
 
 `meta graph` / `meta import-schema` 成功后自动在 `--output` 目录落盘 `import-report.json`（`--report <path>` 可指定别处）：
 
-- **import_counts**：各节点/边类型导入行数
-- **changes**：本次新增/更新/跳过/删除数（自上次 graph 同步以来；同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过，即幂等证据；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理）
+- **import_counts**：各节点/边类型导入行数（CSV 目录现状）
+- **applied**：本次真正交给图 loader 的行数（`nodes` / `edges` 按实体名 + `totals` + `mode`）；`--only` 时只含所选实体；`backend: none` 时为 `null`（原因见 `applied_reason`）
+- **graph_state**：写图后对图库**实测**的类型计数（`nodes` / `edges` 按实体名 + `available` / `reason` / `queried_at`）；`available: false` 时看 `reason`，不影响退出码
+- **changes**：**仓储视角的会话增量**（新增/更新/跳过/删除，`nodes` / `edges` 按类型 + `totals`）；`skipped` **不等于「未写入图」**——同批输入重复导入的第二轮应为 新增=0 / 更新=0 / 全部跳过（即幂等证据），但本轮仍交给了图 loader，本次真实写入请看 `applied`；deleted 仅源侧事实（表/列/标准）消失时计数，治理决策永不自动删，图中幽灵留 `meta graph --mode rebuild` 清理
 - **checks**：`duplicate_node_ids` / `missing_required` / `orphan_edges` 三项校验；`status: fail` 时看 `examples` 定位
-- **summary**：`status`（pass/fail）汇总
+- **summary**：`status`（pass/fail）与计数汇总：`checks_total` / `checks_failed` / `changes_totals` / **`applied_totals`**
 
 解读与汇报：
 

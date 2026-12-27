@@ -20,6 +20,7 @@ Ladybug 严格类型且不可忽略类型转换错误，故属性列默认统一
 
 import contextlib
 import sys
+from collections.abc import Collection
 from os import PathLike
 from pathlib import Path
 
@@ -278,22 +279,30 @@ def upsert_csv_to_ladybug(
     *,
     buffer_pool_size: int = _DEFAULT_BUFFER_POOL,
     max_db_size: int = _DEFAULT_MAX_DB,
+    only_entities: Collection[str] | None = None,
 ) -> None:
     """增量更新：CREATE IF NOT EXISTS + 批量 MERGE（节点先于边）。
 
     节点按主键 id MERGE 并 SET 属性；边按 src/dst 端点 MERGE。
     边的 from/to 列在 dict 中改名为 src/dst（规避保留字）。
     目标表为旧版表结构（缺属性列）时跳过写入缺失列并告警，不报裸异常。
+
+    Args:
+        only_entities: 只写入这些实体（节点标签/边类型）；其余 CSV 不读不写，
+            未选中实体在代际复制基底里自然保留。None = 全量（既有行为）
     """
     csv_path = Path(csv_dir)
     if not csv_path.exists():
         raise FileNotFoundError(f"CSV 目录不存在: {csv_path}")
+    selected = None if only_entities is None else set(only_entities)
 
     print(f"\n正在增量更新 Ladybug 图 ({db_path})...")
     conn = _connect(db_path, buffer_pool_size, max_db_size)
     try:
         # 节点
         for filename in _NODE_CSVS:
+            if selected is not None and _NODE_CSVS[filename] not in selected:
+                continue
             filepath = csv_path / filename
             if not filepath.exists():
                 continue
@@ -308,6 +317,8 @@ def upsert_csv_to_ladybug(
 
         # 边：from/to 改名 src/dst 以规避保留字
         for filename, rel_type in _EDGE_CSVS.items():
+            if selected is not None and rel_type not in selected:
+                continue
             filepath = csv_path / filename
             if not filepath.exists():
                 continue

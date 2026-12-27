@@ -320,3 +320,207 @@ def test_fully_qualified_table_ref_passes_schema():
     )
 
     jsonschema.validate(instance=data, schema=schema)
+
+
+# ---------------------------------------------------------------------------
+# 数据源作用域解析（round11 Q4：meta rel --datasource，确定性而非全局猜测）
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_source_tables():
+    """两个数据源下同名 schema.table（作用域解析的判别场景）。"""
+    return pd.DataFrame(
+        {
+            "full_table_name": [
+                "chocolate.chocolate.fact_sales",
+                "chocolate.chocolate.dim_product",
+                "other.chocolate.fact_sales",
+                "other.chocolate.dim_product",
+            ],
+            "name": ["fact_sales", "dim_product", "fact_sales", "dim_product"],
+            "schema": ["chocolate", "chocolate", "chocolate", "chocolate"],
+        }
+    )
+
+
+@pytest.fixture
+def two_source_columns():
+    return pd.DataFrame(
+        {
+            "column": [
+                "chocolate.chocolate.fact_sales.product_id",
+                "chocolate.chocolate.dim_product.product_id",
+                "other.chocolate.fact_sales.product_id",
+                "other.chocolate.dim_product.product_id",
+            ]
+        }
+    )
+
+
+def _product_rel(source: str, target: str) -> dict:
+    """source.product_id → target.product_id 的多对一关系文件内容。"""
+    return {
+        "version": "1.0",
+        "relationships": [
+            {
+                "source": {"PhysicalTable": source, "Cols": ["product_id"]},
+                "target": {"PhysicalTable": target, "Cols": ["product_id"]},
+                "relationship_type": "many_to_one",
+            }
+        ],
+    }
+
+
+def _load_scoped(
+    tmp_path, tables, columns, source_ref, target_ref, datasource, **kwargs
+):
+    path = _write_rel_file(tmp_path, _product_rel(source_ref, target_ref))
+    loader = RelationshipLoader(path, tables, columns, datasource=datasource, **kwargs)
+    return loader, loader.load_relationships()
+
+
+def test_scoped_two_segment_ref_resolves_to_datasource(
+    two_source_tables, two_source_columns, tmp_path, caplog
+):
+    """两段式 chocolate.* + --datasource chocolate → 确定性解析（无作用域则多候选）。"""
+    path = _write_rel_file(
+        tmp_path, _product_rel("chocolate.fact_sales", "chocolate.dim_product")
+    )
+    loader = RelationshipLoader(
+        path, two_source_tables, two_source_columns, datasource="chocolate"
+    )
+
+    with caplog.at_level(logging.INFO, logger="govio.metadata.relationship"):
+        df = loader.load_relationships()
+
+    assert df.iloc[0]["source"] == 0  # chocolate.chocolate.fact_sales
+    assert df.iloc[0]["target"] == 1
+    assert loader._autocompletions == [
+        ("chocolate.fact_sales", "chocolate.chocolate.fact_sales"),
+        ("chocolate.dim_product", "chocolate.chocolate.dim_product"),
+    ]
+    assert (
+        "已按 --datasource chocolate 解析为 'chocolate.chocolate.fact_sales'"
+        in caplog.text
+    )
+
+
+def test_scoped_bare_table_resolves_within_datasource(
+    two_source_tables, two_source_columns, tmp_path
+):
+    """裸表名 + --datasource other → 只在该数据源内解析（全局会撞 2 候选）。"""
+    _, df = _load_scoped(
+        tmp_path,
+        two_source_tables,
+        two_source_columns,
+        "fact_sales",
+        "dim_product",
+        datasource="other",
+    )
+
+    assert df.iloc[0]["source"] == 2  # other.chocolate.fact_sales
+    assert df.iloc[0]["target"] == 3
+
+
+def test_scoped_resolution_keeps_file_bytes(
+    two_source_tables, two_source_columns, tmp_path
+):
+    """作用域解析同样只在内存：用户 JSON 逐字节不变。"""
+    data = _product_rel("chocolate.fact_sales", "chocolate.dim_product")
+    path = _write_rel_file(tmp_path, data)
+
+    load_relationships(
+        path,
+        two_source_tables,
+        two_source_columns,
+        datasource="chocolate",
+    )
+
+    assert Path(path).read_text(encoding="utf-8") == json.dumps(
+        data, ensure_ascii=False
+    )
+
+
+def test_scoped_conflicting_datasource_raises(
+    two_source_tables, two_source_columns, tmp_path
+):
+    """全限定引用属于另一数据源 → 报跨源矛盾（不静默改用 chocolate 的表）。"""
+    path = _write_rel_file(
+        tmp_path,
+        _product_rel(
+            "chocolate.chocolate.fact_sales", "chocolate.chocolate.dim_product"
+        ),
+    )
+    loader = RelationshipLoader(
+        path, two_source_tables, two_source_columns, datasource="other"
+    )
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        loader.load_relationships()
+
+    joined = "\n".join(exc.value.reasons)
+    assert "表 'chocolate.chocolate.fact_sales' 属于数据源 'chocolate'" in joined
+    assert "与 --datasource 'other' 不一致" in joined
+    assert "或把 --datasource 改为 'chocolate'" in joined
+
+
+def test_scoped_missing_table_within_datasource(
+    two_source_tables, two_source_columns, tmp_path
+):
+    """作用域内 0 候选 → 原因说明「在数据源 X 内不存在」，与全局口径区分。"""
+    path = _write_rel_file(
+        tmp_path, _product_rel("chocolate.nope", "chocolate.dim_product")
+    )
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(
+            path, two_source_tables, two_source_columns, datasource="chocolate"
+        )
+
+    joined = "\n".join(exc.value.reasons)
+    assert "表 'chocolate.nope' 在数据源 'chocolate' 内不存在（无候选）" in joined
+    assert "表引用必须是 <datasource>.<schema>.<table>" in joined
+    assert "在 PhysicalTable 中没有任何后缀匹配" not in joined
+
+
+def test_scoped_ambiguous_within_datasource(tmp_path):
+    """同一数据源内两个 schema 同名表 → 仍不猜，列该数据源内候选。"""
+    tables = pd.DataFrame(
+        {
+            "full_table_name": [
+                "chocolate.s1.fact_sales",
+                "chocolate.s2.fact_sales",
+                "other.chocolate.fact_sales",
+            ],
+            "name": ["fact_sales"] * 3,
+        }
+    )
+    columns = pd.DataFrame({"column": ["chocolate.s1.fact_sales.product_id"]})
+    path = _write_rel_file(
+        tmp_path, _product_rel("fact_sales", "chocolate.s1.fact_sales")
+    )
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, tables, columns, datasource="chocolate")
+
+    joined = "\n".join(exc.value.reasons)
+    assert "表 'fact_sales' 在数据源 'chocolate' 内有 2 个候选" in joined
+    assert "chocolate.s1.fact_sales" in joined and "chocolate.s2.fact_sales" in joined
+    assert "other.chocolate.fact_sales" not in joined  # 作用域外候选不出现在列表里
+
+
+def test_without_datasource_keeps_global_ambiguity(
+    two_source_tables, two_source_columns, tmp_path
+):
+    """无 --datasource：仍是 Q1 的全局多候选报错（作用域逻辑不得泄漏到默认路径）。"""
+    path = _write_rel_file(
+        tmp_path, _product_rel("chocolate.fact_sales", "chocolate.dim_product")
+    )
+
+    with pytest.raises(RelationshipValidationError) as exc:
+        load_relationships(path, two_source_tables, two_source_columns)
+
+    joined = "\n".join(exc.value.reasons)
+    assert "有 2 个候选" in joined
+    assert "在数据源" not in joined

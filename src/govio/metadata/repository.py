@@ -34,7 +34,7 @@ import json
 import os
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
@@ -610,28 +610,49 @@ class MetadataRepository:
         ]
         return pd.DataFrame(data, columns=["node_id", *columns])
 
-    def peek_changes(self) -> dict[str, dict]:
+    def peek_changes(self, entities: Collection[str] | None = None) -> dict[str, dict]:
         """只读增量累计，返回报告用 changes 结构（四键，含 totals），不清零。
 
         易失败动作（写报告）前用 peek，成功后用 take_changes 清零，
         失败时增量计数不丢（PR#29 评审）。
+
+        Args:
+            entities: 只取这些实体的增量（`meta graph --only` 部分刷写时
+                不把未选中实体的会话增量算进本轮报告）；None = 全部
         """
         rows = self._conn.execute(
             "SELECT kind, entity, category, count FROM pending_changes ORDER BY rowid"
         ).fetchall()
-        return self._collect_changes(rows)
+        return self._collect_changes(rows, entities)
 
-    def take_changes(self) -> dict[str, dict]:
-        """取走并清零增量累计，返回报告用 changes 结构（四键，含 totals）。"""
+    def take_changes(self, entities: Collection[str] | None = None) -> dict[str, dict]:
+        """取走并清零增量累计，返回报告用 changes 结构（四键，含 totals）。
+
+        Args:
+            entities: 只取走并清零这些实体的增量，其余实体的增量保留给下一次
+                报告（`meta graph --only` 不订阅未选中实体）；None = 全部
+        """
         rows = self._conn.execute(
             "SELECT kind, entity, category, count FROM pending_changes ORDER BY rowid"
         ).fetchall()
-        self._conn.execute("DELETE FROM pending_changes")
+        if entities is None:
+            self._conn.execute("DELETE FROM pending_changes")
+        else:
+            names = list(dict.fromkeys(entities))
+            if names:
+                placeholders = ", ".join("?" * len(names))
+                self._conn.execute(
+                    f"DELETE FROM pending_changes WHERE entity IN ({placeholders})",
+                    names,
+                )
         self._conn.commit()
-        return self._collect_changes(rows)
+        return self._collect_changes(rows, entities)
 
     @staticmethod
-    def _collect_changes(rows: list) -> dict[str, dict]:
+    def _collect_changes(
+        rows: list, entities: Collection[str] | None = None
+    ) -> dict[str, dict]:
+        selected = None if entities is None else set(entities)
         changes: dict[str, dict] = {
             "nodes": {},
             "edges": {},
@@ -639,6 +660,8 @@ class MetadataRepository:
         }
         for kind, entity, category, count in rows:
             if category not in REPORT_CHANGE_KEYS:
+                continue
+            if selected is not None and entity not in selected:
                 continue
             entry = changes[kind].setdefault(
                 entity, dict.fromkeys(REPORT_CHANGE_KEYS, 0)

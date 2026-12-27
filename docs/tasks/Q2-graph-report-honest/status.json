@@ -1,0 +1,26 @@
+{
+  "task": "Q2",
+  "status": "done",
+  "summary": "import-report.json 口径诚实化（report_version=2）：保留 changes（仓储视角本会话增量，文档明确 skipped ≠ 未写入图），新增 applied（本次真正交给图 loader 的行数，按实体 + totals + mode；--only 只含所选实体；backend=none 时 null + applied_reason）与 graph_state（写图后实测类型计数 + available/reason/queried_at；Ladybug 在 switch_generation 后锁内用新代路径两语句聚合，FalkorDB 导入后逐类型计数；任何失败降级为 available=false + reason，不抛、不改退出码、不影响报告落盘），summary 补 applied_totals。新增 meta graph --only（逗号分隔/可重复累加，取值限定 graphmodel 实体标签；未知实体列可用清单退 1；与 rebuild/clear 互斥退 1；端点缺失先校验现图（backend=none 回退 output CSV，批 ≤500）→ 硬报错 + 图零改动退 1；--only 跳过 assets 并提示）。仓储侧 peek_changes/take_changes 增加实体过滤，--only 只订阅所选实体、未选中实体增量留给下一次完整报告。round11 Q2 评审 8 项已逐条处置：P1（必修）applied 取数源从仓储 snapshot 改为本轮交给 loader 的 --output 目录（新增 read_applied_frames，import_counts/checks 取数源不变）；P2-2 falkordb_node_ids 改「属性 :ID(<Label>) → 回退 id(n)」两段探测（两条都失败为空集 → 端点门退 1）；P2-3 only_entities 收窄补 discriminating 用例（未选中 Col.csv 追加真新行，图计数不增）；P2-4 负例加代文件清单前后不变断言；P2-5 import-schema 桩记录全部 kwargs 并断言 graph_state 逐字透传；P2-6 补录 metadata.md/skills SKILL.md（父代理授权 Q2 内改 Q1 ownFiles）；minor-7/8 补 cli.md queried_at 与「端点须已在现图」口径。门禁：ruff check/format --check 全绿、lint-imports 5 kept、pytest 991 passed/37 skipped（基线 984/37，+7）。真实 CLI e2e：dirA 全量 → dirB 只放 RELATES_TO.csv → applied 只含 dirB 读到的 RELATES_TO 3 行而 import_counts 仍报仓储 4/17/1；原 --only RELATES_TO 正向 applied 收窄 + graph_state 全量 + assets md5 不变；端点缺失退 1 且 gen 文件清单/CURRENT/报告 md5 全不变（门早于 materialize_new_gen）。",
+  "files": [
+    "src/govio/metadata/import_report.py",
+    "src/govio/metadata/repository.py",
+    "src/govio/graph/graph_state.py",
+    "src/govio/graph/ladybug_loader.py",
+    "src/govio/graph/falkordb_loader.py",
+    "src/govio/cli/meta/parser.py",
+    "src/govio/cli/meta/commands.py",
+    "src/govio/cli/meta/graph_ops.py",
+    "tests/test_import_report.py",
+    "tests/test_meta_graph_only.py",
+    "tests/test_import_schema_dispatch.py",
+    "tests/test_graph_state.py",
+    "docs/specs/cli.md",
+    "docs/specs/graph.md",
+    "docs/specs/metadata.md",
+    "skills/govio-meta/SKILL.md",
+    "docs/tasks/Q2-graph-report-honest/progress.md",
+    "docs/tasks/Q2-graph-report-honest/status.json"
+  ],
+  "notes": "遗留风险：(1) FalkorDB 路径（graph_state/端点存在性/only_entities）本机无服务未真机实测，falkordb_node_ids 的 id(n) 回退能否对上 node_id 需在有服务的环境补验；(2) import_counts/checks 仍取仓储 snapshot（既有语义，本轮只改 applied 取数源），共享仓储/多目录时对账以 applied + graph_state 为准；(3) docs/specs/metadata.md 与 skills/govio-meta/SKILL.md 属 Q1 ownFiles，经父代理授权在 Q2 补录。"
+}

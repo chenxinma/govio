@@ -188,15 +188,55 @@ def step_meta_export(
     return state_tables, state_columns
 
 
+def _check_datasource_exists(repo: MetadataRepository, datasource: str) -> bool:
+    """校验 ``--datasource`` 是否是本目录已声明的数据源
+
+    ``Datasource`` 帧是「哪个数据源存在」的唯一事实来源（由 `meta meta` 写入，
+    业务键列为 ``datasource_name``）。缺帧时无法校验作用域，同样报错返回（不静默
+    降级成全局解析：那正好是 `--datasource` 要消除的行为）。
+
+    Args:
+        repo: 已收编 output 目录的仓储
+        datasource: 待校验的数据源名
+
+    Returns:
+        bool: True 表示存在
+    """
+    df_datasources = repo.node_frame("Datasource")
+    if df_datasources is None:
+        print(
+            f"❌ 无法校验 --datasource '{datasource}'：本目录没有 Datasource.csv，"
+            "请先运行 meta meta",
+            file=sys.stderr,
+        )
+        return False
+
+    known = {str(name) for name in df_datasources.get("datasource_name", []) if name}
+    if datasource in known:
+        return True
+
+    available = "、".join(sorted(known)) if known else "无"
+    print(f"❌ 数据源 '{datasource}' 不存在（可用: {available}）", file=sys.stderr)
+    return False
+
+
 def step_rel_export(
     output: Path,
     relationship_file: str,
     repo: MetadataRepository | None = None,
+    datasource: str | None = None,
 ) -> bool:
     """步骤：导出表关系（RELATES_TO 边）。
 
     0 条有效关系属失败：不调用 ``repo.apply`` / ``repo.export_csv``（不动既有
     RELATES_TO.csv，既不新建也不落只含表头的空表），由 cmd_rel 转为退出码 1。
+
+    Args:
+        output: CSV 目录（需已含 PhysicalTable/Col）
+        relationship_file: 表关系 JSON 文件
+        repo: 仓储（缺省时按 ``GOVIO_HOME`` 新建）
+        datasource: 数据源作用域（``meta rel --datasource``）；非 None 时必须存在于
+            本目录的 ``Datasource`` 帧，否则报错返回 False（不写 CSV）
 
     Returns:
         True 表示已导出（≥1 条关系），False 表示失败（未写盘）。
@@ -214,10 +254,15 @@ def step_rel_export(
         )
         return False
 
+    if datasource is not None and not _check_datasource_exists(repo, datasource):
+        return False
+
     table_idx_to_id = df_tables["node_id"].tolist()
 
     try:
-        df_relates_to = load_relationships(relationship_file, df_tables, df_columns)
+        df_relates_to = load_relationships(
+            relationship_file, df_tables, df_columns, datasource=datasource
+        )
     except RelationshipValidationError as e:
         # 成因中性：既覆盖「0 条有效关系」，也覆盖「任一表引用无法解析导致整份失败」
         print(

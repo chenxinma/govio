@@ -168,6 +168,7 @@ cmd_falkordb(cypher, host, port, graph_name) -> None  # Validates MATCH, execute
 cmd_ladybug(cypher, db_path, ...) -> None  # Validates MATCH, executes Cypher via Ladybug
 output_result(data, columns=None) -> None  # 输出契约见下
 _fail(message: str) -> NoReturn          # 报错文案双路输出（stdout 原文 + stderr ❌）+ sys.exit(1)
+_fail_invalid_cypher(exc, *, backend=None) -> NoReturn  # 非法 Cypher：stderr ≤2 行 + 退出码 1（stdout 空），见下
 ```
 
 **输出契约**（`output_result`）：
@@ -187,12 +188,52 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 | 查询成功（有结果） | 0 | stdout 结果摘要（+内联）+ 结果文件 |
 | 查询成功但结果为空 | 0 | `Data not found.`（空结果不是失败） |
 | 查询执行失败（后端执行异常） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr |
-| Cypher 语句非法/执行错误（falkordb/ladybug） | 异常传播 | `query_with_columns()` 包装为 `ValueError: Generated Cypher Statement is not valid...` 向上传播（当前契约，不转 SystemExit） |
+| Cypher 语句非法/执行错误（falkordb/ladybug） | 1 | `❌ 查询失败: <原因>` + `   提示: <提示>` → stderr（**stdout 空**），详见「非法 Cypher 错误输出契约」 |
 | 连接失败（图库/数据库不可达） | 1 | `连接图库失败: ...`（stdout 原文）+ `❌ ...` → stderr |
 | 参数缺失或非法（缺 `-c`、非 MATCH 查询、配置缺字段） | 1 | 报错文案（stdout 原文）+ `❌ ...` → stderr |
-| 未预期异常（兜底） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（不裸奔 traceback；ValueError 除外，见上行） |
+| 未预期异常（兜底，含 `cmd_*` 之外的 `ValueError`） | 1 | `查询执行失败: ...`（stdout 原文）+ `❌ ...` → stderr（任何路径都不裸奔 traceback） |
 
-约定：成功 0 / 失败非 0（统一 1）。报错文案双路输出——原文（无前缀）落 stdout 供脚本/回归契约直接读取，`❌ ` 前缀行走 stderr；stdout 不出现 `❌` 前缀。
+约定：成功 0 / 失败非 0（统一 1）。报错文案双路输出——原文（无前缀）落 stdout 供脚本/回归契约直接读取，`❌ ` 前缀行走 stderr；stdout 不出现 `❌` 前缀。**唯一例外是非法 Cypher**：它走 stderr-only（stdout 保持空），原因见下节。
+
+### 非法 Cypher 错误输出契约
+
+图层把两后端的执行异常统一包装为 `ValueError("Generated Cypher Statement is not valid\n{e}")`（`graph/ladybug_graph.py`、`graph/falkordb_graph.py`）。CLI 侧不再把这个 `ValueError` 抛给进程（旧口径「异常向上传播、裸甩整段 traceback」已废弃）：`cmd_ladybug` / `cmd_falkordb` 就地调 `_fail_invalid_cypher()` 归一化输出。
+
+**输出形状（退出码 1，对 govio-map 等消费方契约不变）**：
+
+| 通道 | 内容 |
+|---|---|
+| stderr | 第 1 行 `❌ 查询失败: <原因>`；有提示时第 2 行 `   提示: <提示>`（即 ≤2 行，无提示时 1 行） |
+| stdout | **空**（与 `_fail` 的双路输出有意不同：非法 Cypher 是最常见的失败，stdout 保持干净，消费方只看退出码与 stderr） |
+| 退出码 | 1 |
+
+**原因清洗**（单点：`govio/graph/error_text.py` → `describe_cypher_error(exc, *, schema_path=None, backend=None) -> (原因, 提示)`）：
+
+- 取内层真错误的首行要点，保留错误类别前缀（`Parser exception:` / `Binder exception:`）与位置 `(line: L, offset: N)`；位置单独成行时按「line+offset → 仅 offset → 仅 line」补回原因；
+- 丢弃噪声行：`Generated Cypher Statement is not valid` 包裹行、`Traceback (most recent call last)`、`File "..."`、`During handling of the above exception`、`^^^^`/`~~~` 指示符行（整行只由标记字符组成即算指示符），以及**整行引号包裹的 Cypher 回显行**（如 `"MATCH (n RETURN n"`）——回显无论排在错误之前还是之后都不进原因（由过滤保证，不依赖文案顺序）；
+- 超长期望列表折叠为 `expecting {ADD, ALTER, ANALYZE, AS, ATTACH, BEGIN, …}`（保留前 6 个 token）；
+- 原因恒为单行且 ≤ 300 字符（截断时用 `…`，并保住行尾 offset 后缀）。
+
+**提示映射**（纯字符串匹配，宽容；图库文案漂移时降级为通用提示，不引入新依赖）。探针句按**后端方言**分支（`backend` 由 `cmd_ladybug` / `cmd_falkordb` 传入，`query()` 边界之外无后端时为 `None`）：
+
+| 命中特征 | 提示内容 |
+|---|---|
+| `mismatched input '<word>'` 且 `<word>` 是标识符（保留字/别名撞名） | 该词可能是 Cypher/SQL 保留字：换别名（如 `AS order_<word>`）或用反引号包裹（``AS `<word>` ``） |
+| `mismatched input '<token>'` 但 token 非标识符（如 `')'`、`'<EOF>'`） | 归到「其它」通用提示（不硬凑保留字建议） |
+| `Binder exception: Table <X> does not exist`（标签/边类型不存在） | 按后端给探针句——**Ladybug**（本机实测可用）：`MATCH (n) RETURN DISTINCT label(n) AS label` / `MATCH ()-[r]->() RETURN DISTINCT label(r) AS type`（`type(r)` 在 Ladybug 报 `Catalog exception: function TYPE does not exist`，不能提示）；**FalkorDB**（`falkordb/falkordb:latest` 真机实测）：`MATCH (n) RETURN DISTINCT labels(n) AS label`（返回数组，如 `["PhysicalTable"]`）/ `MATCH ()-[r]->() RETURN DISTINCT type(r) AS type`；`backend=None` 不给 Cypher，只给「先查图中现有节点标签与边类型」+ assets `schema.md` 路径 |
+| `Binder exception: Cannot find property <p> for <var>`（属性名不存在） | 属性名可能拼错：查 assets `schema.md` 的属性清单，或 `MATCH (n:<Label>) RETURN * LIMIT 1` 看实际属性名（Ladybug 0.19 实测可用；`backend=None` 时只给 schema.md 措辞，不给 Cypher） |
+| 其它（语法/参数错误） | 检查 MATCH/RETURN 子句与括号、引号是否配对；设 `GOVIO_DEBUG=1` 可看完整原始错误 |
+
+后端的两个**事实差异**（FalkorDB 侧为 `falkordb/falkordb:latest` 真机实测）决定上表的实际生效范围：
+
+- FalkorDB 对**不存在的节点标签/边类型不报错，返回空结果**（`MATCH ()-[r:NO_SUCH_EDGE]->() RETURN r` → 退出码 0、0 行）；因此「标签/边类型不存在」提示**只在 Ladybug 侧生效**（Ladybug 报 `Binder exception: Table X does not exist`）。FalkorDB 侧看到空结果不要当成语法错误去改查询。
+- FalkorDB 的语法错误位置字段是 **`pos N`**（如 `Invalid input 'RETURN': expected ')', errCtx: CYPHER MATCH (n RETURN n, pos 15`），与 Ladybug 的 `offset N` 不同；原因清洗按原文保留 `pos N`，**不归一成 `offset`**（只有 `offset: N` / `line: N` 参与位置补回）。
+
+`schema.md` 指向运行目录可达的实际路径（默认 `.agents/skills/govio/assets/schema.md`）；运行目录没有该文件时提示仍给默认 assets 路径作参照。
+
+**可诊断性**：完整异常（含 traceback）无论是否 DEBUG 都 `logger.exception` 写入 `~/.govio/logs/query_{YYYYMMDD}.log`；`GOVIO_DEBUG=1` 时额外把原始错误与完整 traceback 回显到 stderr（此时 stderr 不再限于 2 行，退出码仍为 1）。
+
+不做 Cypher 语法校验、自动改写或「猜你想查」（round11 Q3 nonGoals）；合法查询的输出形状与 `.govio/output-*.json` 落盘格式零变化。
 
 ### 退出码契约（全局：并发锁）
 
@@ -203,7 +244,7 @@ Logs to `~/.govio/logs/query_{YYYYMMDD}.log`.
 | `GovioLockError`：图库/配置锁被占用（如 `meta graph` 写入期间的并发读写） | 5（可重试） | `❌ ...`（含持有者 pid/host 与重试指引）→ stderr |
 | `GovioLockFatal`：DuckDB 被外部写进程占用等需人工场景 | 6 | `❌ ...`（含处理指引）→ stderr |
 
-退出码 5/6 为编排系统（CI/Airflow）的可编程错误分类；其余失败仍为 1。
+退出码 5/6 为编排系统（CI/Airflow）的可编程错误分类；其余失败仍为 1。`query` 子命令同样适用：`query()` 对 `GovioLockError` / `GovioLockFatal` 显式重抛，不被其通用失败兜底（退出码 1）吞掉。
 
 ---
 
@@ -300,17 +341,41 @@ When `--schemas` is omitted in 非 TDS 模式, `cmd_meta` prints an error messag
 ### `rel` Subcommand（表引用、退出码、0 关系不动 CSV）
 
 ```bash
+# 推荐：带数据源作用域，两段式引用（schema.table / 裸 table）确定性解析
+govio-cli meta rel --file ./ref/relationships.json --output ./data/meta --datasource chocolate
+
+# 不带 --datasource：Q1 口径（全局唯一后缀补全，多候选报错）
 govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
 ```
+
+| Argument | Required | Default | Description |
+|---|---|---|---|
+| `--file` | Yes | — | 表关系 JSON 文件路径（schema 见 `meta schema relationship`） |
+| `--output` | No | `./output` | CSV 目录（需已由 `meta meta` 写出 `PhysicalTable.csv` / `Col.csv`） |
+| `--datasource` | No | 无（全局解析） | 指定数据源作用域，使 `schema.table` / 裸 `table` 可**确定性**解析（值必须存在于本目录 `Datasource.csv` 的 `datasource_name`） |
 
 **前置条件**：`--output` 必须指向**已含** `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录（先跑 `meta meta`）。
 
 **表引用**：`source` / `target` 的 `PhysicalTable` 应为全限定名 `<datasource>.<schema>.<table>`（与 `PhysicalTable.full_table_name` 一致）。为兼容手工写的缺前缀文件，loader 会先按 `full_table_name.endswith("." + 表引用)` 做**唯一后缀匹配**：`schema.table`（缺目录段）与裸 `table`（缺两段）在唯一命中时补全为全限定名，逐条映射只走 `logger.info`（裸表名命中升 `warning`），成功时另给一条「建议直接改写文件」汇总告警并**附最多 3 条映射示例**（`如 schema.table → <datasource>.schema.table、…`；`meta` 命令未配 logging，`info` 在终端不输出，示例以告警形式可见）；**补全只在内存，不改写用户 JSON 文件**。0 命中或多候选一律不猜：逐条报出输入名、候选 `full_table_name`（单个 context 最多 10 个，超出以 `…` 收尾）与「表引用必须是 `<datasource>.<schema>.<table>`」指引后失败退出。schema 侧仍严格（`relationship_schema.json` 的 `pattern` 要求全限定名，`govio-cli meta schema relationship` 输出即此口径）；两侧分工见 [metadata.md](metadata.md#relationship-schema-relationship_schemajson)。
 
+**解析顺序（`--datasource X` 时：确定性，不是猜测）**——与不带时的全局后缀匹配互斥：
+
+| 步骤 | 条件 | 结果 |
+|---|---|---|
+| a | 引用精确命中某条 `full_table_name` | 其第一段（数据源）必须等于 `X`：一致则直接用；**不一致报错**「表 X 属于数据源 A，与 --datasource B 不一致」（跨源矛盾不静默） |
+| b | 未精确命中，但 `<X>.<引用>` 精确命中 | 用该行（`schema.table` 与裸 `table` 都靠这一步确定性解析；映射记 `logger.info`） |
+| c | 仍不命中 | 只在数据源 `X` 的作用域内做后缀唯一匹配：唯一则用；0 或多候选报错（候选只列 `X` 内的表，附全限定名指引） |
+
+因此两段式在同一份 CSV 里有多个同名 `schema.table`（不同数据源）时：不带 `--datasource` 是多候选报错，带 `--datasource` 则是唯一确定结果。补全后的汇总告警文案与 Q1 一致（不新增文案；作用域下出现频次自然更低）。`--datasource X` 不是 `X` 下的表仍报错，不做「跨作用域猜测」。
+
 | 情形 | 退出码 | 输出 |
 |---|---|---|
-| 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]` |
+| 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]`（带 `--datasource` 时逐字节相同） |
 | 任一表引用无法解析（0 命中 / 多候选），即使其它关系有效 | 1 | stderr `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 逐条原因（含输入名、候选 `full_table_name`、全限定名指引） |
+| `--datasource X` 与全限定引用矛盾（表属 A ≠ X） | 1 | 同上 ❌ 句 + 原因行 `表 '<full_table_name>' 属于数据源 'A'，与 --datasource 'X' 不一致；…或把 --datasource 改为 'A'` |
+| `--datasource X` 作用域内 0 候选 | 1 | 同上 ❌ 句 + 原因行 `表 '<引用>' 在数据源 'X' 内不存在（无候选）；表引用必须是 <datasource>.<schema>.<table>…` |
+| `--datasource X` 作用域内多候选 | 1 | 同上 ❌ 句 + 原因行 `表 '<引用>' 在数据源 'X' 内有 N 个候选（…），请写全限定名避免歧义`（候选只列 X 内的表） |
+| `--datasource X` 不存在于本目录 `Datasource.csv` | 1 | stderr `❌ 数据源 'X' 不存在（可用: a、b）`（无 CSV 时同位置报 `无法校验 --datasource 'X'`） |
 | 0 条有效关系（表引用/列全部不匹配） | 1 | stderr 同一句中性的 ❌ 语句 + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）；具体成因看原因行（如 `关系 0 source: 列 'x' 不存在于 Col 数据中`） |
 | 缺 `PhysicalTable.csv` / `Col.csv` | 1 | stderr `❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta` |
 | 关系文件无法加载（不存在 / JSON 非法 / schema 校验失败） | 1 | stderr `❌ 无法加载关系文件: <原因>` |
@@ -326,7 +391,7 @@ Each subcommand maps to an independent, idempotent step function:
 step_meta_export(output, source, db_path, db_display, schemas, datasource_name, datasource_file, kundb, workspace_uuid) -> tuple[df_tables, df_columns] | None
 step_std_export(output, kundb, workspace_uuid) -> None
 step_compliance_export(output, kundb, workspace_uuid) -> None
-step_rel_export(output, relationship_file) -> bool
+step_rel_export(output, relationship_file, repo=None, datasource=None) -> bool
 step_metric_export(output, metric_file) -> bool
 ```
 
@@ -349,6 +414,8 @@ diff(frames) -> ChangeSet          # 与仓储现状按业务键分类（added/u
 apply(changeset) -> None          # 应用 ChangeSet（可 record_changes 计数）
 export_csv(output) -> list[Path]  # 导出 CSV（loader 消费的文件来源；列序按元模型规范化）
 take_changes() -> dict            # 取用并清零分类计数，供下文「校验报告」的 changes 使用
+# take_changes(entities) / peek_changes(entities)：只取/只清零指定实体的增量
+# （`meta graph --only` 不订阅未选中实体，其余实体的增量留给下一次完整报告）
 ```
 
 分类口径（新增/更新/跳过/删除）见下文 `changes` 口径；原 `merge.py` 与 `import-delta.json` 机制已随 round8 A4 仓储化退役。
@@ -379,9 +446,11 @@ govio-cli meta schema datasource
 ### Graph Management
 
 ```python
-_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False) -> bool
+_update_graph(output, graph_mode, *, lock_wait=None, lock_fail_fast=False, only=None,
+              report_state=None) -> bool
 _clear_graph(*, lock_wait=None, lock_fail_fast=False) -> bool  # Clear graph database
 _generate_assets(assets_dir) -> None                    # schema.md, names, metrics_index.md
+_write_import_report(output, graph_mode, report_arg, *, only=None, graph_state=None) -> None
 ```
 
 `meta graph` accepts `--assets-dir <path>` (default `.agents/skills/govio/assets`). The path is resolved to an absolute path and passed to all three helpers. `_generate_assets()` prints the absolute path on success.
@@ -391,6 +460,38 @@ Graph backend config is read from `~/.govio/config.yaml` (`graph` section). Supp
 - Ladybug: upsert/import/delete（copy-on-write 代际 + CURRENT 指针）
 
 `meta graph` 在图数据更新失败时打印 `❌ graph 更新失败（未生成校验报告）` 并退出码 1（不再误报 ✅）。
+
+`meta graph` 参数：
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--output` | `./output` | CSV 目录（需已由 `meta meta` / `meta rel` / `meta metric` 产出） |
+| `--assets-dir` | `.agents/skills/govio/assets` | assets 输出目录（`--only` 时不重生成） |
+| `--mode` | `update` | `update`（增量 upsert）/ `rebuild`（全量重建）/ `clear`（清空） |
+| `--report` | `<output>/import-report.json` | 校验报告输出路径 |
+| `--only` | 无（全量） | 只刷所选实体（逗号分隔，可重复累加）；仅与 `--mode update` 搭配，详见下文 |
+
+### `--only`（部分实体增量刷写）
+
+`meta graph --only <Entity[,Entity]>` 只把所选实体的 CSV 交给图 loader（可重复旗标累加，如
+`--only RELATES_TO --only HAS_COLUMN`）。取值限定 graphmodel 的实体标签全集（节点：`Datasource` /
+`PhysicalTable` / `Col` / `Standard` / `Metric` / `Dimension`；边：`HAS_COLUMN` / `OWNS` /
+`COMPLIES_WITH` / `RELATES_TO` / `USES_TABLE` / `REFERS_COLUMN` / `DERIVED_FROM` /
+`DIMENSION_USED` / `SUPERSEDES`）。
+
+| 规则 | 行为 |
+|---|---|
+| 模式 | 仅与 `--mode update` 搭配；与 `--mode rebuild` / `--mode clear` **互斥**（全量语义），互斥报错 → stderr + 退出码 1 |
+| 未知实体 | `❌ 未知实体: <名>；可用实体: <全集>` → stderr + 退出码 1 |
+| 端点完整性 | 导入边前先校验所选边 CSV 的端点 `node_id` 在**现图**存在（按端点标签分批 `WHERE n.id IN $ids`，批 ≤500；FalkorDB 按属性 `` `:ID(<Label>)` `` 两态探测，`id(n)` 是数字内部 id、不与 node_id 比）；图不可查（`backend: none`）时回退 `--output` 目录对应节点 CSV 的 ID 集合；缺失 → `❌ --only 端点校验失败：N 个端点 node_id 在现图/CSV 目录中不存在（示例: ≤5 条）；图未做任何改动` → stderr + 退出码 1，**校验早于代际复制/upsert，图零改动** |
+| 端点门：无法可靠校验 | 探测不可靠（FalkorDB 属性 `` `:ID(<Label>)` `` 拿不到可靠的非空字符串结果、`id(n)` 返回**数字内部 id**，或图不可查）→ 走**另一条**消息 `❌ --only 端点校验失败：无法在现图中可靠校验端点 node_id（FalkorDB 节点 ID 口径不匹配或图不可查），图未做任何改动`（+ 提示先不带 `--only` 跑一次全量重建、检查 FalkorDB 版本是否把 `:ID(<Label>)` 落为节点属性）→ stderr + 退出码 1；**不把「校验不了」报成「端点全缺失」** |
+| 端点须已在现图 | 即使本轮**同时**选中某节点标签与其边（如 `--only PhysicalTable,RELATES_TO`），端点仍须**已在现图**：门只看现图，不因本轮将写入而放行（owner R4 的严格侧口径） |
+| 依赖闭包 | **不自动展开**依赖节点（owner 2026-12-26 裁决）：缺端点就硬报错，提示先不带 `--only` 跑全量 |
+| assets | **不重新生成** assets（部分刷写时 assets 反映全量会误导），stdout 打印提示引导需要时跑完整 `meta graph` |
+| 校验报告 | 照常写 `import-report.json`：`applied` 只含所选实体，`graph_state` 仍给全量实测计数供对账，`changes` 只订阅所选实体（未选中实体的会话增量保留给下一次完整报告） |
+
+未选中实体的图数据不受影响（Ladybug 增量是 copy-on-write 基底上的 upsert，未写入的表/边原样保留）。
+不带 `--only` 时上述语义全部退回既有全量行为。
 
 并发锁参数（`meta graph` / `meta import-schema` 均支持）：
 
@@ -421,21 +522,37 @@ CSV 兼容性（0.8.1 缺陷修复）：
 |---|---|---|---|
 | `--report` | No | `<output>/import-report.json` | 报告输出路径 |
 
-报告字段：
+报告字段（`report_version` = 2）：
 
 | 字段 | 内容 |
 |---|---|
-| `import_counts` | 各节点/边类型导入行数（`nodes` / `edges`） |
-| `changes` | 本次新增/更新/跳过/删除数（`nodes` / `edges` 按类型 + `totals`） |
+| `import_counts` | CSV 目录现状：各节点/边类型行数（`nodes` / `edges`）；与本次写不写图无关，`--only` 时仍为全量 |
+| `applied` | **本次真正交给图 loader 的行数**（`nodes` / `edges` 按实体名 + `totals` + `mode`）；`--only` 时只含所选实体；`backend: none` 时为 `null` |
+| `applied_reason` | `applied` 为 `null` 的原因（如「未配置 graph backend（backend=none），本次未向图写入」）；正常时为 `null` |
+| `graph_state` | **写图后对图后端实测的类型计数**：`nodes` / `edges`（按 graphmodel 声明实体，图中不存在的类型计 0）、`available`、`reason`、`queried_at`；不可查（库文件缺失/连接失败/语法差异/`backend: none`）时 `available=false` + `nodes`/`edges` 为 `null` + `reason` 字符串，**不抛异常、不改退出码、不影响报告落盘**。`queried_at` 在 `backend: none` / 未发起查询时为 `null`，只有查询失败（`_error_state`）才填时间 |
+| `changes` | **仓储视角的本会话增量**（新增/更新/跳过/删除，`nodes` / `edges` 按类型 + `totals`） |
 | `checks` | 三项校验：`duplicate_node_ids` / `missing_required` / `orphan_edges`，每项含 `status`/`count`/`examples`（样例最多 5 条） |
-| `summary` | `status`（pass/fail）与计数汇总 |
-| 其它 | `report_version` / `generated_at` / `csv_dir` / `mode` / `backend` |
+| `summary` | `status`（pass/fail）与计数汇总：`checks_total` / `checks_failed` / `changes_totals` / `applied_totals`（与 `changes_totals` 并列） |
+| 其它 | `report_version`（=2）/ `generated_at` / `csv_dir` / `mode` / `backend` |
+
+**三段计数口径必须分开读（round11 Q2）**：`import_counts` 是 CSV 目录行数，`applied` 是本次交给
+loader 的行数，`graph_state` 是图里实测的对象数，三者本来就可能不等（如 `--only` 或共享 CSV 目录）。
+典型误读已封堵：`changes.skipped = 3` **不等于「没写入图」——**幂等重跑时边已存在所以分类为 skipped，
+但本轮仍把 3 行交给 loader（`applied.edges.RELATES_TO = 3`）且图里确有 3 条边
+（`graph_state.edges.RELATES_TO = 3`）。对账请以 `applied` + `graph_state` 为准，`changes`
+只说明仓储业务键的变化。
+
+`applied` 的取数源是**本轮交给 loader 的那个 `--output` 目录**（不是持久化仓储快照：仓储全局持久且
+`adopt_csv_dir` 不清理，共享仓储/多目录时快照会虚报——dirA 全量后再用只放几条边的 dirB 跑
+`meta graph`，`applied.nodes` 不得再报 dirA 的实体；`import_counts` / `checks` 仍是仓储快照的既有语义）。
 
 - `changes` 口径与图后端无关：按业务键分类（新增=键不存在 / 更新=键存在但值变化 / 跳过=键存在且值相同，值按字符串比较、NaN 视为空串），由仓储 `ChangeSet` 承载，`take_changes()` 取用并清零；`deleted` 仅源侧事实（表/列/标准随快照消失）计数，治理决策（贯标/关系/指标）永不自动删，图中幽灵留 `--mode rebuild` 清理
+- `--only` 时 `changes` 只订阅所选实体（`peek_changes(entities)` / `take_changes(entities)`）：未选中实体的会话增量不被取走，留给下一次完整报告；`--only` 不走 `diff`/`apply`，不会把未选中实体算进本轮 `changes`
+- 旧字段（`import_counts` / `changes` / `checks` / `summary.status`）在 `report_version=2` 下全部保留，旧消费方按名取值不受影响，无需改读法（新增字段仅为追加）
 - 摄取波次与引用完整性为仓储内核强制校验（round8 A5）：违规抛可读错误（`摄取波次违规: …`（缺哪个前置 Wave 的什么实体）/ `引用完整性违规: …`，stderr + 退出码 1）；Wave 1 原子批次部分失败不落半态
 - 图更新失败时**不写报告**（不留半截），`meta graph` / `meta import-schema` 退出码 1
 - stdout 保留原有 ✓/行数体验，追加 `✓ 校验报告已写入: <path>（校验结果: pass/fail）`
-- 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`
+- 重复导入幂等（同批输入两轮导入后图库状态一致、第二轮 changes 全为 skipped）由 `tests/test_meta_idempotent.py` 固化；报告/校验的单元测试见 `tests/test_import_report.py`（含 `applied` / `graph_state` 三态：真实 ladybug 有计数 / `backend: none` 为 null / 查询失败置 reason 不抛）；`--only` 用例见 `tests/test_meta_graph_only.py`
 
 ### `import-schema` Subcommand
 
