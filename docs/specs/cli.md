@@ -341,17 +341,41 @@ When `--schemas` is omitted in 非 TDS 模式, `cmd_meta` prints an error messag
 ### `rel` Subcommand（表引用、退出码、0 关系不动 CSV）
 
 ```bash
+# 推荐：带数据源作用域，两段式引用（schema.table / 裸 table）确定性解析
+govio-cli meta rel --file ./ref/relationships.json --output ./data/meta --datasource chocolate
+
+# 不带 --datasource：Q1 口径（全局唯一后缀补全，多候选报错）
 govio-cli meta rel --file ./ref/relationships.json --output ./data/meta
 ```
+
+| Argument | Required | Default | Description |
+|---|---|---|---|
+| `--file` | Yes | — | 表关系 JSON 文件路径（schema 见 `meta schema relationship`） |
+| `--output` | No | `./output` | CSV 目录（需已由 `meta meta` 写出 `PhysicalTable.csv` / `Col.csv`） |
+| `--datasource` | No | 无（全局解析） | 指定数据源作用域，使 `schema.table` / 裸 `table` 可**确定性**解析（值必须存在于本目录 `Datasource.csv` 的 `datasource_name`） |
 
 **前置条件**：`--output` 必须指向**已含** `PhysicalTable.csv` 与 `Col.csv` 的既有 CSV 目录（先跑 `meta meta`）。
 
 **表引用**：`source` / `target` 的 `PhysicalTable` 应为全限定名 `<datasource>.<schema>.<table>`（与 `PhysicalTable.full_table_name` 一致）。为兼容手工写的缺前缀文件，loader 会先按 `full_table_name.endswith("." + 表引用)` 做**唯一后缀匹配**：`schema.table`（缺目录段）与裸 `table`（缺两段）在唯一命中时补全为全限定名，逐条映射只走 `logger.info`（裸表名命中升 `warning`），成功时另给一条「建议直接改写文件」汇总告警并**附最多 3 条映射示例**（`如 schema.table → <datasource>.schema.table、…`；`meta` 命令未配 logging，`info` 在终端不输出，示例以告警形式可见）；**补全只在内存，不改写用户 JSON 文件**。0 命中或多候选一律不猜：逐条报出输入名、候选 `full_table_name`（单个 context 最多 10 个，超出以 `…` 收尾）与「表引用必须是 `<datasource>.<schema>.<table>`」指引后失败退出。schema 侧仍严格（`relationship_schema.json` 的 `pattern` 要求全限定名，`govio-cli meta schema relationship` 输出即此口径）；两侧分工见 [metadata.md](metadata.md#relationship-schema-relationship_schemajson)。
 
+**解析顺序（`--datasource X` 时：确定性，不是猜测）**——与不带时的全局后缀匹配互斥：
+
+| 步骤 | 条件 | 结果 |
+|---|---|---|
+| a | 引用精确命中某条 `full_table_name` | 其第一段（数据源）必须等于 `X`：一致则直接用；**不一致报错**「表 X 属于数据源 A，与 --datasource B 不一致」（跨源矛盾不静默） |
+| b | 未精确命中，但 `<X>.<引用>` 精确命中 | 用该行（`schema.table` 与裸 `table` 都靠这一步确定性解析；映射记 `logger.info`） |
+| c | 仍不命中 | 只在数据源 `X` 的作用域内做后缀唯一匹配：唯一则用；0 或多候选报错（候选只列 `X` 内的表，附全限定名指引） |
+
+因此两段式在同一份 CSV 里有多个同名 `schema.table`（不同数据源）时：不带 `--datasource` 是多候选报错，带 `--datasource` 则是唯一确定结果。补全后的汇总告警文案与 Q1 一致（不新增文案；作用域下出现频次自然更低）。`--datasource X` 不是 `X` 下的表仍报错，不做「跨作用域猜测」。
+
 | 情形 | 退出码 | 输出 |
 |---|---|---|
-| 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]` |
+| 成功导出 ≥1 条 `RELATES_TO` 边 | 0 | stdout `✓ RELATES_TO 已导出: N 个关系 来自[<file>]`（带 `--datasource` 时逐字节相同） |
 | 任一表引用无法解析（0 命中 / 多候选），即使其它关系有效 | 1 | stderr `❌ 关系文件校验失败（存在无法解析的表引用，或没有有效关系），未导出 RELATES_TO.csv` + 逐条原因（含输入名、候选 `full_table_name`、全限定名指引） |
+| `--datasource X` 与全限定引用矛盾（表属 A ≠ X） | 1 | 同上 ❌ 句 + 原因行 `表 '<full_table_name>' 属于数据源 'A'，与 --datasource 'X' 不一致；…或把 --datasource 改为 'A'` |
+| `--datasource X` 作用域内 0 候选 | 1 | 同上 ❌ 句 + 原因行 `表 '<引用>' 在数据源 'X' 内不存在（无候选）；表引用必须是 <datasource>.<schema>.<table>…` |
+| `--datasource X` 作用域内多候选 | 1 | 同上 ❌ 句 + 原因行 `表 '<引用>' 在数据源 'X' 内有 N 个候选（…），请写全限定名避免歧义`（候选只列 X 内的表） |
+| `--datasource X` 不存在于本目录 `Datasource.csv` | 1 | stderr `❌ 数据源 'X' 不存在（可用: a、b）`（无 CSV 时同位置报 `无法校验 --datasource 'X'`） |
 | 0 条有效关系（表引用/列全部不匹配） | 1 | stderr 同一句中性的 ❌ 语句 + 最多 5 条原因（`MAX_REPORTED_REASONS`，超出打 `…共 N 条`）；具体成因看原因行（如 `关系 0 source: 列 'x' 不存在于 Col 数据中`） |
 | 缺 `PhysicalTable.csv` / `Col.csv` | 1 | stderr `❌ 需要先导入元数据（PhysicalTable.csv, Col.csv），请先运行 meta meta` |
 | 关系文件无法加载（不存在 / JSON 非法 / schema 校验失败） | 1 | stderr `❌ 无法加载关系文件: <原因>` |
@@ -367,7 +391,7 @@ Each subcommand maps to an independent, idempotent step function:
 step_meta_export(output, source, db_path, db_display, schemas, datasource_name, datasource_file, kundb, workspace_uuid) -> tuple[df_tables, df_columns] | None
 step_std_export(output, kundb, workspace_uuid) -> None
 step_compliance_export(output, kundb, workspace_uuid) -> None
-step_rel_export(output, relationship_file) -> bool
+step_rel_export(output, relationship_file, repo=None, datasource=None) -> bool
 step_metric_export(output, metric_file) -> bool
 ```
 
