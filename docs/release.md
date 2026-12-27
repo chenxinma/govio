@@ -172,3 +172,11 @@ curl -s https://pypi.org/pypi/govio/json | jq -r .info.version
 - 测试基线：**824 passed / 21 skipped**（较 v0.9.0 的 714+18 新增 110+：N1 import-schema 全数据源 36+、N2 observe profile 40+、评审缺测补齐、wslc 真库端到端 3 例）
 - 范围 `v0.9.0...v0.9.1`：issue #30 `meta import-schema` 全数据源（PR #34，`govio/dburl.py` scheme 归一单点 + 进程内密码回填 + 凭据纪律）、issue #31 `observe profile` 画像驱动逆向（PR #35，7 类证据 + `explore:` token/confidence）；两个 PR 均经历「初版合并后撤销 → 按评审修复 → 重新提交」，修复含 CodeQL/GitGuardian 安全门全清与 FD 真确性 bug；AGENTS.md「发布与合并纪律」（PR 合并/升版归 owner）
 - 备注：PyPI 待 owner `uv publish dist/govio-0.9.1*`；Release notes 已附 wheel 过渡安装命令。初版 PR #32/#33 合并后撤销的历史见 `docs/task-plan.json` round9 与 `52a995e` 恢复提交
+
+## v0.9.3（PyPI-only，无 GitHub Release）
+
+- **0.9.3 仅发布到 PyPI**：`govio-0.9.3-py3-none-any.whl` / `tar.gz` 上传时间 `2026-12-23T12:21Z`（owner 手工 `uv publish`，构建自 round10 P1/P2 合入后的主树）
+- **GitHub 侧跳过**：不打 `v0.9.3` tag、不发 v0.9.3 Release（owner 2026-12-27 决定）；GitHub Release 线为 `v0.9.2` → `v0.9.4`
+- 仓库侧只落一条**版本同步提交**（`pyproject.toml` + `uv.lock`/`uv.lock.pypi` 双副本 + 版本清单 6 文件），使 git 可追溯 0.9.3 对应提交，并让 `docs/specs/README.md` 的 Version 与 PyPI 对齐
+- 内容（round10）：P1 凭据单点化（`crypto.extract_and_encrypt` / `resolve_credential`，运行期改用 SQLAlchemy URL 对象建连、明文密码不进 URL 字符串；`onboard --password` 特殊字符不编码 bug 修复）、P2 连接测试标准化（`src/govio/dbtest.py` 的 `test_connection`、`DatabaseManager.ping`、`onboard --test-datasource` 只测不落盘、交互流添加即测）
+- 备注：`v0.9.4` 的 Release note 需把 0.9.3（PyPI-only）这两项一并列出，避免只看 GitHub Release 的用户漏掉
