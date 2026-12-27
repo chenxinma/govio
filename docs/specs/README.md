@@ -2,7 +2,7 @@
 
 Govio (Governance + IO) is a data governance knowledge graph platform. It extracts metadata from relational databases, builds graph structures, and provides data standard recommendation via collaborative filtering.
 
-- **Version**: 0.9.3
+- **Version**: 0.9.4
 - **Python**: >= 3.13
 - **Build**: hatchling
 - **CLI**: `govio-cli` -> `govio.cli:main`

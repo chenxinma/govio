@@ -386,7 +386,7 @@ wheels = [
 
 [[package]]
 name = "govio"
-version = "0.9.3"
+version = "0.9.4"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
