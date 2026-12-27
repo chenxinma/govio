@@ -4,6 +4,16 @@ govio 的版本发布 = **git tag + GitHub Release（四资产）+ PyPI**。本�
 
 > PyPI 发布由 **owner 手工执行**（`uv publish`），agent 不代发、本机也不存发布凭据。
 
+## 待发版本：v0.9.4（round11）
+
+round11（Q1 meta rel 严格校验 / Q2 报告诚实化 + `--only` / Q3 query 错误可读化 / Q4 `meta rel --datasource`）已全部落 main（PR #41 + #45）。
+升版/打 tag/发 Release/PyPI 仍归 owner，准备材料已备好：
+
+- `docs/tasks/round11-release/release-notes-0.9.4-draft.md` — Release note 草稿（**含必须并列入的 0.9.3 PyPI-only 两节**）
+- `docs/tasks/round11-release/checklist-0.9.4.md` — 逐项核对（9 文件升版 + lock 双源纪律 + 四资产 + tag/Release + PyPI + 发布后验证）
+
+发布后在本文件末尾补「v0.9.4 实测记录（参照）」段，并把本行块改为 v0.9.5 待发（或删除）。
+
 ## 1. 前置检查
 
 ```bash

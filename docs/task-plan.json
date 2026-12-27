@@ -1614,14 +1614,15 @@
       "6-FalkorDB真机补验（2026-12-27）": "owner 指示「wslc 有 falkordb 镜像，执行端到端测试」。实测（falkordb/falkordb:latest，宿主 16379）确认：graph_state 6 节点 9 边计数与 ladybug 一致；--only RELATES_TO 端点门通过；端点篡改退 1 且图零写入；Q3 三类错误清洗生效（语法错 stderr 2 行 / EXIT=1）。同时推翻两处文档断言并已更正：① bulk(rebuild) 加载后 n.`:ID(<Label>)` 确实是属性（返回 PT…），id(n) 是数字内部 id —— 故 falkordb_node_ids 改为两态（不能可靠取值时返回 None → 端点门报「无法在现图中可靠校验」而非「端点缺失」）；② FalkorDB 对未知 label/边类型不报错而是返回空结果，Q3 的该提示仅 Ladybug 生效；FalkorDB 语法错误位置字段是 pos N 而非 offset N。新增 tests/test_real_falkordb.py（GOVIO_REAL_FALKORDB=1 才跑，默认 skip）。",
       "7-Q4立项（2026-12-27）": "owner 问「meta rel 指定 datasource 时是否也接受两段式表名」并接受建议，立为 round11 Q4：新增 meta rel --datasource <name>，两段式在指定数据源作用域内确定性解析（精确命中校验来源 → 试 <datasource>.<引用> 精确命中 → 仅该源内后缀唯一匹配）；与控制域矛盾、数据源不存在、缺 Datasource.csv 一律报错退 1；不带旗标行为与 Q1 逐字节一致。",
       "8-0.9.3仓库记录（2026-12-27）": "owner 澄清「12月23日更新的0.9.3是对的，更新了 onboard 的数据库链接测试方法」并授权落库：0.9.3 已于 2026-12-23T12:21Z 发布到 PyPI（round10 P1 凭据单点化 / P2 连接测试标准化），GitHub Release 跳过 v0.9.3（Release 线 v0.9.2 → v0.9.4）。仓库只落版本同步提交 bf7b816（pyproject + K2 版本清单 6 文件 + uv.lock/uv.lock.pypi 双副本，lock 以 PyPI 标准源 --offline 生成、零镜像源）；docs/release.md 增 v0.9.3（PyPI-only）记录，并注明 v0.9.4 Release note 需并列入 0.9.3 内容。",
-      "9-pytest调用方式（2026-12-27）": "owner 指示记入 AGENTS.md：统一用 uv run -m pytest（裸 uv run pytest 本机报 Failed to canonicalize script path），本地不想改写 uv.lock 用 uv run --no-sync -m pytest；已落 main 5d258d1。"
+      "9-pytest调用方式（2026-12-27）": "owner 指示记入 AGENTS.md：统一用 uv run -m pytest（裸 uv run pytest 本机报 Failed to canonicalize script path），本地不想改写 uv.lock 用 uv run --no-sync -m pytest；已落 main 5d258d1。",
+      "10-合并落点修正（2026-12-27）": "四 PR 初次合并时按堆叠 base 逐个合入（#42→feat/q1-meta-rel-strict、#43→feat/q2-graph-report-honest、#44→feat/q3-query-error-concise），main 只拿到 Q1（Q1 合并后 main 门禁 969 passed/37 skipped）。父代理核验发现后补开 PR #45（feat/q3-query-error-concise → main，merge 7f86f1b）：合并前本地 git merge-tree 验证零冲突、合并树版本保持 0.9.3、关键模块/文档/任务记录齐全；落地后 main 门禁 **1045 passed / 41 skipped**（ruff check . / ruff format --check . 146 files / lint-imports 5 kept 0 broken 全绿）。教训：堆叠 PR 若要直接落 main，应把每级 PR 的 base 都设为 main（或最后补一条合入 PR 并在合并序列里显式安排）。"
     },
     "tasks": [
       {
         "id": "Q1",
         "dir": "docs/tasks/Q1-meta-rel-strict",
         "title": "meta rel 表引用严格校验：全限定名唯一后缀自动补全 + 0 有效关系非零退出 + SKILL/spec 前置条件",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [],
         "batch": 1,
         "goal": "消除 meta rel 的假成功（无效表引用全部跳过后仍退出 0 并打印 ✓ 已导出 0 个关系），让表引用错误可自愈或明确报错，并把全限定名前置条件写进技能文档",
@@ -1672,13 +1673,43 @@
           "src/govio/metadata/__init__.py",
           "data/metrics_sales_compass.json",
           "docs/tasks/Q1-meta-rel-strict/"
+        ],
+        "pr": 41,
+        "merged": "f776a9d",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #41，merge f776a9d；随 PR #45 落 main 7f86f1b）meta rel 消假成功：表引用先唯一后缀补全（两段式/裸表名，仅内存，日志记映射 + 改写文件提示），0 命中/多候选不猜并给候选与全限定名指引；0 条有效关系不再写盘（既有 RELATES_TO.csv 逐字节不变、不存在则不创建），step_rel_export 返回 False、cmd_rel 退出码 1，成功文案逐字节不变。两份 JSON Schema 收紧四项（PhysicalTable/full_table_name 全限定名 pattern、derived 禁 source_tables、atomic source_tables minItems 1、FormatChecker 使 effective_from format:date 生效），5 份样例数据走真实加载路径逐份 PASS（metrics_sales_compass 8 处改 sales_compass.dws.*，opp_forecast_amt 按裁决补合成来源表）。文档五处同步（SKILL/specs cli/metadata/semantic-layer/install），golden 夹具 dm.orders→billing.dm.orders 后重捕获（diff 仅 node_id 与 full_table_name）。门禁：ruff check/format --check 全绿、lint-imports 5 kept 0 broken、pytest 966 passed/37 skipped（基线 945/37，+21）；真实 CLI e2e 3 条边与 govio-map/data/meta/RELATES_TO.csv 逐字节一致、两段式补全导出同字节、全不匹配退出 1 且 CSV md5 不变。 round11 Q1 评审处置（9 项，父代理裁决）：❌ 文案改成因中性「关系文件校验失败（存在无法解析的表引用，或没有有效关系）」，cli.md 退出码表两行各写准输出并删自我引用；补两例「N 条有效 + 1 条表名错 → 整份失败、CSV 逐字节不变、退 1」；表引用无法解析的 warning 去掉误导性「跳过」；metric_schema 两个 allOf.if 补 required type（缺 type 不再假阳性要求在 source_tables）+ 用例；补全汇总告警附最多 3 条映射示例（逐条仍走 logger.info，CLI 默认不输出）；文档补录 metric 不做后缀补全、effective_from 空串非法（写 null）、含点表名 4 段以上限制；govio.metadata 导出 RelationshipValidationError。不修：metric 报错包装（nonGoals）、case-only 不匹配文案（存量口径）。门禁 969 passed/37 skipped，真实 CLI 复跑 bad 文件 rc=1 且 CSV md5 不变、三段式与 govio-map/data/meta/RELATES_TO.csv 逐字节一致。",
+        "files": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/metadata/relationship_schema.json",
+          "src/govio/metadata/metric_schema.json",
+          "src/govio/metadata/metric.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/commands.py",
+          "tests/test_relationship.py",
+          "tests/test_metric_loader.py",
+          "tests/test_sample_data_schema.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_export_ids.py",
+          "tests/golden/graphmodel/steps/",
+          "tests/golden/graphmodel/make_csv/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "docs/semantic-layer.md",
+          "docs/install.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/Q1-meta-rel-strict/progress.md",
+          "docs/tasks/Q1-meta-rel-strict/status.json",
+          "src/govio/metadata/__init__.py",
+          "tests/test_lazy_imports.py"
         ]
       },
       {
         "id": "Q2",
         "dir": "docs/tasks/Q2-graph-report-honest",
         "title": "meta graph 导入报告口径诚实化（changes 不误导）+ --only 边表增量 + graph_state 实测计数",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [],
         "batch": 2,
         "goal": "让 import-report.json 的 changes 能真实反映写入/差异（不再出现「added 0/skipped 3 但边其实已写入」或「报告写 added:3 但图里根本没有该边类型」），并给「只刷某张表（如只更新 RELATES_TO 边）」提供轻量入口，避免为 3 条边重导 13 表/116 列/6 指标",
@@ -1721,13 +1752,38 @@
           "docs/specs/metadata.md",
           "skills/govio-meta/SKILL.md",
           "docs/tasks/Q2-graph-report-honest/"
+        ],
+        "pr": 42,
+        "merged": "24b880a",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #42，merge 24b880a；随 PR #45 落 main 7f86f1b）import-report.json 口径诚实化（report_version=2）：保留 changes（仓储视角本会话增量，文档明确 skipped ≠ 未写入图），新增 applied（本次真正交给图 loader 的行数，按实体 + totals + mode；--only 只含所选实体；backend=none 时 null + applied_reason）与 graph_state（写图后实测类型计数 + available/reason/queried_at；Ladybug 在 switch_generation 后锁内用新代路径两语句聚合，FalkorDB 导入后逐类型计数；任何失败降级为 available=false + reason，不抛、不改退出码、不影响报告落盘），summary 补 applied_totals。新增 meta graph --only（逗号分隔/可重复累加，取值限定 graphmodel 实体标签；未知实体列可用清单退 1；与 rebuild/clear 互斥退 1；端点缺失先校验现图（backend=none 回退 output CSV，批 ≤500）→ 硬报错 + 图零改动退 1；--only 跳过 assets 并提示）。仓储侧 peek_changes/take_changes 增加实体过滤，--only 只订阅所选实体、未选中实体增量留给下一次完整报告。round11 Q2 评审 8 项已逐条处置：P1（必修）applied 取数源从仓储 snapshot 改为本轮交给 loader 的 --output 目录（新增 read_applied_frames，import_counts/checks 取数源不变）；P2-2 falkordb_node_ids 改「属性 :ID(<Label>) → 回退 id(n)」两段探测（两条都失败为空集 → 端点门退 1）；P2-3 only_entities 收窄补 discriminating 用例（未选中 Col.csv 追加真新行，图计数不增）；P2-4 负例加代文件清单前后不变断言；P2-5 import-schema 桩记录全部 kwargs 并断言 graph_state 逐字透传；P2-6 补录 metadata.md/skills SKILL.md（父代理授权 Q2 内改 Q1 ownFiles）；minor-7/8 补 cli.md queried_at 与「端点须已在现图」口径。门禁：ruff check/format --check 全绿、lint-imports 5 kept、pytest 991 passed/37 skipped（基线 984/37，+7）。真实 CLI e2e：dirA 全量 → dirB 只放 RELATES_TO.csv → applied 只含 dirB 读到的 RELATES_TO 3 行而 import_counts 仍报仓储 4/17/1；原 --only RELATES_TO 正向 applied 收窄 + graph_state 全量 + assets md5 不变；端点缺失退 1 且 gen 文件清单/CURRENT/报告 md5 全不变（门早于 materialize_new_gen）。",
+        "files": [
+          "src/govio/metadata/import_report.py",
+          "src/govio/metadata/repository.py",
+          "src/govio/graph/graph_state.py",
+          "src/govio/graph/ladybug_loader.py",
+          "src/govio/graph/falkordb_loader.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "tests/test_import_report.py",
+          "tests/test_meta_graph_only.py",
+          "tests/test_import_schema_dispatch.py",
+          "tests/test_graph_state.py",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/Q2-graph-report-honest/progress.md",
+          "docs/tasks/Q2-graph-report-honest/status.json"
         ]
       },
       {
         "id": "Q3",
         "dir": "docs/tasks/Q3-query-error-concise",
         "title": "govio-cli query 错误输出可读化：非法 Cypher 归一为单行原因 + 保留字别名/不存在标签提示",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [],
         "batch": 3,
         "goal": "非法 Cypher（保留字别名、不存在的节点 label/边类型、语法错误）时给出一行可读错误与可操作提示，不向 stdout 甩整段 Python traceback 与 100+ token 期待列表",
@@ -1762,13 +1818,31 @@
           "docs/specs/graph.md",
           "skills/govio-query/SKILL.md",
           "docs/tasks/Q3-query-error-concise/"
+        ],
+        "pr": 43,
+        "merged": "e56a1c8",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #43，merge e56a1c8；随 PR #45 落 main 7f86f1b）govio-cli query 非法 Cypher 归一化：新增清洗单点 govio/graph/error_text.py（describe_cypher_error → <原因, 提示>）。第 2 个提交（评审处置）补齐：① 提示探针句按后端方言分支（backend=ladybug 用 label(n)/label(r)，FalkorDB 用 labels(n)/type(r)，backend=None 不给 Cypher，本机实测 Ladybug 的 type(r) 报 Catalog exception）；② 新增 Binder exception: Cannot find property 分类（属性名拼错 + schema.md 属性清单 + MATCH (n:<Label>) RETURN * LIMIT 1，Ladybug 0.19 实测可用）；③ 修正 ~~~ 指示符行漏过滤；④ 过滤整行引号包裹的 Cypher 回显（回显在错误之前也不进原因）；⑤ 位置补回支持 (line: L, offset: N)/仅 offset/仅 line 三态；⑥ mismatched input 的非标识符 token 降级通用提示；⑦ query() 显式重抛 GovioLockError/GovioLockFatal（预存缺口：通用兜底此前吞成退出码 1），cli.main 恢复 5/6。原有契约不变：stderr ≤2 行（❌ 查询失败: <原因> + 可选   提示: <提示>）、stdout 空、退出码 1、GOVIO_DEBUG=1 回显完整栈帧、完整异常恒 logger.exception 入 ~/.govio/logs/query_*.log；合法查询输出形状、.govio/output-*.json 落盘格式零变化。",
+        "files": [
+          "src/govio/graph/error_text.py",
+          "src/govio/cli/query.py",
+          "tests/test_query_error_text.py",
+          "tests/regression/test_query_cli.py",
+          "tests/test_exit_codes.py",
+          "tests/regression/README.md",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "skills/govio-query/SKILL.md",
+          "docs/tasks/Q3-query-error-concise/progress.md",
+          "docs/tasks/Q3-query-error-concise/status.json"
         ]
       },
       {
         "id": "Q4",
         "dir": "docs/tasks/Q4-meta-rel-datasource",
         "title": "meta rel --datasource：数据源作用域内两段式表名的确定性解析",
-        "status": "pending",
+        "status": "done",
         "dependsOn": [
           "Q3"
         ],
@@ -1807,6 +1881,25 @@
           "skills/govio-meta/SKILL.md",
           "docs/install.md",
           "docs/tasks/Q4-meta-rel-datasource/"
+        ],
+        "pr": 44,
+        "merged": "ea325de",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #44，merge ea325de；随 PR #45 落 main 7f86f1b）meta rel 新增 --datasource <name>：两段式表名（schema.table / 裸 table）在指定数据源作用域内确定性解析，取代 Q1 的全局后缀猜测。解析顺序：a) 全限定名精确命中 → 第一段（数据源）与 --datasource 不一致则报错（表 X 属于数据源 A，与 --datasource B 不一致）；b) 未精确命中时先试 <datasource>.<引用> 精确命中（schema.table 与裸 table 都靠这一步，映射走 logger.info）；c) 仍不命中 → 仅在该数据源作用域内做后缀唯一匹配，0/多候选报错（候选只列该数据源内的表）。不带 --datasource 时走原全局路径，行为与文案逐字节不变（Q1 零回归）。--datasource X 必须存在于 --output 目录 Datasource.csv 的 datasource_name（缺帧 fail-closed 报错），否则 stderr ❌ 数据源 'X' 不存在（可用: …）+ 退 1，不写 CSV。成功文案与 0 关系口径不变。",
+        "files": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_relationship.py",
+          "tests/test_meta_rel_datasource.py",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "docs/tasks/Q4-meta-rel-datasource/progress.md",
+          "docs/tasks/Q4-meta-rel-datasource/status.json"
         ]
       }
     ]
