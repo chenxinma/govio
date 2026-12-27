@@ -1610,7 +1610,11 @@
       "2-zero关系口径": "owner 裁决 A（2026-12-26）：0 个有效关系时不写不动 RELATES_TO.csv（文件不存在则不创建，已存在则逐字节不变），打印 ❌ 一行跳过原因摘要并退出码 1；取证纠正——现有实现在 0 关系时会把 RELATES_TO.csv 落成仅表头（仓储快照删 + export_csv），等于静默抹除既有边，属缺陷，不按「现状行为」保留；tests/test_meta_rel_graph_compat.py::test_rel_export_empty_result_keeps_endpoint_header 按新口径改写（改名并断言文件保持不变）",
       "3-后缀补全范围": "owner 裁决（2026-12-26）：允许补全——schema.table（缺目录段）与裸 table（缺两段）只要在 PhysicalTable.full_table_name 集合中唯一后缀命中即补全，日志显式记录映射（裸表名命中升 warning）；0 命中或多候选一律不猜，报错列候选并退出非零",
       "4-only端点闭包": "owner 裁决（2026-12-26，Q2）：meta graph --only 导入边端点 node_id 在图或 CSV 中缺失时→硬报错、图零改动，提示先不带 --only 跑全量；不做隐式依赖展开",
-      "5-query退出码": "owner 裁决（2026-12-26，Q3）：query 非法 Cypher 退出码维持 1（对 govio-map 等消费方契约不变），输出改为 ≤3 行「❌ 查询失败: <原因>」+ 可操作提示；完整 traceback 仅 GOVIO_DEBUG=1 时输出"
+      "5-query退出码": "owner 裁决（2026-12-26，Q3）：query 非法 Cypher 退出码维持 1（对 govio-map 等消费方契约不变），输出改为 ≤3 行「❌ 查询失败: <原因>」+ 可操作提示；完整 traceback 仅 GOVIO_DEBUG=1 时输出",
+      "6-FalkorDB真机补验（2026-12-27）": "owner 指示「wslc 有 falkordb 镜像，执行端到端测试」。实测（falkordb/falkordb:latest，宿主 16379）确认：graph_state 6 节点 9 边计数与 ladybug 一致；--only RELATES_TO 端点门通过；端点篡改退 1 且图零写入；Q3 三类错误清洗生效（语法错 stderr 2 行 / EXIT=1）。同时推翻两处文档断言并已更正：① bulk(rebuild) 加载后 n.`:ID(<Label>)` 确实是属性（返回 PT…），id(n) 是数字内部 id —— 故 falkordb_node_ids 改为两态（不能可靠取值时返回 None → 端点门报「无法在现图中可靠校验」而非「端点缺失」）；② FalkorDB 对未知 label/边类型不报错而是返回空结果，Q3 的该提示仅 Ladybug 生效；FalkorDB 语法错误位置字段是 pos N 而非 offset N。新增 tests/test_real_falkordb.py（GOVIO_REAL_FALKORDB=1 才跑，默认 skip）。",
+      "7-Q4立项（2026-12-27）": "owner 问「meta rel 指定 datasource 时是否也接受两段式表名」并接受建议，立为 round11 Q4：新增 meta rel --datasource <name>，两段式在指定数据源作用域内确定性解析（精确命中校验来源 → 试 <datasource>.<引用> 精确命中 → 仅该源内后缀唯一匹配）；与控制域矛盾、数据源不存在、缺 Datasource.csv 一律报错退 1；不带旗标行为与 Q1 逐字节一致。",
+      "8-0.9.3仓库记录（2026-12-27）": "owner 澄清「12月23日更新的0.9.3是对的，更新了 onboard 的数据库链接测试方法」并授权落库：0.9.3 已于 2026-12-23T12:21Z 发布到 PyPI（round10 P1 凭据单点化 / P2 连接测试标准化），GitHub Release 跳过 v0.9.3（Release 线 v0.9.2 → v0.9.4）。仓库只落版本同步提交 bf7b816（pyproject + K2 版本清单 6 文件 + uv.lock/uv.lock.pypi 双副本，lock 以 PyPI 标准源 --offline 生成、零镜像源）；docs/release.md 增 v0.9.3（PyPI-only）记录，并注明 v0.9.4 Release note 需并列入 0.9.3 内容。",
+      "9-pytest调用方式（2026-12-27）": "owner 指示记入 AGENTS.md：统一用 uv run -m pytest（裸 uv run pytest 本机报 Failed to canonicalize script path），本地不想改写 uv.lock 用 uv run --no-sync -m pytest；已落 main 5d258d1。"
     },
     "tasks": [
       {
@@ -1624,7 +1628,7 @@
         "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——chocolate_metrics.json 亦已于 2026-12-26 对齐为三段式（保留 formula 字段）并同步替换 chocolate.zip 内条目（.normalized 版缺 formula 字段、已冗余）。另 2026-12-26 对两份 schema 做探针核对：与实际数据/文档/CLI 输出（meta schema 输出逐字节一致）总体符合，但有 4 处「文档写了、schema 没强约束」需一并收口：① 全限定名仅写在 description 无 pattern——两段式 chocolate.fact_sales schema 校验 PASS（正是本次问题被 schema 放过的原因）；② docs/semantic-layer.md 写「derived 指标不可声明 source_tables」但 metric_schema 无约束（derived 带 source_tables PASS）；③ atomic 指标 source_tables: [] 空数组可通过（allOf 仅要求存在该键、缺 minItems: 1）；④ effective_from 的 format: date 不生效（metric.py 调 jsonschema.validate 未传 format_checker，draft-07 下 format 仅注解，not-a-date PASS）。",
         "deliverables": [
           "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
-        "schema 收紧（2026-12-26 探针补录）：src/govio/metadata/relationship_schema.json 的 table_ref.PhysicalTable 与 metric_schema.json 的 source_table.full_table_name 增 pattern \"^[^.]+\\.[^.]+\\.[^.]+$\"（与 description 的全限定 <datasource_name>.<schema>.<table> 一致，未写目录/多段位拦截）；metric_schema.json 增 derived 指标 not:{required:[\"source_tables\"]}（对齐 docs/semantic-layer.md 约束规则）与 atomic source_tables minItems:1；metric.py/_validate_schema（及 relationship.py 同款）传 jsonschema.FormatChecker() 使 effective_from 的 format:date 生效",
+          "schema 收紧（2026-12-26 探针补录）：src/govio/metadata/relationship_schema.json 的 table_ref.PhysicalTable 与 metric_schema.json 的 source_table.full_table_name 增 pattern \"^[^.]+\\.[^.]+\\.[^.]+$\"（与 description 的全限定 <datasource_name>.<schema>.<table> 一致，未写目录/多段位拦截）；metric_schema.json 增 derived 指标 not:{required:[\"source_tables\"]}（对齐 docs/semantic-layer.md 约束规则）与 atomic source_tables minItems:1；metric.py/_validate_schema（及 relationship.py 同款）传 jsonschema.FormatChecker() 使 effective_from 的 format:date 生效",
           "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
           "0 个有效关系时不写不动既有 RELATES_TO.csv（owner 决策 2-零关系口径：文件不存在不创建、已存在逐字节不变；纠正现有实现 0 关系即落表头=静默抹除的缺陷）",
           "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为 + Metric/Relationship Schema 小节补 pattern/derived 禁 source_tables/atomic minItems/format 校验口径）；docs/semantic-layer.md 约束规则标注哪些已由 schema 强制；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
@@ -1638,7 +1642,7 @@
           "歧义输入（同一表名跨数据源/多候选）不自动补全而是报错列候选（新增用例）",
           "tests/test_relationship.py、tests/test_meta_rel_graph_compat.py 既有断言零回归或按新口径显式同步；ruff check / ruff format --check / pytest tests/ 全绿",
           "SKILL.md / docs/specs/cli.md / docs/specs/metadata.md 同步；真实数据端到端复跑通过",
-        "schema 收紧四项均有负向用例锁定：两段式 PhysicalTable/full_table_name 校验失败并提示全限定名、derived 声明 source_tables 失败、atomic source_tables=[] 失败、effective_from 非法日期失败；既有 5 份样例数据文件（chocolate_relationships(.normalized)、chocolate_metrics(.normalized)、metrics_sales_compass）全部 PASS 新 schema"
+          "schema 收紧四项均有负向用例锁定：两段式 PhysicalTable/full_table_name 校验失败并提示全限定名、derived 声明 source_tables 失败、atomic source_tables=[] 失败、effective_from 非法日期失败；既有 5 份样例数据文件（chocolate_relationships(.normalized)、chocolate_metrics(.normalized)、metrics_sales_compass）全部 PASS 新 schema"
         ],
         "nonGoals": [
           "不改 relationship/metric JSON schema 的根结构与 version（仍为 1.0、表引用/列名仍为字符串）；仅按本轮探针补 pattern 与条件约束（见 deliverables schema 收紧条目）",
@@ -1758,6 +1762,51 @@
           "docs/specs/graph.md",
           "skills/govio-query/SKILL.md",
           "docs/tasks/Q3-query-error-concise/"
+        ]
+      },
+      {
+        "id": "Q4",
+        "dir": "docs/tasks/Q4-meta-rel-datasource",
+        "title": "meta rel --datasource：数据源作用域内两段式表名的确定性解析",
+        "status": "pending",
+        "dependsOn": [
+          "Q3"
+        ],
+        "batch": 4,
+        "goal": "给 meta rel 增加 --datasource <name>，使 schema.table / 裸 table 在指定数据源作用域内被确定性解析（取代全局后缀猜测），跨源矛盾与数据源不存在均硬报错",
+        "background": "Q1 起 meta rel 对两段式表名做全局唯一后缀补全：同一 schema.table 在多数据源共存目录（如 govio-map 的 4 数据源）会多候选报错，且隐式补全对用户不可预期；给显式数据源作用域即可消歧。owner 2026-12-27 接受并立为 Q4。",
+        "deliverables": [
+          "RelationshipLoader 新增 keyword-only datasource；解析顺序 a) 精确命中则校验首段数据源、不一致报错 b) 未命中先试 <datasource>.<引用> 精确命中 c) 仅该源内后缀唯一匹配，0/多候选报错（候选只列该源内表）",
+          "step_rel_export(datasource=None) + cmd_rel/paser 装配 --datasource；数据源不在 Datasource.csv → ❌ 数据源不存在（列出可用）退 1；--output 缺 Datasource.csv → fail-closed 退 1（不静默降级为全局解析）",
+          "不带 --datasource 的行为（全局唯一后缀补全 / 0-关系不动 CSV + 退 1 / 成功文案）逐字节不变",
+          "文档同步：docs/specs/cli.md（参数表/解析顺序/错误分支/退出码）、docs/specs/metadata.md（构造签名 + 作用域解析小节）、skills/govio-meta/SKILL.md、docs/install.md 可选用法"
+        ],
+        "acceptance": [
+          "--datasource chocolate + 两段式 3 条 → 导出 3 条，产物与三段式版本及 govio-map/data/meta/RELATES_TO.csv 逐字节一致",
+          "多数据源 fixture：不带旗标多候选退 1；--datasource 分别选中各自数据源的表",
+          "三段式与作用域矛盾 / 数据源不存在 / 缺 Datasource.csv → 均不写 CSV 且退 1，文案可区分",
+          "不带 --datasource 的 Q1 用例零回归；门禁三连全绿"
+        ],
+        "nonGoals": [
+          "不做跨数据源自动推断（不给作用域就仍按 Q1 口径报多候选，不猜）",
+          "不改 RELATES_TO.csv 格式、node_id 算法与 meta graph 行为",
+          "不对指标（metric）链路做同款作用域解析（后续如需另立项）"
+        ],
+        "risks": [
+          "--output 缺 Datasource.csv 时选 fail-closed，会拒绝「历史手工 CSV 目录 + --datasource」组合；如确有需要应显式先跑 meta meta",
+          "作用域补全沿用 Q1 汇总告警，同一表引用多次出现会在示例里重复（文案未新增）"
+        ],
+        "ownFiles": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "docs/tasks/Q4-meta-rel-datasource/"
         ]
       }
     ]
