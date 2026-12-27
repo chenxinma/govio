@@ -4,15 +4,11 @@ govio 的版本发布 = **git tag + GitHub Release（四资产）+ PyPI**。本�
 
 > PyPI 发布由 **owner 手工执行**（`uv publish`），agent 不代发、本机也不存发布凭据。
 
-## 待发版本：v0.9.4（round11）
+## 最近一次发版：v0.9.4（round11）
 
-round11（Q1 meta rel 严格校验 / Q2 报告诚实化 + `--only` / Q3 query 错误可读化 / Q4 `meta rel --datasource`）已全部落 main（PR #41 + #45）。
-升版/打 tag/发 Release/PyPI 仍归 owner，准备材料已备好：
-
-- `docs/tasks/round11-release/release-notes-0.9.4-draft.md` — Release note 草稿（**含必须并列入的 0.9.3 PyPI-only 两节**）
-- `docs/tasks/round11-release/checklist-0.9.4.md` — 逐项核对（9 文件升版 + lock 双源纪律 + 四资产 + tag/Release + PyPI + 发布后验证）
-
-发布后在本文件末尾补「v0.9.4 实测记录（参照）」段，并把本行块改为 v0.9.5 待发（或删除）。
+GitHub Release 已发（tag `v0.9.4` @ `b5bcd0e`，Latest，四资产齐）；实测记录见文末「v0.9.4 实测记录（参照）」。
+发版材料归档在 `docs/tasks/round11-release/`（`release-notes-0.9.4-draft.md`、`checklist-0.9.4.md`）。
+PyPI `0.9.4` 待 owner 手工 `uv publish`。
 
 ## 1. 前置检查
 
@@ -190,3 +186,14 @@ curl -s https://pypi.org/pypi/govio/json | jq -r .info.version
 - 仓库侧只落一条**版本同步提交**（`pyproject.toml` + `uv.lock`/`uv.lock.pypi` 双副本 + 版本清单 6 文件），使 git 可追溯 0.9.3 对应提交，并让 `docs/specs/README.md` 的 Version 与 PyPI 对齐
 - 内容（round10）：P1 凭据单点化（`crypto.extract_and_encrypt` / `resolve_credential`，运行期改用 SQLAlchemy URL 对象建连、明文密码不进 URL 字符串；`onboard --password` 特殊字符不编码 bug 修复）、P2 连接测试标准化（`src/govio/dbtest.py` 的 `test_connection`、`DatabaseManager.ping`、`onboard --test-datasource` 只测不落盘、交互流添加即测）
 - 备注：`v0.9.4` 的 Release note 需把 0.9.3（PyPI-only）这两项一并列出，避免只看 GitHub Release 的用户漏掉
+
+## v0.9.4 实测记录（参照）
+
+- tag `v0.9.4` @ `b5bcd0e`（轻量 tag，`chore(release): 升版 0.9.4`）；Release 为 **Latest**，`isDraft=false`、`isPrerelease=false`、`targetCommitish=main`
+- 四资产 SHA256 / 字节：`govio-0.9.4-py3-none-any.whl` `1d29981f…`（220,261 B）、`govio-0.9.4.tar.gz` `e599808b…`（4,227,215 B）、`govio-skills.zip` `d1eda154…`（64,768 B / **21 条目**，含 `skills/govio-observe/assets/visualize-relations-schema.json`、不含 `skills/govio/assets/`）、`chocolate.zip` `b25e53c6…`（5,802,805 B，比 v0.9.1 的 5,802,728 B 略大——样例 `chocolate_relationships.json` / `chocolate_metrics.json` 已对齐三段式并重新打包）
+- 下载回验（经代理）：四资产从 Release 下载后 SHA256 与本地构建**逐一相等**；`unzip -t chocolate.zip` 无错；`govio-skills.zip` 21 条目
+- 构建：干净检出（`git clone --depth 1 --branch v0.9.4`）内 `uv build` + `uv run package_skills.py`；sdist 抽查无 `data/`、`.venv/`、`.delta/` 残留
+- 安装自检：临时 venv `uv pip install govio-0.9.4-py3-none-any.whl` → `govio-cli -V` = `govio 0.9.4`
+- 测试基线：**1045 passed / 41 skipped**（round10 基线 945/37；新增 100 个用例，integration 默认 skip）
+- 范围 `v0.9.2...v0.9.4`（**跳过 v0.9.3 tag**）：0.9.3 于 2026-12-23 直发 PyPI、无 tag/Release（见上文「v0.9.3（PyPI-only）」），故本区间提交包含 round10 P1/P2、0.9.3 版本同步、round11 Q1–Q4（PR #41/#42/#43/#44 + 收口 PR #45）
+- 备注：Release notes 已把 0.9.3（PyPI-only）的凭据单点化与连接测试标准化并入，避免只看 GitHub Release 的用户漏掉；PyPI `0.9.4` 待 owner `uv publish dist/govio-0.9.4*`
