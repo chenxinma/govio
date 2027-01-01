@@ -55,7 +55,7 @@ class RelationExplorer:
 
                     if source_values and target_values:
                         overlap = len(source_values & target_values)
-                        ratio = overlap / len(source_values) if source_values else 0
+                        ratio = overlap / len(source_values)
 
                         if ratio > 0.5:
                             relations.append(

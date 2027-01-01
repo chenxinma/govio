@@ -234,17 +234,16 @@ class DataFrameProfiler:
 
         columns = [self._column_evidence(scanned, col, truncated) for col in df.columns]
         if scanned_rows == 0:
-            # 0 行扫描无观测，不产出推断类证据
-            return {
-                "row_count": row_count,
-                "scanned_rows": scanned_rows,
-                "truncated": truncated,
-                "pair_evidence_skipped": pair_skipped,
-                "columns": columns,
-                "candidate_keys": [],
-                "functional_dependencies": [],
-                "fk_fanout": [],
-            }
+            # 0 行扫描无观测，不调用推断逻辑，也不产出推断类证据。
+            candidate_keys = []
+            functional_dependencies = []
+            fk_fanout = []
+        else:
+            candidate_keys = self._candidate_keys(scanned, truncated, pair_skipped)
+            functional_dependencies = self._functional_dependencies(
+                scanned, truncated, pair_skipped
+            )
+            fk_fanout = self._fk_fanout(scanned, truncated)
 
         return {
             "row_count": row_count,
@@ -252,11 +251,9 @@ class DataFrameProfiler:
             "truncated": truncated,
             "pair_evidence_skipped": pair_skipped,
             "columns": columns,
-            "candidate_keys": self._candidate_keys(scanned, truncated, pair_skipped),
-            "functional_dependencies": self._functional_dependencies(
-                scanned, truncated, pair_skipped
-            ),
-            "fk_fanout": self._fk_fanout(scanned, truncated),
+            "candidate_keys": candidate_keys,
+            "functional_dependencies": functional_dependencies,
+            "fk_fanout": fk_fanout,
         }
 
     def _column_evidence(

@@ -41,3 +41,25 @@ def test_create_falkordb_missing_field():
 
     with pytest.raises(ValueError, match="FalkorDB 配置缺少 'port' 字段"):
         GraphFactory.create(config)
+
+
+def test_create_falkordb_passes_validated_fields(monkeypatch):
+    """FalkorDB 三项必填配置原样传给构造器。"""
+    import govio.core.graph_factory as graph_factory
+
+    seen = {}
+
+    class StubFalkorDBGraph:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(graph_factory, "FalkorDBGraph", StubFalkorDBGraph)
+    config = {
+        "backend": "falkordb",
+        "falkordb": {"host": "db.internal", "port": 6380, "graph": "governed"},
+    }
+
+    result = GraphFactory.create(config)
+
+    assert isinstance(result, StubFalkorDBGraph)
+    assert seen == {"graph": "governed", "host": "db.internal", "port": 6380}

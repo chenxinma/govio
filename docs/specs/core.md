@@ -18,6 +18,7 @@ GraphFactory.create(config: dict[str, Any], *, read_only: bool = True) -> Falkor
 
 - `backend`: `"falkordb"` or `"ladybug"` (required)
 - `graph.falkordb.host`, `graph.falkordb.port`, `graph.falkordb.graph`: required if backend is falkordb
+- 三项 FalkorDB 字段先完成必需校验，再原样传给构造器；缺失字段的 `ValueError` 不变，Ladybug 的可选默认值保持独立
 - `graph.ladybug.db_path`: required if backend is ladybug
   - `graph.ladybug.buffer_pool_size`: optional (default 256MB)
   - `graph.ladybug.max_db_size`: optional (default 1GB)
@@ -66,6 +67,8 @@ For each Datasource (`OWNS` edge), queries tables and columns, writes `names/{na
 `sql_builder.py`
 
 Assembles metric query SQL from structured JSON specifications. Supports atomic metrics (direct table queries) and derived metrics (CTE-based combinations).
+
+内部 `_get_cte_name(metric)` 仅根据指标类型取 CTE 名称，不接收表分组状态；公开签名、生成 SQL 与错误契约不变。
 
 ### Core Function
 

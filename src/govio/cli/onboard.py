@@ -31,9 +31,7 @@ def validate_csv_directory(csv_dir: Path) -> bool:
     if not csv_dir.exists() or not csv_dir.is_dir():
         return False
 
-    required_files = ["PhysicalTable.csv"]
-
-    return all((csv_dir / filename).exists() for filename in required_files)
+    return (csv_dir / "PhysicalTable.csv").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -139,6 +137,36 @@ def _encrypt_url_password(url: str) -> dict[str, Any]:
     return extract_and_encrypt(url)
 
 
+def _validate_password_url(url: str) -> None:
+    """校验独立密码对应的 URL：拒绝内嵌密码和缺失 username 的形态。"""
+    _, existing = parse_password_from_url(url)
+    if existing:
+        raise ValueError("URL 中已包含密码，请勿同时使用 --password")
+
+    # 无 username 的 URL 经 URL.set(password=...) 回填后，SQLAlchemy 会静默丢弃密码；
+    # 建连会退化为难解的默认用户认证，故在配置入口拒绝。函数内导入保持惰性依赖。
+    from sqlalchemy.engine import make_url
+
+    try:
+        parsed = make_url(url)
+    except Exception:
+        # from None 不保留可能内嵌原始 URL 的异常链；报错文案经 mask_password 兜底。
+        raise ValueError(
+            mask_password(
+                f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
+                None,
+            )
+        ) from None
+    if not parsed.username:
+        # 打码键取 make_url 解析出的 password，覆盖预检正则失配的边缘形态。
+        raise ValueError(
+            mask_password(
+                f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
+                parsed.password,
+            )
+        )
+
+
 def _apply_add_datasource(
     config: dict[str, Any],
     name: str,
@@ -170,42 +198,9 @@ def _apply_add_datasource(
         raise ValueError(f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）")
 
     if password:
-        # 独立密码路径：校验 URL 不含密码后独立加密存储（不再拼接 URL）。
-        # 原 _attach_password 把 --password 直接拼进 URL 再被正则拆出（先拼后拆
-        # 绕路），且不做 percent-encoding——密码含 @ : / # % 或非 ASCII 时产出
-        # 坏 URL（真 bug）。现独立存 encrypted_password，建连时由
+        # 独立密码先统一预检，随后单独加密存储；建连时由
         # crypto.resolve_credential 经 URL.set(password=...) 回填，特殊字符往返无损。
-        _, existing = parse_password_from_url(url)
-        if existing:
-            raise ValueError("URL 中已包含密码，请勿同时使用 --password")
-        # userinfo 校验（PR #39 评审 Finding 1，文案沿旧 _attach_password 口径）：
-        # 无 username 的 URL 经 URL.set(password=...) 回填后 password 属性虽保留，
-        # str()/render_as_string() 却静默丢弃（SQLAlchemy 行为，owner 实测）——
-        # observe 链 pymysql 收 user=None、import-schema 链兜到默认用户认证，
-        # 均产生难解失败，故在配置入口拒绝。make_url 函数内导入（owner 决策 5）。
-        from sqlalchemy.engine import make_url
-
-        try:
-            parsed = make_url(url)
-        except Exception:
-            # 解析失败转可读报错、不抛堆栈（from None 断链）。URL 已过「不含
-            # 密码」预检，文案内嵌原 URL 无凭据泄漏（PR #39 评审注记）；
-            # mask_password 兜底（预检正则对边缘形态失配时尽力打码）
-            raise ValueError(
-                mask_password(
-                    f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
-                    None,
-                )
-            ) from None
-        if not parsed.username:
-            # 打码键用 make_url 解析出的 password：覆盖预检正则失配的边缘形态
-            # （如 mysql://:pw@h 空用户名带密码，见 progress.md 遗留风险 Finding 4）
-            raise ValueError(
-                mask_password(
-                    f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
-                    parsed.password,
-                )
-            )
+        _validate_password_url(url)
 
     datasources: dict[str, Any] = dict(config.get("datasources") or {})
     if name in datasources and not overwrite:
@@ -597,36 +592,11 @@ def onboard_test_datasource_cli(
     if not url:
         _fail("--test-datasource 需同时提供 --url")
     if password:
-        # 与 _apply_add_datasource 同款校验（含 PR #39 恢复的 userinfo 校验，
-        # PR #40 评审 minor 2 补齐另一半）：URL 已含密码拒绝独立 --password；
-        # 无 username 的 URL 经 URL.set(password=...) 回填后 str()/render 会
-        # 静默丢弃密码（SQLAlchemy 行为，owner 实测）产生难解认证失败，
-        # 测试入口同样拒绝
-        _, embedded = parse_password_from_url(url)
-        if embedded:
-            _fail("URL 中已包含密码，请勿同时使用 --password")
-        from sqlalchemy.engine import make_url
-
+        # 与添加数据源共用同一预检；本入口只把 ValueError 转为 stderr 与退出码 1。
         try:
-            parsed = make_url(url)
-        except Exception:
-            # 解析失败转可读报错退出（不抛堆栈）。URL 已过「不含密码」预检，
-            # 文案内嵌原 URL 无凭据泄漏；mask_password 兑底（预检正则对边缘
-            # 形态失配时尽力打码），文案与 _apply_add_datasource 一致
-            _fail(
-                mask_password(
-                    f"URL 格式无效: {url}（需包含协议前缀，如 mysql+pymysql://）",
-                    None,
-                )
-            )
-        if not parsed.username:
-            # 打码键用 make_url 解析出的 password：覆盖预检正则失配的边缘形态
-            _fail(
-                mask_password(
-                    f"URL 不含用户信息(@)，无法通过 --password 嵌入密码: {url}",
-                    parsed.password,
-                )
-            )
+            _validate_password_url(url)
+        except ValueError as e:
+            _fail(str(e))
     try:
         parsed_args = parse_cli_connect_args(connect_args)
     except ValueError as e:

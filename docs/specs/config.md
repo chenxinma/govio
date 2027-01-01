@@ -70,6 +70,8 @@ datasources:
 `str()`/`repr()` 自动打码（`***`），`create_engine(URL 对象)` 不再经手明文密码字符串；
 `onboard --password` 不再拼接 URL（旧 `_attach_password` 对特殊字符密码不编码直接拼接，
 已删除）。报错文本仍由 `mask_password` 兜底脱敏（驱动层异常不受 URL 对象打码保护）。
+添加数据源与 `onboard --test-datasource` 的独立密码 URL 预检复用 `onboard._validate_password_url`，
+拒绝规则与脱敏文案一致；两入口分别保留 `ValueError` 与 stderr/退出码 1 的边界。
 `make_url` 在 `resolve_credential` 内为函数内导入（基座层不新增模块级 sqlalchemy 依赖，
 import-linter 契约不变）。
 

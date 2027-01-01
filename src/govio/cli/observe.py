@@ -459,7 +459,7 @@ def observe():
                     args.sql,
                     datasource=args.datasource,
                     memory=args.memory,
-                    output=getattr(args, "output", None),
+                    output=args.output,
                 )
             case "release":
                 if not args.all and not args.name:

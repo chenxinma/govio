@@ -371,7 +371,9 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 - `relationships` 非空但 0 条有效关系（表引用/列全部不匹配），此时 `reasons` 含首个未匹配表名与候选
 
 `validate_table_and_columns` 用**补全后的全限定名**做列校验与 `ID` 解析；拒绝原因（表/列/结构）
-统一累计到 `loader._rejections`（同一原因只记一次），供 CLI 打印摘要。
+统一累计到 `loader._rejections`（同一原因只记一次），供 CLI 打印摘要。`source` / `target`
+的列归一化与 ID 解析由内部 `_validate_endpoint_columns` 共用，仍按 source 后 target 的顺序执行；
+失败不回滚先前端点的内存修改，失败端点不写 ID，既有告警与拒绝原因不变。
 
 ### Convenience Function
 
