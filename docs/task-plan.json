@@ -2,7 +2,7 @@
   "name": "govio-evolution",
   "version": 2,
   "created": "2026-10-30",
-  "updatedAt": "2027-01-01T10:20:30+08:00",
+  "updatedAt": "2027-01-01T11:54:35+08:00",
   "archive": {
     "file": "docs/task-archive.json",
     "batchCount": 1,
@@ -49,7 +49,56 @@
       "note": "全量整合、路线图修正与最终验证，依赖前两批全部完成"
     }
   ],
-  "tasks": [],
+  "tasks": [
+    {
+      "id": "B3",
+      "dir": "docs/tasks/B3-distribution-ci",
+      "title": "CI 扩展：打包产物一致性 + 分发壳层构建校验",
+      "priority": "中",
+      "why": "现有门禁只覆盖 python lint/test。可加：三支打包脚本实跑并校验产物结构与注入版本；packaging/pi 的 TS 语法校验；packaging/deepseek 的 npm install + npx tsc -p . 零错误；干净检出下 govio-skills.zip 条目数断言（防 K3 类回归）。",
+      "dependsOn": [],
+      "status": "done",
+      "branch": "chenxinma/govio-next-task",
+      "implementationCommit": "4805c861f8aceac88339e6fc888f15c7d44c7370",
+      "initialRecordCommit": "201cdf84c0977665eaa5148fcbe6c702d9808876",
+      "integratedSlimCommit": "e44ae19797bc9f5505c02269d6975425172d7229",
+      "integrationCommit": "3938f41c23a6fee7ca61fd448537b47d3b478ba1",
+      "completedAt": "2027-01-01T11:54:35+08:00",
+      "summary": "B3 分发 CI 与 21 条目打包契约已实现，并与固定精简提交 e44ae19 本地整合；联合全量 1052 passed / 47 skipped，B3 与精简新增用例、四门禁、构建及 TypeScript 检查全绿。仅记 done，未置 accepted、未归档；仅整合固定 e44ae19，不含尚未完成的精简深化结果。",
+      "files": [
+        ".github/workflows/ci.yml",
+        "tests/test_distribution_ci.py",
+        "docs/specs/README.md",
+        "docs/roadmap.md",
+        "docs/tasks/B3-distribution-ci/FRD.md",
+        "docs/tasks/B3-distribution-ci/progress.md",
+        "docs/tasks/B3-distribution-ci/status.json",
+        "docs/task-plan.json"
+      ],
+      "baseline": {
+        "baseCommit": "04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705",
+        "preB3Pytest": "1039 passed, 47 skipped",
+        "b3OnlyCommit": "201cdf84c0977665eaa5148fcbe6c702d9808876",
+        "b3OnlyPytest": "1043 passed, 47 skipped",
+        "jointMergeCommit": "3938f41c23a6fee7ca61fd448537b47d3b478ba1"
+      },
+      "evidence": {
+        "pytest": "1052 passed, 47 skipped",
+        "b3AndExistingPackagingTests": "20 passed",
+        "slimCharacterizationTests": "9 passed",
+        "ruffCheck": "passed",
+        "ruffFormat": "147 files already formatted",
+        "importLinter": "5 kept, 0 broken",
+        "dataModel": "no drift",
+        "build": "govio-0.9.4 wheel and sdist built",
+        "typeScript": "pi valid/invalid exit 0/1; DeepSeek strict valid/invalid exit 0/2, generated lib content matches tracked build",
+        "treeVerification": "B3 paths and fixed e44ae19 paths preserved exactly in integrated tree",
+        "remoteCI": "not triggered",
+        "actionlint": "unavailable locally; YAML parsed and workflow commands executed",
+        "progress": "docs/tasks/B3-distribution-ci/progress.md"
+      }
+    }
+  ],
 
   "archivedTaskCount": 7,
 
@@ -275,12 +324,6 @@
       "title": "ruff 升级到 0.16/0.17 并全仓重排",
       "priority": "低",
       "why": "现锁 <0.16 是为了 format 门禁稳定。升级需单独 PR：改上限 -> uv run ruff format . -> 审阅 diff（0.16+ 文件发现范围从 108 扩到 213，会纳入此前未被检查的文件）-> 跑全量测试 -> 同步更新 lock。"
-    },
-    {
-      "id": "B3",
-      "title": "CI 扩展：打包产物一致性 + 分发壳层构建校验",
-      "priority": "中",
-      "why": "现有门禁只覆盖 python lint/test。可加：三支打包脚本实跑并校验产物结构与注入版本；packaging/pi 的 TS 语法校验；packaging/deepseek 的 npm install + npx tsc -p . 零错误；干净检出下 govio-skills.zip 条目数断言（防 K3 类回归）。"
     },
     {
       "id": "B4",

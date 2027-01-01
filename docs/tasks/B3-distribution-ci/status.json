@@ -1,8 +1,33 @@
 {
   "task": "B3",
   "status": "done",
-  "summary": "B3 独立 distribution CI 与 4 项打包契约回归完成：三支打包脚本实跑、产物内容/默认与覆盖版本/重复构建一致、skills zip 21 条目正反门禁、pi TS 语法与 DeepSeek strict 编译均验收；实现提交 4805c86 的真实干净 clone 全量 1043 passed / 47 skipped，构建与规格门禁通过且最终工作区干净。",
-  "completedAt": "2027-01-01T11:49:19+08:00",
+  "summary": "B3 分发 CI 与 21 条目打包契约已实现，并与固定精简提交 e44ae19 在 3938f41 本地整合；联合全量 1052 passed / 47 skipped，B3 与精简新增用例、四门禁、构建及 TypeScript 检查通过。仅整合固定 e44ae19，不含尚未完成的精简深化结果。",
+  "initialCompletedAt": "2027-01-01T11:49:19+08:00",
+  "completedAt": "2027-01-01T11:54:35+08:00",
+  "branch": "chenxinma/govio-next-task",
+  "implementationCommit": "4805c861f8aceac88339e6fc888f15c7d44c7370",
+  "initialRecordCommit": "201cdf84c0977665eaa5148fcbe6c702d9808876",
+  "integratedSlimCommit": "e44ae19797bc9f5505c02269d6975425172d7229",
+  "integrationCommit": "3938f41c23a6fee7ca61fd448537b47d3b478ba1",
+  "baseline": {
+    "baseCommit": "04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705",
+    "preB3Pytest": "1039 passed, 47 skipped",
+    "b3OnlyPytest": "1043 passed, 47 skipped"
+  },
+  "evidence": {
+    "jointPytest": "1052 passed, 47 skipped",
+    "b3AndExistingPackagingTests": "20 passed",
+    "slimCharacterizationTests": "9 passed",
+    "ruffCheck": "passed",
+    "ruffFormat": "147 files already formatted",
+    "importLinter": "5 kept, 0 broken",
+    "dataModel": "no drift",
+    "build": "govio-0.9.4 wheel and sdist built",
+    "typeScript": "pi valid/invalid exit 0/1; DeepSeek strict valid/invalid exit 0/2, generated lib content matches tracked build",
+    "treeVerification": "B3 paths and fixed e44ae19 paths preserved exactly",
+    "remoteCI": "not triggered",
+    "actionlint": "unavailable locally; YAML parsed and workflow commands executed"
+  },
   "files": [
     ".github/workflows/ci.yml",
     "tests/test_distribution_ci.py",
@@ -10,6 +35,7 @@
     "docs/roadmap.md",
     "docs/tasks/B3-distribution-ci/FRD.md",
     "docs/tasks/B3-distribution-ci/progress.md",
-    "docs/tasks/B3-distribution-ci/status.json"
+    "docs/tasks/B3-distribution-ci/status.json",
+    "docs/task-plan.json"
   ]
 }

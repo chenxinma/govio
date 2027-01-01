@@ -2,9 +2,10 @@
 
 ## 目标与范围
 
-实施 backlog B3，不启动其他 backlog。选择依据与范围见 [FRD.md](FRD.md)。运行期业务源码、分发
-壳层源码、skills、依赖与版本均不修改；不 push、不建 PR、不合并、不发布，也不直接修改
-`docs/task-plan.json`（按 `docs/tasks/README.md` 留给编排侧 recorder）。
+实施 backlog B3，不启动其他 backlog。选择依据与范围见 [FRD.md](FRD.md)。B3 独立实现未修改
+运行期业务源码、分发壳层源码、skills、依赖与版本；不 push、不建 PR、不合并到 main、不发布。
+初始交付按 `docs/tasks/README.md` 未直接修改 `docs/task-plan.json`；后续任务
+`task_7dd0e6a5b32c` 明确授权本轮履行 recorder 职责，因此仅在联合回归通过后回写 B3 记账。
 
 ## 已实施内容
 
@@ -25,6 +26,7 @@
 - `docs/specs/README.md`
 - `docs/roadmap.md`
 - `docs/tasks/B3-distribution-ci/FRD.md` / `progress.md` / `status.json`（新增）
+- `docs/task-plan.json`（仅在 `task_7dd0e6a5b32c` 授权下回写 B3 的 recorder 记账）
 
 ## 验证记录
 
@@ -99,6 +101,48 @@
   `core.autocrlf=false`，与新增 Ubuntu distribution job 的 LF 检出一致，全部通过后工作区干净。
   未改壳层源码或放宽任何断言。
 
+## 固定精简提交整合（task_7dd0e6a5b32c）
+
+- 固定输入：B3 分支 HEAD `201cdf84c0977665eaa5148fcbe6c702d9808876`；精简分支的固定、已验收提交
+  `e44ae19797bc9f5505c02269d6975425172d7229`。未读取精简 worktree 的未提交内容。
+- 在现有 `chenxinma/govio-next-task` 分支执行 `git merge --no-ff <固定完整哈希>`，生成清晰本地提交
+  `3938f41c23a6fee7ca61fd448537b47d3b478ba1`；双亲为 `201cdf84c0977665eaa5148fcbe6c702d9808876`
+  与 `e44ae19797bc9f5505c02269d6975425172d7229`，合并基点 `04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705`。
+- ort 合并无冲突，保留 B3 打包回归/CI 与精简的 16 个文件（行为不变收敛、characterization 与 specs）。
+  在合并提交 3938f41 上，固定精简路径相对 e44ae19、B3 既有路径相对 201cdf8 的 `git diff --exit-code`
+  均为 0，两个实现提交均为 HEAD 祖先。
+
+## 联合回归（整合提交 3938f41）
+
+- `uv run --no-sync -m pytest tests/ -q`：**1052 passed, 47 skipped**；既有 pandas FutureWarning 仍在，
+  无新增失败。较 B3 独立交付 1043/47 增加固定精简的 9 个新增用例。
+- `uv run --no-sync -m pytest tests/test_distribution_ci.py tests/test_package_pi_extension.py tests/test_package_harness_plugin.py -q`：
+  **20 passed**。
+- 定向运行精简新增 characterization（explorer 空值两例、GraphFactory 必填字段透传、onboard 密码预检三例、
+  relationship 两端点就地归一与失败保留）：`uv run --no-sync -m pytest <五个指定节点> -q`，**9 passed**。
+- `uv run --no-sync ruff check .`：通过；`uv run --no-sync ruff format --check .`：147 files already formatted；
+  `uv run --no-sync lint-imports`：**5 kept, 0 broken**；`uv run --no-sync python -m govio.graphmodel --check`：无漂移。
+- `env -u UV_DEFAULT_INDEX uv build --out-dir .delta/b3-integration/dist`：成功生成
+  `govio-0.9.4-py3-none-any.whl` 与 `govio-0.9.4.tar.gz`，wheel METADATA 版本正确；构建后恢复 PyPI lock，
+  `git diff -- uv.lock` 为空。
+- TypeScript 正反验收：pi 正常/临时错误语法 exit 0/1；DeepSeek 既有 devDependencies 的 npm install 与
+  strict tsc exit 0，新生成 lib 与入仓构建内容一致，临时错误语法 exit 2。临时目录不写回项目源码。
+- workflow YAML 与 task-plan JSON 解析通过，B3/固定精简文件树核对均 exit 0，`git diff --check` 通过。
+  actionlint 本机不可用，远端 CI 按任务要求未触发；未安装无关工具，未降低测试标准。
+
+## recorder 记账（2027-01-01T11:54:35+08:00）
+
+- 仅在上列联合回归通过后，按本轮明确授权回写 `docs/task-plan.json`：B3 从 backlog 移入根级 `tasks[]`，
+  保留原 title/priority/why，新增 dir、done 状态、summary、files、completedAt、implementation/integration
+  提交、baseline 与 evidence；顶层 updatedAt 更新为本次记账时间。
+- 必要基线已记录：基点 04ac8bc 的 1039/47 → B3 独立交付 201cdf8 的 1043/47 → 与固定 e44ae19 在
+  3938f41 联合回归的 1052/47。
+- `docs/tasks/B3-distribution-ci/status.json` 同步为联合验收后的 done 状态与证据。仅记 done，未置 accepted；
+  未写或修改 `docs/task-archive.json`，归档计数/批次/时间不变。
+- 仅改变 B3 的计划位置与记账内容；B1/B2/B4/B5/B6/B7/B8 原样保留，roadmap 本轮零修改。
+- 本轮只整合明确固定的 e44ae19，精简深化仍在进行；后续固定提交需由协调侧再次通知，不把未确定 HEAD
+  或尚未完成的深化结果写入本次验收。
+
 ## 实现过程说明
 
 首轮新增负向用例在构造期望内容时先读取已临时删除的资源，得到 FileNotFoundError；调整为先检查 zip
@@ -107,11 +151,12 @@
 
 ## 本地分支与交付边界
 
-- 独立 worktree：`D:/Work/orca/workspaces/govio/govio-next-task`。
-- 分支：`chenxinma/govio-next-task`；创建时基点与本地 main 均为 `04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705`。
-- 实现提交：`4805c861f8aceac88339e6fc888f15c7d44c7370`（`test(ci): 扩展分发产物与壳层构建验收（B3）`）。
-- 本提交仅补最终验收记录与 `status.json=done`；最终 HEAD 以交付汇报为准。
-- 未 push、未建 PR、未合并、未升版、未发布、未改 `docs/task-plan.json`；没有重复归档历史任务。
+- 独立 worktree：`D:/Work/orca/workspaces/govio/govio-next-task`；分支仍为 `chenxinma/govio-next-task`。
+- B3 实现/初始记账：`4805c861f8aceac88339e6fc888f15c7d44c7370` / `201cdf84c0977665eaa5148fcbe6c702d9808876`；
+  固定精简输入：`e44ae19797bc9f5505c02269d6975425172d7229`；本地合并：`3938f41c23a6fee7ca61fd448537b47d3b478ba1`。
+- 本提交仅补 B3 recorder 记账与整合验收记录；最终 HEAD 以本轮交付汇报为准。
+- 未修改 main 或精简 worktree，未 push、未建 PR、未合并到 main、未升版、未发布；没有重复归档历史任务。
+- 当前整合仅到固定 e44ae19，精简深化仍在进行，后续固定提交需协调侧再次通知。pi 宿主安装/升级、
+  DSH 安装/卸载与 npm 发布仍属既有待实测事项，不记为本次已验证。
 - 远端 CI 按任务要求未触发，actionlint 本机不可用；workflow 已通过 PyYAML 解析、命令逐项实跑与
-  setup-node v7 tag 只读核对。pi 宿主安装/升级、DSH 安装/卸载与 npm 发布仍属既有待实测事项，
-  不记为本次已验证；B3 的构建与契约范围已完成。
+  setup-node v7 tag 只读核对。
