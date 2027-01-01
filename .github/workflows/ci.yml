@@ -8,6 +8,8 @@ name: CI
 #            pyproject [tool.importlinter]，锁住 govio 包间依赖方向（cli 单向依赖四包、
 #            observe_data.tools -> core 单向、core/metadata/graph 互不新增反向边）。
 #   test  —— pytest tests/（真实库集成测试 tests/test_real_*.py 需 GOVIO_REAL_DB=1，默认 skip）
+#   distribution —— 独立 job：三支打包脚本在干净检出实跑 + 产物内容/版本/21 条目契约，
+#                   pi TypeScript 语法校验 + DeepSeek strict 编译与入库 lib 一致性。
 #
 # 依赖来源：uv.lock 已入仓（以 PyPI 为基准，清华等镜像有同步延迟故不当默认源），CI 用
 # `uv sync --group dev --locked` 严格按 lock 安装，不重新解析 —— 上游发版不会让 CI 莫名变红；
@@ -108,3 +110,38 @@ jobs:
 
       - name: pytest
         run: uv run --no-sync python -m pytest tests/ -q
+
+  distribution:
+    name: distribution (packages + TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: 安装 uv
+        run: python -m pip install --upgrade uv
+
+      - name: 安装依赖
+        run: uv sync --group dev --locked
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: 分发打包实跑与产物契约验收
+        run: uv run --no-sync python -m pytest tests/test_distribution_ci.py -q
+
+      - name: pi TypeScript 语法校验
+        run: node --experimental-strip-types --check packaging/pi/extensions/govio-tools.ts
+
+      - name: DeepSeek TypeScript 严格编译
+        working-directory: packaging/deepseek
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npx --no-install tsc -p .
+
+      - name: DeepSeek 编译产物与源码一致
+        run: git diff --exit-code -- packaging/deepseek/lib
