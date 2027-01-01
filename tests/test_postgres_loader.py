@@ -209,6 +209,48 @@ def test_postgres_loader_empty_string_comment_fallback(monkeypatch):
     assert df_cols.iloc[0]["name"] == "level"
 
 
+def test_postgres_loader_frame_contract_is_stable(monkeypatch):
+    """表/列帧的列序、dtype、索引与空 schema 契约固定。"""
+    tables = {"s": [("t", "注释")]}
+    columns = {
+        "s": [
+            ("t", "id", "bigint", None, 64, 0, 1, None),
+            ("t", "amount", "numeric", None, 10, 2, 2, "金额"),
+        ]
+    }
+    loader = make_loader(
+        monkeypatch, tables, columns, schemas=["s"], datasource_name="ds", dbname="db"
+    )
+
+    table_df = loader.load_tables()
+    column_df = loader.load_columns()
+
+    assert list(table_df.index) == [0]
+    assert table_df.dtypes.astype(str).tolist() == ["object"] * 6
+    assert list(column_df.index) == [0, 1]
+    assert column_df.dtypes.astype(str).to_dict() == {
+        "column": "object",
+        "column_name": "object",
+        "name": "object",
+        "full_table_name": "object",
+        "data_entity_type": "object",
+        "dtype": "object",
+        "size": "int64",
+        "precision": "int64",
+        "scale": "int64",
+        "order_no": "int64",
+        "data_type": "object",
+    }
+    assert column_df["column"].tolist() == ["ds.s.t.id", "ds.s.t.amount"]
+    assert column_df["full_table_name"].tolist() == ["ds.s.t", "ds.s.t"]
+
+    empty = make_loader(
+        monkeypatch, tables, columns, schemas=[], datasource_name="ds", dbname="db"
+    )
+    assert empty.load_tables().dtypes.astype(str).tolist() == ["object"] * 6
+    assert empty.load_columns().dtypes.astype(str).tolist() == ["object"] * 11
+
+
 def test_postgres_loader_type_parsing(monkeypatch, fake_dataset):
     """load_columns 将类型属性解析为 size/precision/scale。"""
     tables, columns = fake_dataset

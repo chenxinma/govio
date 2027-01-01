@@ -319,6 +319,53 @@ class MetricLoader:
         return self._supersedes_edges  # pyright:ignore
 
 
+def _remap_metric_edges(
+    metric_loader: MetricLoader,
+    table_ids: list[str],
+    column_ids: list[str],
+    metric_ids: list[str],
+    dimension_ids: list[str],
+) -> dict[str, pd.DataFrame]:
+    """把指标边端点的行索引替换为确定性节点 ID，返回非空边。
+
+    输入边 DataFrame 不原地修改；五类边按既有顺序返回，空边省略。
+
+    Args:
+        metric_loader: 已生成临时行索引边的指标加载器
+        table_ids: PhysicalTable 节点 ID（按行索引）
+        column_ids: Col 节点 ID（按行索引）
+        metric_ids: Metric 节点 ID（按行索引）
+        dimension_ids: Dimension 节点 ID（按行索引）
+
+    Returns:
+        dict[str, pd.DataFrame]: 可纳入 ChangeSet / CSV 的边帧
+    """
+    edge_frames: dict[str, pd.DataFrame] = {}
+    id_lists = {
+        "Metric": metric_ids,
+        "PhysicalTable": table_ids,
+        "Col": column_ids,
+        "Dimension": dimension_ids,
+    }
+    edge_specs = (
+        ("USES_TABLE", "uses_table_edges", "Metric", "PhysicalTable"),
+        ("REFERS_COLUMN", "refers_column_edges", "Metric", "Col"),
+        ("DERIVED_FROM", "derived_from_edges", "Metric", "Metric"),
+        ("DIMENSION_USED", "dimension_used_edges", "Metric", "Dimension"),
+        ("SUPERSEDES", "supersedes_edges", "Metric", "Metric"),
+    )
+    for edge_type, attribute, start_label, end_label in edge_specs:
+        edge = getattr(metric_loader, attribute).copy()
+        if edge.empty:
+            continue
+        start_col = f":START_ID({start_label})"
+        end_col = f":END_ID({end_label})"
+        edge[start_col] = [id_lists[start_label][i] for i in edge[start_col]]
+        edge[end_col] = [id_lists[end_label][i] for i in edge[end_col]]
+        edge_frames[edge_type] = edge
+    return edge_frames
+
+
 def load_metrics(
     metric_file: str, df_tables: pd.DataFrame, df_columns: pd.DataFrame
 ) -> MetricLoader:

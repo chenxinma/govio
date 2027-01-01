@@ -18,7 +18,7 @@ from govio.metadata.datasource import (
     filter_frames,
     make_datasource_def,
 )
-from govio.metadata.metric import MetricLoader
+from govio.metadata.metric import MetricLoader, _remap_metric_edges
 from govio.metadata.node_id import assign_node_ids
 from govio.metadata.relationship import RelationshipValidationError, load_relationships
 from govio.metadata.repository import IngestViolationError, MetadataRepository
@@ -433,62 +433,13 @@ def step_metric_export(
         dim_idx_to_id = df_dimensions["node_id"].tolist()
 
         # 5 种指标系边（非空才入账，与旧 merge 调用守卫同口径）
-        edge_frames: dict[str, pd.DataFrame] = {}
-
-        # USES_TABLE 边
-        uses_table = metric_loader.uses_table_edges.copy()
-        if not uses_table.empty:
-            uses_table[":START_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in uses_table[":START_ID(Metric)"]
-            ]
-            uses_table[":END_ID(PhysicalTable)"] = [
-                table_idx_to_id[i] for i in uses_table[":END_ID(PhysicalTable)"]
-            ]
-            edge_frames["USES_TABLE"] = uses_table
-
-        # REFERS_COLUMN 边
-        refers_col = metric_loader.refers_column_edges.copy()
-        if not refers_col.empty:
-            refers_col[":START_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in refers_col[":START_ID(Metric)"]
-            ]
-            refers_col[":END_ID(Col)"] = [
-                col_idx_to_id[i] for i in refers_col[":END_ID(Col)"]
-            ]
-            edge_frames["REFERS_COLUMN"] = refers_col
-
-        # DERIVED_FROM 边
-        derived_from = metric_loader.derived_from_edges.copy()
-        if not derived_from.empty:
-            derived_from[":START_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in derived_from[":START_ID(Metric)"]
-            ]
-            derived_from[":END_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in derived_from[":END_ID(Metric)"]
-            ]
-            edge_frames["DERIVED_FROM"] = derived_from
-
-        # DIMENSION_USED 边
-        dim_used = metric_loader.dimension_used_edges.copy()
-        if not dim_used.empty:
-            dim_used[":START_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in dim_used[":START_ID(Metric)"]
-            ]
-            dim_used[":END_ID(Dimension)"] = [
-                dim_idx_to_id[i] for i in dim_used[":END_ID(Dimension)"]
-            ]
-            edge_frames["DIMENSION_USED"] = dim_used
-
-        # SUPERSEDES 边
-        supersedes = metric_loader.supersedes_edges.copy()
-        if not supersedes.empty:
-            supersedes[":START_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in supersedes[":START_ID(Metric)"]
-            ]
-            supersedes[":END_ID(Metric)"] = [
-                metric_idx_to_id[i] for i in supersedes[":END_ID(Metric)"]
-            ]
-            edge_frames["SUPERSEDES"] = supersedes
+        edge_frames = _remap_metric_edges(
+            metric_loader,
+            table_idx_to_id,
+            col_idx_to_id,
+            metric_idx_to_id,
+            dim_idx_to_id,
+        )
 
         # A5：Metric/Dimension + 指标边合并单批（Wave 4 单元，同批部分失败不落半态）
         metric_frames: dict[str, pd.DataFrame] = {
