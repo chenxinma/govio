@@ -154,9 +154,117 @@
 - 独立 worktree：`D:/Work/orca/workspaces/govio/govio-next-task`；分支仍为 `chenxinma/govio-next-task`。
 - B3 实现/初始记账：`4805c861f8aceac88339e6fc888f15c7d44c7370` / `201cdf84c0977665eaa5148fcbe6c702d9808876`；
   固定精简输入：`e44ae19797bc9f5505c02269d6975425172d7229`；本地合并：`3938f41c23a6fee7ca61fd448537b47d3b478ba1`。
-- 本提交仅补 B3 recorder 记账与整合验收记录；最终 HEAD 以本轮交付汇报为准。
-- 未修改 main 或精简 worktree，未 push、未建 PR、未合并到 main、未升版、未发布；没有重复归档历史任务。
-- 当前整合仅到固定 e44ae19，精简深化仍在进行，后续固定提交需协调侧再次通知。pi 宿主安装/升级、
-  DSH 安装/卸载与 npm 发布仍属既有待实测事项，不记为本次已验证。
-- 远端 CI 按任务要求未触发，actionlint 本机不可用；workflow 已通过 PyYAML 解析、命令逐项实跑与
-  setup-node v7 tag 只读核对。
+- 首轮整合验收以 `e6f5ff7532c178726f6369e74e7c14aaab5b6c11` 为基点；本轮继续整合固定最终精简提交
+  `fc602c63fb72f84e4797294c8a12a53a4b9c98e8`。首次记账当时只到固定 `e44ae19`，该历史事实保留；
+  当前最终状态以文末「最终整合」与「最终分支与剩余边界」为准。
+- 未修改 main 或精简 worktree，未合并到 main、未升版、未发布；没有重复归档历史任务。
+- pi 宿主安装/升级、DSH 安装/卸载与 npm 发布仍属既有待实测事项，不记为本次已验证。
+- 首轮记账时远端 CI 未触发且 actionlint 不可用；本轮已安装临时 actionlint v1.7.7 并通过检查，
+  远端 CI 仍须在创建 PR 后由 GitHub 实际运行，不能提前记为通过。
+
+## 最终整合（task_8b63e512ba78）
+
+- 开工时核对当前 worktree、分支与工作区：`D:/Work/orca/workspaces/govio/govio-next-task`，
+  `chenxinma/govio-next-task`，HEAD `e6f5ff7532c178726f6369e74e7c14aaab5b6c11`，
+  `git status --porcelain=v1` 为空。只读核对精简 worktree 分支
+  `chenxinma/govio-slim-code` 的 HEAD 为固定完整哈希
+  `fc602c63fb72f84e4797294c8a12a53a4b9c98e8` 且工作区为空；未修改该分支或工作区。
+- 执行 `git merge --no-ff fc602c63fb72f84e4797294c8a12a53a4b9c98e8 -m 'merge: 整合最终精简提交 fc602c6 与 B3 分发门禁'`，
+  ort 合并无文本冲突、无额外行为修改。生成最终代码整合提交
+  **`9a95f361f24e28b90843701f28235310a75d88b6`**，双亲为
+  `e6f5ff7532c178726f6369e74e7c14aaab5b6c11` 与
+  `fc602c63fb72f84e4797294c8a12a53a4b9c98e8`。
+- 内容核验：`git merge-tree --write-tree e6f5ff7532c178726f6369e74e7c14aaab5b6c11 fc602c63fb72f84e4797294c8a12a53a4b9c98e8`
+  与 `HEAD^{tree}` 均为 `49152d4145343212c03876cb50228476b15898ab`；`4805c86`、
+  `e44ae19797bc9f5505c02269d6975425172d7229` 与 `fc602c63fb72f84e4797294c8a12a53a4b9c98e8` 均为 HEAD 祖先。
+  `04ac8bc..fc602c6` 的全部精简变更路径在整合树中与 fc602c6 逐字节一致；B3 的 CI、
+  `test_distribution_ci.py`、FRD、specs README 与 roadmap 保持原实现内容。任务计划、本 progress/status
+  仅按 recorder 要求更新，不把这些必要记账误判为精简内容缺失。
+
+## 最终联合回归（整合提交 9a95f361）
+
+- `uv run --no-sync python -m pytest tests/ -q --tb=short -ra`：**1063 passed, 47 skipped, 11 warnings**。
+  较首次联合 1052/47 增加第二轮精简的 11 个测试实例；47 个 skip 条件不变（真实数据库、FalkorDB
+  与未入仓样例数据），没有新增 skip。既有 pandas `fillna` FutureWarning 保留，未记为已修复。
+- B3 打包与既有壳层打包：`uv run --no-sync python -m pytest tests/test_distribution_ci.py tests/test_package_pi_extension.py tests/test_package_harness_plugin.py -q`，**20 passed**。
+- 第一轮精简 characterization 精确运行 explorer 空值两例、GraphFactory 必填字段透传、onboard 密码预检三例、
+  relationship 两端点就地归一与失败保留：**9 passed**。第二轮运行 `test_metric_edge_contracts.py`
+  与 DuckDB/MySQL/PostgreSQL/Trino 四个新增 frame-contract 节点：**11 passed**。另跑两轮影响面回归，
+  分别为 **162 passed / 1 skipped** 与 **175 passed**。
+- `uv run --no-sync ruff check .` 通过；`ruff format --check .` 为 **148 files already formatted**；
+  `lint-imports` 为 **5 kept, 0 broken**（73 files、151 dependencies）；`python -m govio.graphmodel --check`
+  无漂移。`git diff --check`、workflow YAML 与 task-plan JSON 解析通过。
+- `env -u UV_DEFAULT_INDEX uv lock --check --offline` 为 0，`uv.lock` 与 `uv.lock.pypi` 无差异，registry 仍为
+  `pypi.org` / `files.pythonhosted.org`。B3 `tests/test_distribution_ci.py` 的 Pyright 定向检查为
+  **0 errors, 0 warnings, 0 informations**。
+
+### 干净检出、wheel/sdist 与 TypeScript
+
+- 从本地主仓按完整哈希 `9a95f361f24e28b90843701f28235310a75d88b6` 建立临时独立干净检出，
+  设置 `core.autocrlf=false`，初始无 `.venv`、无 `packaging/pi/skills`，`git status --porcelain` 为空。
+  按本机双源策略在临时检出内离线生成镜像 lock 并以 `uv sync --group dev --locked --offline`
+  安装 83 个包，随后 `git checkout -- uv.lock` 恢复提交的 PyPI lock；临时 lock 未进入任务分支。
+- 干净检出实测：分发测试 **4 passed**；完整 `pytest tests/` 为 **1063 passed, 47 skipped, 12 warnings**
+  （额外一个既有测试源码转义警告，与当前主工作树缓存状态有关，不改源码）；Ruff check、format 148、
+  import-linter 5/0、data-model 与 `uv build` wheel/sdist 均通过，最终 `git status --porcelain` 为空。
+  Ladybug 原生后端补齐 OpenSSL 后验证通过，未降低或跳过原有用例。
+- 当前整合树与干净检出均生成 `govio-0.9.4-py3-none-any.whl` 和 `govio-0.9.4.tar.gz`。wheel METADATA
+  版本为 0.9.4，包含 `_remap_metric_edges` 与 `steps.py` 共享调用；sdist 包含最终 specs。
+  wheel 与 sdist 分别在临时独立 venv 中安装锁定的 runtime 依赖（72 包）与产物本身，版本、关键导入及
+  `govio-cli --help` 冒烟均 exit 0；未安装为全局工具、未发布、未提交构建物。
+- 使用临时安装的 Node **v22.24.0** 做正反验收：pi 正常/错误语法 exit **0/1**；DeepSeek
+  `npm install --ignore-scripts --no-audit --no-fund` exit 0，strict tsc 正常/错误语法 exit **0/2**，
+  新生成 `lib/index.js`、`lib/types/index.d.ts` 与入仓内容一致。系统 Node v24.16.0 的正常/反向检查也通过。
+- workflow 的 jobs 确认为 `lint / test / distribution`；本地 `actionlint` v1.7.7 对
+  `.github/workflows/ci.yml` 检查 exit 0。未创建远端 CI 运行，不以本地实跑代替远端结果。
+
+### 环境限制与既有诊断
+
+- AGENTS.md 没有本地 Linux/WSL 强制门禁；B3 的本地必需验收是打包脚本、干净检出、TypeScript 与 CI 命令实跑，
+  Ubuntu distribution 及 Ubuntu/Windows test 矩阵由远端 CI 执行。因此 Linux 属于附加环境补验，而非本次
+  必须取得本地通过的门禁。两次 WSL 干净检出尝试均因 PyPI 依赖下载/提取超时未完成（首次 pandas，后续
+  duckdb/pyarrow/polars/scipy；命令分别在 530.7 秒网络错误和 1800 秒超时后停止）。不再无限重试，不宣称
+  Linux 全量或干净检出通过；PR 创建后以 GitHub 实际 Linux/Windows checks 为准。
+- 全仓 `uvx --from pyright pyright --pythonpath .venv/Scripts/python.exe src/` 为 **145 errors, 13 warnings**，
+  exit 1，不能记为通过。同命令在 `04ac8bc` 为 147/13、在 fc602c6 为 145/13；当前与 fc602c6 的逐文件诊断计数一致，
+  比 04ac8bc 少 2 个错误，未由本次整合新增全仓诊断。保留为既有类型债务，不以扩大忽略范围或改行为换取通过。
+- 全量 pytest 的 47 个条件 skip 未以真实外部库验证；pi 宿主安装/升级、DSH 实际安装/卸载及 npm 发布仍未实测。
+
+## 生产精简数字与仓库总量口径
+
+生产精简累计数字直接来自精简 worker 最终报告
+`C:/Users/Administrator/AppData/Local/Temp/govio-slim-code-task_461d3e860761/report.md`，不是把整合树重新包装成精简结果：
+
+- 报告同口径从 `04ac8bc` 到最终 `fc602c6`，生产 Python 物理行 **15,746 → 15,612（-134）**，审计 SLOC
+  **10,412 → 10,313（-99）**，函数复杂度合计 **2,483 → 2,455（-28）**；第二轮本身生产物理行
+  **15,697 → 15,612（-85）**。
+- 同一报告明确仓库总物理行 **81,891 → 82,468（+577）**，原因是测试 **+691**、文档 **+20**，其他分类不变。
+  因而不能宣称“仓库总行数下降”或“整体代码量过大疑问已解决”。
+- 在整合提交 `9a95f361` 上复用报告的分析脚本，整合树总物理行为 **83,106**，测试 **22,530 / 111 文件**，
+  一般文档 **20,180**，任务计划/文档 **8,584**，生产 Python **15,612**。这个数字包含 B3 与两轮精简，且本次
+  必要记账还会继续增加任务文档行数；它用于如实披露整合树总量，不覆盖上述“生产精简数字来自精简报告”的来源。
+- **govio-map 不属于本分支**：未修改其分支或 worktree，未把它纳入整合、验收或上述 govio 生产精简累计数字。
+
+## 最终 recorder 记账（2027-01-01T13:24:22+08:00）
+
+- 仅在上述最终联合回归完成后，按 `docs/tasks/README.md` 与本任务明确授权，只更新 `docs/task-plan.json` 的
+  B3 条目及顶层 `updatedAt`，并同步本目录 status/progress。新增 `verificationBaseline`、首轮/最终整合
+  提交与回归基线、两轮 characterization、干净检出、构建、TypeScript、树核验及环境边界证据。
+- B3 状态保持 **done**，未置 `accepted`；未修改其他 backlog、round、archivedTaskCount/Ids、
+  `docs/task-archive.json` 或 `docs/roadmap.md`，未重复归档历史任务。
+- 最终代码整合与联合回归 HEAD：**`9a95f361f24e28b90843701f28235310a75d88b6`**；整合 tree：
+  `49152d4145343212c03876cb50228476b15898ab`。必要记账独立本地提交，最终分支/recorder HEAD 以本轮
+  `worker_done` 与 PR 正文的实际 SHA 为准。
+
+## 最终分支与剩余边界
+
+- 分支仍为 `chenxinma/govio-next-task`，worktree 仍为 `D:/Work/orca/workspaces/govio/govio-next-task`。
+- 固定精简输入依次为 `e44ae19797bc9f5505c02269d6975425172d7229` 与
+  `fc602c63fb72f84e4797294c8a12a53a4b9c98e8`；首次本地合并为
+  `3938f41c23a6fee7ca61fd448537b47d3b478ba1`，最终代码整合 HEAD 为
+  `9a95f361f24e28b90843701f28235310a75d88b6`。生产行为未作额外修改。
+- 负责人后续明确授权：最终回归与必要记账完成、工作区干净后，仅推送当前功能分支并用 `gh pr create`
+  创建到 `chenxinma/govio` 的 `main` PR；不推送 main、不合并/批准 PR、不自行 request changes、不发布。
+- 剩余事项：远端 CI 首轮结果与未解决审查线程待 PR 创建后检查；Linux 本地附加补验因 PyPI 下载超时未完成；
+  47 个真实库/样例数据条件 skip、pi 宿主与 DSH 安装/发布契约仍未实测；全仓 pyright 145/13 为既有类型债务；
+  精简报告列出的兼容/产品裁决项（如 `_type_similarity`、老 `make_csv`、跨方言 builder、Ladybug 写路径）均未擅自实施。
