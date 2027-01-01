@@ -277,6 +277,37 @@
   `9a95f361f24e28b90843701f28235310a75d88b6`。生产行为未作额外修改。
 - 负责人后续明确授权：最终回归与必要记账完成、工作区干净后，仅推送当前功能分支并用 `gh pr create`
   创建到 `chenxinma/govio` 的 `main` PR；不推送 main、不合并/批准 PR、不自行 request changes、不发布。
-- 剩余事项：远端 CI 首轮结果与未解决审查线程待 PR 创建后检查；Linux 本地附加补验因 PyPI 下载超时未完成；
+- 剩余事项：PR 创建后的首轮 CI 结果与未解决审查线程见下一节；Linux 本地附加补验因 PyPI 下载超时未完成；
   47 个真实库/样例数据条件 skip、pi 宿主与 DSH 安装/发布契约仍未实测；全仓 pyright 145/13 为既有类型债务；
   精简报告列出的兼容/产品裁决项（如 `_type_similarity`、老 `make_csv`、跨方言 builder、Ladybug 写路径）均未擅自实施。
+
+## PR #47 Windows cp1252 修复（task_ecde43b3b4cf，2027-01-01T14:19:28+08:00）
+
+- 原 PR #47 head 为 `25dbe004a202918a8c1bce06de833197a3dab993`，OPEN、MERGEABLE、UNSTABLE。首轮远端检查中
+  ruff、Ubuntu pytest、distribution、CodeQL、GitGuardian 已通过，仅 Windows pytest job
+  `164416036084` 失败：
+  https://github.com/chenxinma/govio/actions/runs/53095367318/job/164416036084 。
+  两个失败均为 `tests/test_distribution_ci.py` 的真实打包用例
+  `test_clean_checkout_builds_all_distribution_artifacts` 与
+  `test_skills_zip_contract_detects_missing_observe_resource`。
+- 共同根因已按日志确认：GitHub Windows runner 的 stdout 为 cp1252，`package_skills.py` 打印
+  `✓`（U+2713）时抛出 `UnicodeEncodeError: 'charmap' codec can't encode character '\\u2713'`。
+  `_run_packager` 的 `encoding="utf-8"` 只决定父进程读取管道的方式，不能设置子进程 stdout 编码；本地既有
+  `PYTHONIOENCODING=utf-8` 环境因此未暴露。
+- 修复前在 `25dbe004a202918a8c1bce06de833197a3dab993` 的独立干净检出中，以
+  `PYTHONIOENCODING=cp1252 PYTHONUTF8=0` 运行上述两个真实节点，得到 **2 failed**，均在 `✓` 输出处出现同一异常。
+  修复后在相同强制环境下为 **2 passed**；完整分发 CI 与既有壳层打包三文件在该环境下为 **21 passed**。
+- 修复提交为 `cac2d91e20ed3c15c9053f8b6a67f8e7b6cb4346`，仅修改 `tests/test_distribution_ci.py`：
+  `_run_packager` 在继承环境中显式设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`；新增
+  `test_cp1252_stdout_keeps_real_packaging_tests_working`，先以 cp1252 直接运行真实 `package_skills.py`
+  并断言原 `UnicodeEncodeError`/U+2713 与生产 print 文字仍存在，再在 cp1252 stdout 环境下实际重跑上述两个真实节点。
+  新回归为完整文件带来一个用例，删除/跳过/放宽断言均未使用。
+- 行为影响仅为测试子进程标准流编码；未修改 `package_skills.py`、另外两支打包脚本、skills 或任何生产源码。
+  生产脚本的输出文字、打包行为、默认/覆盖版本及 21 条目 zip 正反契约不变。强制 cp1252 直接运行生产脚本仍报原异常，
+  证明没有修改输出或吞异常掩盖问题。
+- 修复后本地全量 `pytest tests/` 为 **1064 passed, 47 skipped, 11 warnings**；相关打包测试（含新回归）为
+  **21 passed**；两轮 characterization 合计 **20 passed**。Ruff check、format 148、import-linter 5/0、
+  data-model、PyPI lock check、`git diff --check` 均通过。适用 `uv build` 生成 0.9.4 wheel/sdist，
+  Node v22.24.0 的 pi/DeepSeek TypeScript 正反检查通过。
+- 同一 `chenxinma/govio-next-task` 分支继续更新 PR #47，不创建新 PR、不合并或批准。新提交推送后的 head、
+  远端 CI 首轮状态与未解决审查线程以 PR #47 的 `gh pr view` 及交付报告为准，不预先宣称远端复跑成功。
