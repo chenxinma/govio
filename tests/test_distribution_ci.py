@@ -1,6 +1,7 @@
 """B3 分发 CI 门禁：实跑打包脚本并验证既有产物契约。"""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -92,14 +93,21 @@ def checkout(tmp_path: Path) -> Path:
 def _run_packager(repo: Path, script: str, *args: str) -> None:
     """在临时检出中通过独立进程运行真实打包脚本
 
+    子进程的标准流显式使用 UTF-8；仅指定读取管道的编码，不能改变 Windows
+    Python 按 cp1252 编码 stdout 的默认行为。
+
     Args:
         repo: 临时检出目录
         script: 仓库相对脚本路径
         *args: 脚本参数
     """
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     result = subprocess.run(
         [sys.executable, str(repo / script), *args],
         cwd=repo,
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -271,3 +279,49 @@ def test_skills_zip_contract_detects_missing_observe_resource(checkout: Path) ->
 
     with pytest.raises(AssertionError):
         _assert_skills_zip(checkout, checkout / "dist" / "govio-skills.zip")
+
+
+def test_cp1252_stdout_keeps_real_packaging_tests_working(checkout: Path) -> None:
+    """cp1252 stdout 先复现原错误，再证明两个真实打包测试仍通过。"""
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "cp1252"
+    env["PYTHONUTF8"] = "0"
+
+    source = (checkout / "package_skills.py").read_text(encoding="utf-8")
+    assert 'print(f"✓ {OUTPUT}（{len(files)} 个文件）")' in source
+    reproduced = subprocess.run(
+        [sys.executable, str(checkout / "package_skills.py")],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    assert reproduced.returncode != 0
+    assert "UnicodeEncodeError" in reproduced.stderr
+    assert "cp1252" in reproduced.stderr
+    assert "\\u2713" in reproduced.stderr
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "tests/test_distribution_ci.py::test_clean_checkout_builds_all_distribution_artifacts",
+            "tests/test_distribution_ci.py::test_skills_zip_contract_detects_missing_observe_resource",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=240,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 passed" in result.stdout
