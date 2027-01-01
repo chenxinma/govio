@@ -256,6 +256,18 @@
   `49152d4145343212c03876cb50228476b15898ab`。必要记账独立本地提交，最终分支/recorder HEAD 以本轮
   `worker_done` 与 PR 正文的实际 SHA 为准。
 
+## 最终整合 HEAD 与最终复验（2027-01-01T13:30:08+08:00）
+
+- **最终整合 HEAD 为 `197cfde0420630208a0a81678e0d5a6e13e25ae6`**（`docs(plan): recorder 回写最终精简整合与联合验收`）。
+  该提交包含完整代码、测试、spec 与 B3 task-plan/status/progress 必要记账，因此它是本文所称“最终整合 HEAD”；
+  `9a95f361f24e28b90843701f28235310a75d88b6` 仍是最终代码合并与联合回归基线，二者用途不同。
+- 在 `197cfde0420630208a0a81678e0d5a6e13e25ae6` 的同一内容上再次执行全量回归：
+  `uv run --no-sync python -m pytest tests/ -q --tb=short -ra` 为 **1063 passed, 47 skipped, 11 warnings**；
+  Ruff check、format 148、import-linter 5/0、data-model、PyPI lock check 与 `git diff --check` 均通过。
+- 本段所在提交只回写上述精确最终整合 SHA 与复验结果，不改变代码、测试、spec、task-plan/status 或验收结论。
+  Git 提交不能在自身内容中预知自身 SHA，因此最终分支/报告 HEAD 的精确值由本轮 `worker_done` 与 PR 正文报告，
+  不用“最终 HEAD 以汇报为准”掩盖此处已经确定的最终整合 HEAD。
+
 ## 最终分支与剩余边界
 
 - 分支仍为 `chenxinma/govio-next-task`，worktree 仍为 `D:/Work/orca/workspaces/govio/govio-next-task`。
