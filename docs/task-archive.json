@@ -1,0 +1,2221 @@
+{
+  "version": 1,
+  "kind": "govio-task-archive",
+  "description": "govio 已完成任务的归档账本：仅收录已有 done、completedAt 有效且现有验收/落 main 证据充分的任务；原任务状态与全文保持不变。",
+  "sourcePlan": "docs/task-plan.json",
+  "policy": {
+    "trigger": "人工触发（负责人授权：按现有证据归档，并各做一次本地文档提交；不自动归档）",
+    "criteria": "govio 既有 status=done、completedAt 有效且现有验收/落 main 证据充分；不新增 accepted，不补录计划外任务",
+    "moved": "原 tasks[] 与 round*.tasks[] 的条目原样搬移，保留 done、completedAt、summary、files 等全部原字段，仅追加 archived 元数据",
+    "kept": "plan 的 name/version/created/branch/goal/conventions/batches、round* 的 goal/rulings/execution/decisions、backlog 与归档指针/计数保留",
+    "dangling": "未完成任务的 dependsOn 可指向已归档 ID；归档条目保留 done 原文，解析依赖时查本文件 tasks[]",
+    "protocol": "1) 逐项核验 done/completedAt/既有验收与落 main 证据 2) 原样追加进本文件 batches[] 与 tasks[] 3) 从 plan 对应 tasks[] 移除并同步 archivedTaskCount/Ids 4) 刷新 plan.archive.lastArchivedAt 与顶层 updatedAt 5) jq empty、ID 不重不漏、引用与计数校验 6) 仅本地 chore(plan) 文档提交，不推送"
+  },
+  "batches": [
+    {
+      "batch": 1,
+      "archivedAt": "2027-01-01T10:20:30+08:00",
+      "by": "main-session",
+      "taskCount": 42,
+      "ids": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "I1",
+        "I2",
+        "J1",
+        "J2",
+        "K1",
+        "K2",
+        "K3",
+        "K4",
+        "K5",
+        "K6",
+        "K7",
+        "K8",
+        "X33",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "N1",
+        "N2",
+        "P1",
+        "P2",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4"
+      ],
+      "byContainer": {
+        "tasks": [
+          "T1",
+          "T2",
+          "T3",
+          "T4",
+          "T5",
+          "T6",
+          "T7"
+        ],
+        "round2.tasks": [
+          "V1",
+          "V2",
+          "V3",
+          "V4",
+          "V5",
+          "V6",
+          "V7"
+        ],
+        "round3.tasks": [
+          "I1"
+        ],
+        "round4.tasks": [
+          "I2"
+        ],
+        "round5.tasks": [
+          "J1",
+          "J2"
+        ],
+        "round6.tasks": [
+          "K1",
+          "K2",
+          "K3",
+          "K4",
+          "K5",
+          "K6",
+          "K7",
+          "K8"
+        ],
+        "round7.tasks": [
+          "X33"
+        ],
+        "round8.tasks": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "round9.tasks": [
+          "N1",
+          "N2"
+        ],
+        "round10.tasks": [
+          "P1",
+          "P2"
+        ],
+        "round11.tasks": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4"
+        ]
+      },
+      "note": "govio 首次任务归档。原 tasks[] 与 round*.tasks[] 共 42 项均逐项核验 done、completedAt、既有验收与落 main 证据；归档后 plan 保留未完成 backlog 与既有 round 台账。负责人明确授权按现有证据归档并做一次本地文档提交，不推送。"
+    }
+  ],
+  "tasks": [
+    {
+      "task": {
+        "id": "T1",
+        "dir": "docs/tasks/T1-distribution-design",
+        "title": "分发形态调研与设计（pi.agent 扩展 + DeepSeek harness 插件）",
+        "dependsOn": [],
+        "batch": 1,
+        "status": "done",
+        "summary": "完成 pi.agent 扩展包与 DeepSeek Harness 插件两种分发形态的调研与设计：research.md（机制调研+来源证据）与 design.md（目录结构/文件清单/打包脚本接口/安装升级卸载流程/注册契约）已就绪，T2/T3 可直接照做",
+        "files": [
+          "docs/tasks/T1-distribution-design/research.md",
+          "docs/tasks/T1-distribution-design/design.md",
+          "docs/tasks/T1-distribution-design/progress.md",
+          "docs/tasks/T1-distribution-design/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "docs/tasks/T1-distribution-design/"
+        ],
+        "deliverables": [
+          "docs/tasks/T1-distribution-design/research.md（调研笔记：pi 扩展机制 + DeepSeek harness 插件机制，附来源）",
+          "docs/tasks/T1-distribution-design/design.md（两种分发形态的打包/安装/注册契约设计，可直接指导 T2/T3 实现）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T2",
+        "dir": "docs/tasks/T2-pi-extension",
+        "title": "pi.agent 扩展分发实现",
+        "dependsOn": [
+          "T1"
+        ],
+        "batch": 2,
+        "status": "done",
+        "summary": "按 T1 设计实现 govio 的 pi.agent 扩展分发形态：packaging/pi 包源（pi manifest + govio_cli/govio_query 工具与 /govio 诊断命令扩展 + skills 接线）、可重复执行的 scripts/package_pi_extension.py 打包脚本（产出 dist/govio-pi-0.6.0/ 并内置产物结构自检），并经 pi 1.4.0 实测验证工具注册、调用链、子命令白名单与 govio_query 全链路",
+        "files": [
+          "packaging/pi/package.json",
+          "packaging/pi/README.md",
+          "packaging/pi/extensions/govio-tools.ts",
+          "packaging/pi/skills/",
+          "scripts/package_pi_extension.py",
+          "docs/tasks/T2-pi-extension/install-draft.md",
+          "docs/tasks/T2-pi-extension/progress.md",
+          "docs/tasks/T2-pi-extension/status.json",
+          "dist/govio-pi-0.6.0/"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "packaging/pi/",
+          "scripts/package_pi_extension.py",
+          "docs/tasks/T2-pi-extension/"
+        ],
+        "deliverables": [
+          "按 T1 设计实现 pi 扩展打包产物与打包脚本",
+          "打包脚本可重复执行并自测产物结构",
+          "docs/tasks/T2-pi-extension/ 下 progress.md / status.json / 安装说明草稿（docs/install.md 整合由 T7 完成）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T3",
+        "dir": "docs/tasks/T3-harness-plugin",
+        "title": "DeepSeek harness 插件分发实现",
+        "dependsOn": [
+          "T1"
+        ],
+        "batch": 2,
+        "status": "done",
+        "summary": "按 T1 设计实现 DeepSeek Harness bundle 插件分发：packaging/deepseek/（manifest/cordis.patch.yml/TS 插件 govio_cli+govio_query/README）+ scripts/package_harness_plugin.py（可重复打包、版本注入、--skills-bundle、产物结构自检），TS 以真实 @deepseek-ai/* 类型 strict 编译零错误，8 个测试与打包链路全部通过",
+        "files": [
+          "packaging/deepseek/package.json",
+          "packaging/deepseek/cordis.patch.yml",
+          "packaging/deepseek/tsconfig.json",
+          "packaging/deepseek/src/index.ts",
+          "packaging/deepseek/README.md",
+          "packaging/deepseek/lib/index.js",
+          "packaging/deepseek/lib/types/index.d.ts",
+          "scripts/package_harness_plugin.py",
+          "docs/tasks/T3-harness-plugin/test_package_harness_plugin.py",
+          "docs/tasks/T3-harness-plugin/install-doc-draft.md",
+          "docs/tasks/T3-harness-plugin/progress.md",
+          "docs/tasks/T3-harness-plugin/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "packaging/deepseek/",
+          "scripts/package_harness_plugin.py",
+          "docs/tasks/T3-harness-plugin/"
+        ],
+        "deliverables": [
+          "按 T1 设计实现 DeepSeek harness 插件打包产物与打包脚本",
+          "打包脚本可重复执行并自测产物结构",
+          "docs/tasks/T3-harness-plugin/ 下 progress.md / status.json / 安装说明草稿"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T4",
+        "dir": "docs/tasks/T4-mysql-loader",
+        "title": "MySQL 元数据加载器（information_schema 抽取）",
+        "dependsOn": [],
+        "batch": 1,
+        "status": "done",
+        "summary": "新增 MysqlLoader（pymysql 读 information_schema.tables/columns），输出列结构与 TrinoLoader/DuckDBLoader 一致，25 个打桩测试全部通过，ruff 检查与格式化通过",
+        "files": [
+          "src/govio/metadata/mysql_loader.py",
+          "tests/test_mysql_loader.py",
+          "docs/tasks/T4-mysql-loader/progress.md",
+          "docs/tasks/T4-mysql-loader/status.json",
+          "docs/tasks/T4-mysql-loader/spec-draft.md"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/metadata/mysql_loader.py",
+          "tests/test_mysql_loader.py",
+          "docs/tasks/T4-mysql-loader/"
+        ],
+        "deliverables": [
+          "MysqlLoader(MetadataLoader)：表/列元数据（含注释、size/precision/scale 解析），输出列结构与 DuckDBLoader/TrinoLoader 一致，data_entity_type=MYSQL_TABLE/MYSQL_COLUMN",
+          "tests/test_mysql_loader.py（monkeypatch 打桩连接，风格参照 tests/test_trino_loader.py）",
+          "spec 文档草稿写入任务目录（docs/specs/metadata.md 由 T6 统一更新）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T5",
+        "dir": "docs/tasks/T5-postgres-loader",
+        "title": "PostgreSQL 元数据加载器（information_schema + pg_catalog）",
+        "dependsOn": [],
+        "batch": 1,
+        "status": "done",
+        "summary": "新增 PostgresLoader（information_schema + pg_catalog 注释），DataFrame 列结构与 Trino/DuckDB 加载器一致，27 个打桩单测全部通过，psycopg[binary] 已入 pyproject",
+        "files": [
+          "src/govio/metadata/postgres_loader.py",
+          "tests/test_postgres_loader.py",
+          "pyproject.toml",
+          "docs/tasks/T5-postgres-loader/progress.md",
+          "docs/tasks/T5-postgres-loader/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/metadata/postgres_loader.py",
+          "tests/test_postgres_loader.py",
+          "pyproject.toml",
+          "docs/tasks/T5-postgres-loader/"
+        ],
+        "deliverables": [
+          "PostgresLoader(MetadataLoader)：表/列元数据（含列注释 col_description、类型解析），输出列结构一致，data_entity_type=POSTGRES_TABLE/POSTGRES_COLUMN",
+          "pyproject.toml 增加 postgresql 驱动依赖（倾向 psycopg[binary]，记录选型理由）",
+          "tests/test_postgres_loader.py（monkeypatch 打桩）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T6",
+        "dir": "docs/tasks/T6-query-cli-integration",
+        "title": "多数据库 CLI 接入与查询执行统一（mysql/postgresql/trino）",
+        "dependsOn": [
+          "T4",
+          "T5"
+        ],
+        "batch": 2,
+        "status": "done",
+        "summary": "meta meta --source 接入 mysql/postgres/trino（--db 为连接 URL，解析为各 Loader 构造参数），observe 查询执行经 SQLAlchemy scheme 归一统一支持 mysql/postgresql/trino，新增 32 个打桩用例全过，三份 spec 已同步",
+        "files": [
+          "src/govio/cli/meta.py",
+          "src/govio/observe_data/core/database.py",
+          "tests/test_meta_cli_sources.py",
+          "tests/test_observe_multi_db.py",
+          "docs/specs/metadata.md",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/T6-query-cli-integration/progress.md",
+          "docs/tasks/T6-query-cli-integration/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/cli/meta.py",
+          "src/govio/cli/main.py",
+          "src/govio/observe_data/",
+          "tests/test_meta_cli_sources.py",
+          "tests/test_observe_multi_db.py",
+          "docs/specs/metadata.md",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/T6-query-cli-integration/"
+        ],
+        "deliverables": [
+          "`meta meta --source` 支持 mysql / postgres / trino（TrinoLoader 已存在但未接 CLI，本次接入）",
+          "observe 查询执行链路（DatabaseManager/load_dataframe）支持 postgresql 与 trino，确认 mysql 可用",
+          "docs/specs/ 三份 spec 同步更新",
+          "新增集成测试（打桩，不依赖真实数据库）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "T7",
+        "dir": "docs/tasks/T7-architecture-roadmap",
+        "title": "架构审视、功能精简设计与路线图修正",
+        "dependsOn": [
+          "T2",
+          "T3",
+          "T4",
+          "T5",
+          "T6"
+        ],
+        "batch": 3,
+        "status": "done",
+        "summary": "架构审视（design.md：模块边界/三形态统一抽象/精简与停线路线）、roadmap 重排纳入多数据源与三种分发形态、install.md 整合三形态安装升级文档、specs/README 同步依赖与模块，并修复 query.py Decimal 序列化既有失败后全量验证通过（ruff 全过、pytest 270 passed/1 skipped）",
+        "files": [
+          "docs/tasks/T7-architecture-roadmap/design.md",
+          "docs/roadmap.md",
+          "docs/install.md",
+          "docs/specs/README.md",
+          "src/govio/cli/query.py",
+          "docs/tasks/T7-architecture-roadmap/progress.md",
+          "docs/tasks/T7-architecture-roadmap/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "docs/roadmap.md",
+          "docs/install.md",
+          "docs/specs/README.md",
+          "docs/tasks/T7-architecture-roadmap/"
+        ],
+        "deliverables": [
+          "docs/tasks/T7-architecture-roadmap/design.md：架构审视与功能精简建议（skill+cli 插件化定位、模块边界、可删减项）",
+          "docs/roadmap.md 修正：纳入本次能力，重排 Phase 与优先级，清掉过时项",
+          "docs/install.md 整合三种分发形态的安装文档",
+          "docs/specs/README.md 依赖/模块变更同步",
+          "全量 uv run pytest tests/ 与 uv run ruff check src/ tests/ 通过"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V1",
+        "verifies": "T1",
+        "dir": "docs/tasks/V1-design-consistency",
+        "title": "核验设计-实现-文档三方一致性（T1 归属）",
+        "status": "done",
+        "summary": "完成 T1 设计-实现-文档三方一致性核验：23 项核验表全部落定（打包产物结构/skills 接线/govio_cli+govio_query 注册契约/assets 契约/安装升级卸载流程均一致；pi git 子目录源与 R2 assets 更新两处 T1 已知缺口在 packaging/pi/README.md、docs/install.md、design.md、research.md 如实保留）；以实现为准修正 design.md 23 处漂移（脚本/目录命名、pi manifest 定稿、打包脚本接口、devDependencies、§7 测试交付缺口标注、§8 风险注记）与 research.md 4 处注记；未改代码与 install.md",
+        "files": [
+          "docs/tasks/T1-distribution-design/design.md",
+          "docs/tasks/T1-distribution-design/research.md",
+          "docs/tasks/V1-design-consistency/progress.md",
+          "docs/tasks/V1-design-consistency/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "docs/tasks/T1-distribution-design/",
+          "docs/tasks/V1-design-consistency/"
+        ],
+        "findings": [
+          "设计 vs packaging/pi、packaging/deepseek、scripts、docs/install.md 漂移核验；T1 已知缺口标注完整性"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V2",
+        "verifies": "T2",
+        "dir": "docs/tasks/V2-pi-fixes",
+        "title": "核验 pi 扩展 + 修复（取消信号预检、打包脚本测试）",
+        "status": "done",
+        "summary": "修复第 2 轮评审两项发现：P2-d 在 packaging/pi/extensions/govio-tools.ts 补 aborted 预检（照搬 deepseek 范式，预 abort 信号立即终止子进程而非跑满超时）；P2 为 scripts/package_pi_extension.py 新建 8 个自动化测试（版本注入、排除规则、重复执行幂等、产物自检失败路径，tmp_path/monkeypatch 不依赖网络）。pytest 8 passed、ruff 通过、node TS 语法通过、打包脚本连跑两次自检通过且产物逐文件哈希一致",
+        "files": [
+          "packaging/pi/extensions/govio-tools.ts",
+          "tests/test_package_pi_extension.py",
+          "docs/tasks/V2-pi-fixes/progress.md",
+          "docs/tasks/V2-pi-fixes/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "packaging/pi/",
+          "scripts/package_pi_extension.py",
+          "tests/test_package_pi_extension.py",
+          "docs/tasks/V2-pi-fixes/"
+        ],
+        "findings": [
+          "P2-d govio-tools.ts:44 取消信号缺 aborted 预检",
+          "P2-6 scripts/package_pi_extension.py 无自动化测试"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V3",
+        "verifies": "T3",
+        "dir": "docs/tasks/V3-dsh-fixes",
+        "title": "核验 DSH 插件 + 修复（测试迁入 tests/、生成物忽略）",
+        "status": "done",
+        "summary": "修复第 2 轮评审两项发现：P1-2 把 docs/tasks/T3-harness-plugin/test_package_harness_plugin.py（8 用例）迁入 tests/test_package_harness_plugin.py（REPO_ROOT 改 parents[1]，删除原文件），uv run pytest tests/ 常规覆盖且 8 用例全绿（全套 286 passed, 1 skipped）；P2-e .gitignore 新增 packaging/deepseek/node_modules/ 与 package-lock.json 忽略规则，scripts/package_harness_plugin.py 排除集补 package-lock.json（自检复用 is_excluded 自动同步），README 补说明。打包脚本重跑自检通过且产物无 node_modules/lockfile（源目录临时放置生成物验证后已清理），ruff check/format 通过",
+        "files": [
+          "tests/test_package_harness_plugin.py",
+          "docs/tasks/T3-harness-plugin/test_package_harness_plugin.py",
+          ".gitignore",
+          "scripts/package_harness_plugin.py",
+          "packaging/deepseek/README.md",
+          "docs/tasks/V3-dsh-fixes/progress.md",
+          "docs/tasks/V3-dsh-fixes/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "tests/test_package_harness_plugin.py",
+          "docs/tasks/T3-harness-plugin/test_package_harness_plugin.py",
+          ".gitignore",
+          "scripts/package_harness_plugin.py",
+          "packaging/deepseek/README.md",
+          "docs/tasks/V3-dsh-fixes/"
+        ],
+        "findings": [
+          "P1-2 测试在 docs/tasks 下，打包脚本零常规覆盖",
+          "P2-e npm install 生成物未忽略且 package-lock.json 会混入 dist"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V4",
+        "verifies": "T4",
+        "dir": "docs/tasks/V4-mysql-verify",
+        "title": "核验 MysqlLoader + 修复 + 真实库 mysql:8 验证",
+        "status": "done",
+        "summary": "MysqlLoader 修复 P2-f（_parse_type 剥离 unsigned/zerofill 后缀，decimal(10,2) unsigned 恢复 precision/scale）与 P2（BASE TABLE 过滤补桩测试钉住 load_tables/load_columns 两处谓词）；真实库 mysql:8 验证列契约/注释/类型解析/order_no（删列后 ORDINAL_POSITION 自动重排、首列 order_no==1 未破坏、无需重排修复），固化为 tests/test_real_mysql.py integration 用例（默认 skip），容器已 stop+remove 清理。",
+        "files": [
+          "src/govio/metadata/mysql_loader.py",
+          "tests/test_mysql_loader.py",
+          "tests/test_real_mysql.py",
+          "docs/tasks/V4-mysql-verify/progress.md",
+          "docs/tasks/V4-mysql-verify/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/metadata/mysql_loader.py",
+          "tests/test_mysql_loader.py",
+          "tests/test_real_mysql.py",
+          "docs/tasks/V4-mysql-verify/"
+        ],
+        "findings": [
+          "P2-f _TYPE_RE 不剥 unsigned/zerofill 后缀",
+          "P2-4 BASE TABLE 过滤无测试保护",
+          "真实库验证 + 删列后 order_no 语义核验（recommender.py:344 首列契约）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V5",
+        "verifies": "T5",
+        "dir": "docs/tasks/V5-postgres-verify",
+        "title": "核验 PostgresLoader + 修复 + 真实库 postgres:17 验证",
+        "status": "done",
+        "summary": "PostgresLoader 修复 P1-1（_parse_type 两个分支判空改用 pd.notna，混合列 + NULL 属性被 pandas 推断为 float64 NaN 后不再抛 ValueError，含经 _fetch→DataFrame 推断的回归测试与真实库复现）与 P2（FakePostgresConn 加 closed 标志并断言连接关闭）；真实库 postgres:17 验证列契约/注释/类型解析（裸 varchar/numeric → 0,0,0）/order_no（attnum 空洞重排）/视图与外表导出全部通过，固化为 tests/test_real_postgres.py integration 用例（默认 skip），容器已 stop+remove 清理。",
+        "files": [
+          "src/govio/metadata/postgres_loader.py",
+          "tests/test_postgres_loader.py",
+          "tests/test_real_postgres.py",
+          "docs/tasks/V5-postgres-verify/progress.md",
+          "docs/tasks/V5-postgres-verify/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/metadata/postgres_loader.py",
+          "tests/test_postgres_loader.py",
+          "tests/test_real_postgres.py",
+          "docs/tasks/V5-postgres-verify/"
+        ],
+        "findings": [
+          "P1-1 _parse_type 对 pandas NaN 崩溃（近必现）",
+          "P2-5 连接关闭无断言",
+          "真实库验证（必须覆盖 P1-1 复现场景）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V6",
+        "verifies": "T6",
+        "dir": "docs/tasks/V6-cli-verify",
+        "title": "核验 CLI/查询执行 + 修复 + 真实库 trino:483 端到端",
+        "status": "done",
+        "summary": "P2-a scheme 不对称修复（trino+http 归一 + meta.py drivername 大小写不敏感）；P2-g 测试补退出码与报错文案断言；P2-c config.md URL 格式表补齐归一语义；真实库 trino:483/mysql:8/postgres:17 端到端验证 DatabaseManager.execute_sql 统一路径与 meta meta 三源 CSV 抽取，固化 tests/test_real_observe.py（integration 默认 skip），容器已全部清理",
+        "files": [
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/meta.py",
+          "tests/test_meta_cli_sources.py",
+          "tests/test_observe_multi_db.py",
+          "tests/test_real_observe.py",
+          "docs/specs/config.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/V6-cli-verify/progress.md",
+          "docs/tasks/V6-cli-verify/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/meta.py",
+          "tests/test_meta_cli_sources.py",
+          "tests/test_observe_multi_db.py",
+          "tests/test_real_observe.py",
+          "docs/specs/config.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/V6-cli-verify/"
+        ],
+        "findings": [
+          "P2-a trino+http 归一缺失 + scheme 大小写不对称",
+          "P2-g 断言强度不足",
+          "P2-c config.md Datasource URL Formats 表未同步（AGENTS 合规）",
+          "真实库端到端（observe execute_sql + meta meta --source 三库）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "V7",
+        "verifies": "T7",
+        "dir": "docs/tasks/V7-docs-final",
+        "title": "核验文档整合 + 修复 + 全量验证",
+        "status": "done",
+        "summary": "文档整合与收尾核验完成：P2-b 修复 docs/specs/README.md Packaging 行失效链接（../../install.md → ../install.md，仓库根无 install.md 已证实）；P2 修复 install.md 示例路径语义两处（cp 步骤加注 assets 已在 <skills-root>/govio/assets 时跳过并以绝对路径为源，meta graph --output 统一为 ./output 并注明目录须已存在的前置条件，与 cmd_graph 退出行为核对一致）；收尾核验 V2~V6 回写：roadmap 补记打包测试/真实库集成测试并勾选已完成迁入项、修正 assets 默认目录过时描述，install.md 补 URL scheme 归一说明，越界 1 行小修 metadata.md（unsigned/zerofill 剥离语义）与 design.md §4.4（package-lock.json 排除）；全量验证 ruff 通过、pytest 303 passed 18 skipped（integration 默认 skip）",
+        "files": [
+          "docs/specs/README.md",
+          "docs/install.md",
+          "docs/roadmap.md",
+          "docs/specs/metadata.md",
+          "docs/tasks/T1-distribution-design/design.md",
+          "docs/tasks/V7-docs-final/progress.md",
+          "docs/tasks/V7-docs-final/status.json"
+        ],
+        "completedAt": "2026-10-30",
+        "ownFiles": [
+          "docs/install.md",
+          "docs/roadmap.md",
+          "docs/specs/README.md",
+          "docs/tasks/V7-docs-final/"
+        ],
+        "findings": [
+          "P2-b specs/README.md 相对链接失效",
+          "P2-12 install.md 示例路径语义两处",
+          "V2-V6 修复回写核对 + 全量 pytest/ruff"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round2.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "I1",
+        "dir": "docs/tasks/I1-exit-codes",
+        "title": "query / observe load 查询失败返回非 0 退出码",
+        "status": "done",
+        "summary": "query 与 observe load 失败路径统一 ❌ stderr + 退出码 1（执行失败/连接失败/参数非法/兜底异常），成功含空结果退出 0；observe load 保留 stdout success/error JSON 契约；新增 14 个打桩退出码用例全过（317 passed, 18 skipped），ruff 通过，cli.md 与 observe-data.md 退出码语义已同步",
+        "files": [
+          "src/govio/cli/query.py",
+          "src/govio/cli/observe.py",
+          "tests/test_exit_codes.py",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/I1-exit-codes/progress.md",
+          "docs/tasks/I1-exit-codes/status.json"
+        ],
+        "ownFiles": [
+          "src/govio/cli/query.py",
+          "src/govio/cli/observe.py",
+          "src/govio/observe_data/tools/load_dataframe.py",
+          "tests/test_exit_codes.py",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/I1-exit-codes/"
+        ],
+        "findings": [
+          "现状：observe load 的 load_dataframe 失败只返回 success:False，cmd_load 未转退出码（进程退出 0）；query.py 执行失败路径退出码不统一",
+          "要求：查询执行失败/连接失败/参数错误 → stderr 报错 + 非 0 退出码；成功但空结果 → 退出码 0"
+        ],
+        "completedAt": "2026-10-30"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round3.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "I2",
+        "dir": "docs/tasks/I2-regression-fix",
+        "title": "补齐回归测试数据并对齐 7 项 CLI 行为契约",
+        "status": "done",
+        "summary": "重建 tests/regression/data（seed.sql + graph_csv 5 个 CSV），tests/regression 原 20 个失败（13 ERROR + 7 FAILED）清零；query.py _fail 报错文案双路输出（stdout 原文 + stderr ❌）并对非法 Cypher 放行 ValueError 传播；L06/L07/L08 退出码断言按 I1 契约 0→1（契约冲突最小改测试，父代理已认可）；cli.md query 退出码契约表同步；全量 342 passed, 18 skipped（含 test_exit_codes.py 14 个不破坏），ruff 通过",
+        "files": [
+          "tests/regression/data/seed.sql",
+          "tests/regression/data/graph_csv/PhysicalTable.csv",
+          "tests/regression/data/graph_csv/Col.csv",
+          "tests/regression/data/graph_csv/Datasource.csv",
+          "tests/regression/data/graph_csv/HAS_COLUMN.csv",
+          "tests/regression/data/graph_csv/OWNS.csv",
+          "tests/regression/test_load_cli.py",
+          "src/govio/cli/query.py",
+          "docs/specs/cli.md",
+          "docs/tasks/I2-regression-fix/progress.md",
+          "docs/tasks/I2-regression-fix/status.json"
+        ],
+        "ownFiles": [
+          "tests/regression/",
+          "src/govio/cli/query.py",
+          "src/govio/cli/observe.py",
+          "src/govio/observe_data/tools/load_dataframe.py",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/I2-regression-fix/"
+        ],
+        "findings": [
+          "根因 A：tests/regression/data/ 被 .gitignore 全局 data/ 规则吞掉未入库（已由编排侧改为根锚定 /data/），13 个用例因缺 seed.sql/graph_csv 报错",
+          "根因 B：7 个行为断言与并行实现存在报错文案/输出契约偏差；回归测试（owner 编写）为验收规格，实现向测试对齐"
+        ],
+        "completedAt": "2026-10-31"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round4.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "J1",
+        "dir": "docs/tasks/J1-onabort-hardening",
+        "title": "onAbort child.kill() 竞态加固（pi 扩展 + DSH 插件两处）",
+        "status": "done",
+        "summary": "onAbort child.kill() 竞态加固：定位两处子进程胶水（packaging/pi/extensions/govio-tools.ts 与 packaging/deepseek/src/index.ts）各 2 个 kill 调用点（setTimeout 超时收尾 + onAbort 取消收尾），spawn 失败/进程已退出/重复 kill 时 child.kill() 可抛 EINVAL 等异常。两处各加等价防御函数 killChildQuietly（try/catch 包裹 kill，抛错忽略，收尾仍由 error/close 事件驱动），全部 kill 调用改经该函数，任何路径不抛、无未捕获异常/未处理 rejection，两处行为一致；风格随各自文件（Pi 双引号+分号、DSH 单引号无分号）。packaging/deepseek 下 npm install 后 npx tsc -p . 零错误，lib/index.js 已同步（diff 11+/2-，与 src 对应），lib/types/index.d.ts 内容不变（哈希与 index 一致）。验证：node --check 通过；npx tsc 零错误；uv run python -m pytest tests/ -q 342 passed, 18 skipped 与基线一致；手测（假 CLI + 心跳文件）两处胶水 5 场景全 PASS——spawn 失败+入口即 abort（原始竞态）不再抛 EINVAL，立即 abort 约 10ms 即杀子进程不跑满超时，超时/正常路径不受影响。打包脚本与 docs/specs/ 未改（契约未变），README 无需补充。",
+        "files": [
+          "packaging/pi/extensions/govio-tools.ts",
+          "packaging/deepseek/src/index.ts",
+          "packaging/deepseek/lib/index.js",
+          "docs/tasks/J1-onabort-hardening/progress.md",
+          "docs/tasks/J1-onabort-hardening/status.json"
+        ],
+        "ownFiles": [
+          "packaging/pi/extensions/govio-tools.ts",
+          "packaging/deepseek/src/index.ts",
+          "packaging/deepseek/lib/",
+          "docs/tasks/J1-onabort-hardening/"
+        ],
+        "findings": [
+          "V2 遗留：onAbort 内 child.kill() 在 spawn 失败（govio-cli 缺失）时抛 EINVAL；「入口即 abort + spawn 失败」窄场景下收尾异常；两处胶水（pi/DSH）行为应一致"
+        ],
+        "completedAt": "2026-10-31"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round5.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "J2",
+        "dir": "docs/tasks/J2-observe-exit-codes",
+        "title": "observe 其余子命令失败退出码统一（compare/explore/chart 等）",
+        "status": "done",
+        "summary": "observe 全部子命令（compare/explore/chart/info/show/release/visualize-relations）失败退出码统一：失败（success:false、参数非法、文件不存在、执行错误、后端异常）→ stdout 保留结构化 error JSON（字段契约向后兼容）+ stderr ❌ + 退出码 1；成功（含空结果/无匹配）退出 0。新增 _fail 统一失败出口；工具层（load_dataframe/render_chart/release_dataframe/visualize_relations）契约不变，CLI 层转换退出码。tests/test_exit_codes.py 新增 27 个打桩用例（各子命令 成功/失败/空结果），全量 369 passed, 18 skipped（基线 342+18 只增不减），ruff 全绿；docs/specs/cli.md 与 docs/specs/observe-data.md 已同步。",
+        "files": [
+          "src/govio/cli/observe.py",
+          "tests/test_exit_codes.py",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/tasks/J2-observe-exit-codes/progress.md",
+          "docs/tasks/J2-observe-exit-codes/status.json"
+        ],
+        "ownFiles": [
+          "src/govio/cli/observe.py",
+          "src/govio/observe_data/tools/visualize_relations.py",
+          "tests/test_exit_codes.py",
+          "docs/specs/observe-data.md",
+          "docs/specs/cli.md",
+          "docs/tasks/J2-observe-exit-codes/"
+        ],
+        "findings": [
+          "I1 范围裁决只做 query/observe load；compare/explore/chart/info/show/release 等失败仍可能 exit 0（success:false 不转退出码）",
+          "与 I1 同款契约：失败→❌ stderr + 非 0；成功但空结果→0；stdout 结果契约向后兼容"
+        ],
+        "completedAt": "2026-10-31"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round5.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K1",
+        "dir": "docs/tasks/phase3-slim",
+        "title": "Phase 3 工程精简与边界收敛 7 项（roadmap 全清）",
+        "status": "done",
+        "summary": "Orca codex worker 在子工作树 phase3-slim 完成 roadmap Phase 3 剩余 7 项：移除未使用的 mcp 依赖；_parse_type 三份方言实现收敛为 metadata/type_parser.py（差分 2177 条类型串 + 17303 组 postgres 属性，diffs=0，固化为 47 个单测）；打包排除规则与版本注入收敛到 scripts/_packaging_common.py（产物逐文件 SHA256 前后一致）；cli/meta.py(1294 行) 拆为 cli/meta/ 包（parser/commands/steps/merge/graph_ops/common/constants，__init__ re-export 保持既有导入，AST 复核 30 个顶层定义 missing 0/added 0，meta --help 与 9 个子命令 help 逐字节一致）；metadata/utility.py 拆为 export.py + recommend_entry.py；metadata/gen_networkx.py 归位 graph/networkx_loader.py（同一份 CSV 输入迁移前后 ontology.gml SHA256 相同）；docs/specs/observe-data.md 补 core/tools 分层说明。顺带修好 cmd_recommend 进包后相对导入失效（改 ..std_recommend）。父代理独立复跑核验：pytest 482 passed/18 skipped、ruff 全绿、CLI help diff 为空、打包脚本实跑通过。",
+        "files": [
+          "pyproject.toml",
+          "src/govio/metadata/type_parser.py",
+          "src/govio/metadata/mysql_loader.py",
+          "src/govio/metadata/postgres_loader.py",
+          "src/govio/metadata/trino_loader.py",
+          "scripts/_packaging_common.py",
+          "package_skills.py",
+          "scripts/package_pi_extension.py",
+          "scripts/package_harness_plugin.py",
+          "src/govio/cli/meta/",
+          "src/govio/metadata/export.py",
+          "src/govio/metadata/recommend_entry.py",
+          "src/govio/graph/networkx_loader.py",
+          "tests/test_type_parser.py",
+          "docs/specs/",
+          "docs/roadmap.md",
+          "AGENTS.md",
+          "docs/tasks/phase3-slim/"
+        ],
+        "ownFiles": [
+          "src/govio/cli/meta/",
+          "src/govio/metadata/",
+          "src/govio/graph/networkx_loader.py",
+          "scripts/",
+          "package_skills.py",
+          "tests/",
+          "docs/specs/",
+          "docs/roadmap.md",
+          "AGENTS.md",
+          "docs/tasks/phase3-slim/"
+        ],
+        "findings": [
+          "roadmap Phase 3 的 7 项长期未动，其中 mcp 依赖带来 6 个无用传递依赖（starlette/uvicorn/sse-starlette/python-multipart/pywin32/typing-inspection）",
+          "cli/meta.py 单文件 1294 行是最大结构债；拆分后 CLI 契约零变化，证明按子命令域切分是安全切点",
+          "worker 首次派发因终端在 orchestration recovery 后失联而 abandoned，需 worker-release 后在同一 Task 上重启；第二次派发才成功",
+          "worker 报告的『移动文件全部格式化干净』不准确：graph/networkx_loader.py 沿用了 gen_networkx.py 的既有格式漂移（净漂移 51→50，无新增）"
+        ],
+        "completedAt": "2026-11-13"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K2",
+        "dir": "docs/tasks/phase3-slim",
+        "title": "版本号统一到 0.7.2",
+        "status": "done",
+        "summary": "pyproject 与 docs/specs/README.md 本就是 0.7.2，滞后的是分发侧：packaging/pi/package.json 与 packaging/deepseek/package.json 从 0.7.0 改为 0.7.2（此前只靠打包脚本注入才对，源清单长期滞后），docs/install.md 12 处、packaging/pi/README.md 7 处、packaging/deepseek/README.md 4 处（含 govio-cli 最低要求行，按 pi README 自述规则『本包版本 x.y 对应 govio-cli ≥ x.y』同步为 0.7.2）。scripts 里 3 处『如 0.7.0』是版本号格式示例，保留未改。验证：pytest 482/18、ruff 全绿、三支打包脚本产物均为 0.7.2 且自检通过。",
+        "files": [
+          "packaging/pi/package.json",
+          "packaging/deepseek/package.json",
+          "docs/install.md",
+          "packaging/pi/README.md",
+          "packaging/deepseek/README.md"
+        ],
+        "ownFiles": [
+          "packaging/pi/",
+          "packaging/deepseek/",
+          "docs/install.md"
+        ],
+        "findings": [
+          "分发侧 manifest 版本与 pyproject 长期不一致（0.7.0 vs 0.7.2），因为打包脚本会注入版本、源清单没人看",
+          "docs/install.md 指向 releases/download/v0.7.2/... 的链接在打 tag 前必然 404，属预期但需在发版时补齐资产"
+        ],
+        "completedAt": "2026-11-13"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K3",
+        "dir": null,
+        "title": ".gitignore 例外放行 skills/govio-observe/assets 自带资源（PR #17）",
+        "status": "done",
+        "summary": "宽泛的 assets/ 规则把 skill 自带资源 skills/govio-observe/assets/visualize-relations-schema.json 吞掉、从未入库，但 govio-observe/SKILL.md 与 govio-eda/references/phase-2-relations.md 都引用它，T2 的 progress.md 也明确它应随包分发，而 _packaging_common.py 只排除 govio/assets 派生数据 —— 后果是任何干净检出打出的 govio-skills.zip 只有 21 条目、缺这个 schema，只有存在本地残留的开发机才打出 22 条目。修法：assets/ 之后加 !skills/govio-observe/assets/ 与 !skills/govio-observe/assets/** 两行（目录与内容都要放行，git 不允许重新包含被排除目录下的文件），并把该 schema 入库；派生数据 skills/govio/assets 仍被忽略。验证：git ls-files skills 21→22；干净 clone 打包得 22 条目、含该 schema、含 0 条 govio/assets。",
+        "files": [
+          ".gitignore",
+          "skills/govio-observe/assets/visualize-relations-schema.json",
+          "docs/specs/README.md"
+        ],
+        "ownFiles": [
+          ".gitignore",
+          "skills/govio-observe/assets/",
+          "docs/specs/README.md"
+        ],
+        "findings": [
+          "与 I2 修过的 tests/regression/data 被全局 data/ 规则吞掉同类：宽泛 gitignore 规则会静默吞掉必须入库的文件",
+          "『本地能跑』掩盖了干净检出的缺失 —— 分发类问题必须在干净 clone 里验证，不能只看开发机",
+          "派生数据（govio/assets）与 skill 自带资源（govio-observe/assets）必须区分，忽略规则要精确到路径"
+        ],
+        "completedAt": "2026-11-13"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K4",
+        "dir": null,
+        "title": "全仓 ruff format 对齐（PR #18）",
+        "status": "done",
+        "summary": "ruff format --check 从『51 files would be reformatted』归零（109 files already formatted）；src/ 29 个、其余在 tests/scripts/benchmarks。纯格式化证明：逐文件对比 git show HEAD:<path> 与工作区的 ast.dump()，51 个中 49 个 AST 完全一致；metadata/database.py 与 metadata/recommender.py 的差异定位为 ruff 归一 docstring 尾随空白（docstring 是 AST Constant 节点），对字符串常量做空白归一后两者 AST 一致。ruff check 仍全绿，pytest 482/18 与基线一致。",
+        "files": [
+          "src/",
+          "tests/",
+          "scripts/",
+          "benchmarks/"
+        ],
+        "ownFiles": [
+          "src/",
+          "tests/",
+          "scripts/",
+          "benchmarks/"
+        ],
+        "findings": [
+          "格式漂移能累积到 51 个文件，根因是 format 从未纳入门禁（只有 ruff check 靠自觉）",
+          "用 AST 对比证明『纯格式化』比口头声明可靠，也能精确定位 docstring 空白这类合法差异"
+        ],
+        "completedAt": "2026-11-13"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K5",
+        "dir": null,
+        "title": "datacompy 锁 <1.0 + observe 私有属性收敛 + 死代码与过期文档清理（PR #19）",
+        "status": "done",
+        "summary": "① pyproject 给 datacompy 加 <1.0 上限：实测 1.2.0 已移除 datacompy.core（ModuleNotFoundError），顶层导出只有 PandasCompare 而无 Compare，而 0.19.5 顶层命名空间为空（from datacompy import Compare 也 ImportError）—— 两条线导入路径互不兼容，core/comparator.py 迁移前必须锁 0.x。② DatabaseManager 新增 datasources 只读属性（返回副本），tools/list_datasources.py 不再直读 _datasources 私有属性，输出结构与顺序不变，仅同步 tests/test_exit_codes.py 的打桩字段名（断言零改动，observe info 三条退出码用例仍通过）。③ 删除零调用方的 core/dataframe_store.py（DataFrameStore 内存单例，能力已被 parquet 落盘的 ObserveStore 取代，其 DataFrameInfo 与 observe_store 重复，且 _dataframes 用 field() 写在普通类里属实现缺陷）。④ 删除过期的 docs/test_case_fix_todo.md（记录的 test_assets_generator_falkordb_names 现已通过、全仓无引用）；docs/roadmap.md 补记已实现却漏记的 govio-cli sql caliber。文档同步 docs/specs/{README,observe-data}.md 与 AGENTS.md。验证 pytest 482/18、ruff 全绿。",
+        "files": [
+          "pyproject.toml",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/observe_data/tools/list_datasources.py",
+          "src/govio/observe_data/core/dataframe_store.py",
+          "tests/test_exit_codes.py",
+          "docs/test_case_fix_todo.md",
+          "docs/roadmap.md",
+          "docs/specs/README.md",
+          "docs/specs/observe-data.md",
+          "AGENTS.md"
+        ],
+        "ownFiles": [
+          "pyproject.toml",
+          "src/govio/observe_data/",
+          "tests/test_exit_codes.py",
+          "docs/test_case_fix_todo.md",
+          "docs/roadmap.md",
+          "docs/specs/",
+          "AGENTS.md"
+        ],
+        "findings": [
+          "uv.lock 当时被 gitignore，依赖上限只能写在 pyproject 才有约束力 —— 这是 K8 把 lock 入仓的直接动因",
+          "datacompy 0.19.x 已被上游归档（只做 best-effort 安全修复），迁移 1.x 需排期（PandasCompare + build_report_data）",
+          "spec 里写『暂无调用方』的死代码应当直接删除，而不是长期标注"
+        ],
+        "completedAt": "2026-11-14"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K6",
+        "dir": null,
+        "title": "CI 门禁（ruff check + ruff format --check + pytest）+ ruff 锁 <0.16（PR #20 落错 base → PR #21 补救）",
+        "status": "done",
+        "summary": "新增 .github/workflows/ci.yml：lint job（ruff check . / ruff format --check .）与 test job（pytest tests/ -q），触发 push main + 所有 PR，permissions contents:read，concurrency cancel-in-progress，setup-python 3.13 + pip 装 uv + uv run --no-sync；AGENTS.md Lint 小节同步门禁说明。CI 首跑即抓到两个真问题并修复：① ruff 版本漂移 —— CI 全新解析装到 0.17.5、本地 0.15.12，实测 0.15.12 认为 108 文件全部已格式化而 0.16/0.17 对同一批代码要重排 29 个文件（文件发现范围 108→213），故 dev 组锁 ruff>=0.15.6,<0.16 并写明升级流程；② tests/test_metadata_benchmark.py::test_compose_prompt_contains_materials_and_question 经 compose_prompt 直读 GRAPH_MATERIALS 里的 skills/govio/assets/schema.md（gitignored 派生数据），干净检出 FileNotFoundError（CI 1 failed/481 passed），改为 monkeypatch 材料到 tmp_path 夹具并收紧断言（去掉 or 'sqlite' in text 兜底，新增 ENV_NOTES 与『任务提示词：』校验），干净 clone 验证 12 passed。CI 复跑全绿：pytest 482 passed/18 skipped、All checks passed!、108 files already formatted。",
+        "files": [
+          ".github/workflows/ci.yml",
+          "AGENTS.md",
+          "pyproject.toml",
+          "tests/test_metadata_benchmark.py"
+        ],
+        "ownFiles": [
+          ".github/workflows/",
+          "AGENTS.md",
+          "pyproject.toml",
+          "tests/test_metadata_benchmark.py"
+        ],
+        "findings": [
+          "stacked PR 的陷阱：#20 的 base 是 #19 的分支，#19 合并后该分支未删除，GitHub 不会自动重定向 base，导致 #20 的改动并进废分支而非 main（核实：git ls-tree origin/main .github 为空）。必须删除父分支或手工 gh pr edit --base main；已用 #21（base=main，同两个提交）补救",
+          "format 当门禁必须锁 formatter 版本，否则 CI 与本地结论不一致，门禁无意义",
+          "测试直读 gitignored 派生数据 = 只在开发机上绿；干净检出（CI）是这类问题的照妖镜",
+          "门禁第一次跑就抓到 2 个真问题，证明此前『本地全绿』并不等于可交付"
+        ],
+        "completedAt": "2026-11-14"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K7",
+        "dir": null,
+        "title": "v0.7.2 发布：tag + GitHub Release 四资产 + 本地部署刷新（PyPI 由 owner 手工发布）",
+        "status": "done",
+        "summary": "轻量 tag v0.7.2（与 v0.7.1 同类型）打在 main HEAD 7587048 并 push；GitHub Release 发布为 Latest（isDraft=false、isPrerelease=false、targetCommitish=main），四资产：chocolate.zip 5,802,728B（来自 data/chocolate.zip，3 文件：chocolate.db / relationships / metrics，与 install.md 描述结构吻合）、govio-skills.zip 61,621B（22 条目）、govio-0.7.2-py3-none-any.whl 137,158B、govio-0.7.2.tar.gz 4,212,086B。发布说明覆盖 v0.7.1→v0.7.2 全范围（caliber 增强、Phase 3 七项、CI 门禁、全仓格式化、datacompy/ruff 版本锁、skills 资源修复、版本号统一）与兼容性声明。验证：install.md 引用的两个 v0.7.2 下载链接实测可用 —— govio-skills.zip HTTP 200 且下载后 SHA256 与本地构建一致；chocolate.zip 首次下载被网络截断（4,853,004/5,802,728），curl -C - 重试后完整、SHA256 一致、unzip -t 无错；skills.zip 22 条目另用干净检出逐条目 CRC 比对一致。构建可复现：start.sh 重跑后 whl/tar.gz/skills.zip 三个 SHA256 与已上传资产逐一相同。本地 uv tool 刷新到 govio 0.7.2（govio-cli -V → govio 0.7.2，backend → ladybug）。PyPI 0.7.2 由 owner 手工发布（本机无发布凭据），后续 PyPI 发布同样由 owner 手工处理。",
+        "files": [
+          "dist/govio-0.7.2-py3-none-any.whl",
+          "dist/govio-0.7.2.tar.gz",
+          "dist/govio-skills.zip",
+          "data/chocolate.zip"
+        ],
+        "ownFiles": [
+          "dist/",
+          "data/chocolate.zip"
+        ],
+        "findings": [
+          "install.md 的下载链接指向尚未发布的 tag 时必然 404，发版必须补齐 Release 资产（chocolate.zip 无构建脚本、只存在于 data/ 本地，需人工带入 Release）",
+          "v0.7.1 的 Release 只有 govio-skills.zip、缺 chocolate.zip，而 install.md 两个链接都指向当前版本 —— 发版清单应固定为四资产",
+          "大资产（5.8MB）从 GitHub Release CDN 下载在本机网络下会中断，需 curl -C - 续传重试；校验必须比 SHA256 而不是只看 HTTP 状态码",
+          "PyPI 发布由 owner 手工处理（uv publish），agent 不代发；发布后 install.md 的 uv tool install govio 才装到新版"
+        ],
+        "completedAt": "2026-11-14"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "K8",
+        "dir": null,
+        "title": "uv.lock 入仓 + CI 改 --locked + 显式 PyPI 默认 index（PR #22）",
+        "status": "done",
+        "summary": "uv.lock 不再被 gitignore，入库 78 包、以 PyPI 为基准的 lock（0 条镜像记录，revision 3；numpy 从 yanked 的 2.4.0 升到 2.4.3）。pyproject 显式声明 [[tool.uv.index]] url=https://pypi.org/simple default=true：uv 配置优先级为 CLI > env > 项目级 > 用户级，不显式声明时开发机的用户级镜像配置（%APPDATA%/uv/uv.toml 的 mirrors.tuna default=true）会生效，而 lock 逐包记录来源 registry，任何裸跑 uv lock / uv run（隐式 sync）都会把 lock 改写成镜像源 —— 本轮实测复现：一次 uv run 就把 0 条镜像记录改回 1041 条。CI 两个 job 从 uv sync --group dev --default-index https://pypi.org/simple 改为 --locked。实测另一关键结论：--frozen/--locked 只认 lock 里记录的 registry，--default-index 覆盖不了，所以『lock 用哪个源』等于『所有人（含 CI）从哪个源下载』。验证：裸跑 uv lock 后仍 0 条镜像记录（项目级配置压过用户级）；flip-back 测试（随后 uv run ruff --version）lock 未被改写；uv lock --check 与 uv sync --locked 通过；下载源探针命中 files.pythonhosted.org；pytest 482/18、ruff check 全绿、format --check 108 files。CI 实跑证据：Resolved 78 packages in 1ms（此前全新解析需 371-543ms，证明未重新解析）、Installed 77 packages in 192ms、482 passed/18 skipped in 19.04s（此前 29.78s）。",
+        "files": [
+          ".gitignore",
+          "uv.lock",
+          "pyproject.toml",
+          ".github/workflows/ci.yml",
+          "AGENTS.md",
+          "docs/specs/README.md"
+        ],
+        "ownFiles": [
+          ".gitignore",
+          "uv.lock",
+          "pyproject.toml",
+          ".github/workflows/ci.yml",
+          "AGENTS.md",
+          "docs/specs/README.md"
+        ],
+        "findings": [
+          "lock 不入仓的代价已经真实发生两次：datacompy 无上限 → 新环境装到 1.2.0 直接 ImportError；ruff 无上限 → CI 与本地 formatter 版本不一致使门禁失效",
+          "开发机的用户级 uv 镜像配置会静默改写入仓的 lock，必须靠项目级 index 声明压制；提交前 git diff uv.lock 检查 registry 是必要动作",
+          "镜像源有同步延迟，刚发布的版本可能拉不到；CI 在境外 runner 上访问境内镜像也慢 —— lock 基准选 PyPI 而非镜像",
+          "改依赖必须同时 uv lock 并提交，否则 CI 的 --locked 会失败（刻意门禁）；升级单个包用 uv lock --upgrade-package <name>"
+        ],
+        "completedAt": "2026-11-14"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round6.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "X33",
+        "dir": "docs/tasks/X33-onboard-noninteractive",
+        "title": "govio-cli onboard 非交互图后端配置（--backend ladybug|falkordb|networkx）",
+        "status": "done",
+        "dependsOn": [],
+        "frd": "docs/tasks/X33-onboard-noninteractive/FRD.md",
+        "summary": "onboard 非交互图后端配置落地（PR #25，merge 238720e）：--backend {ladybug|falkordb|networkx} + --db-path/--host/--port/--graph/--gml-path；build_graph_config 覆盖 FRD §5 全部校验（旗标后端不匹配/--backend networkx 缺 --gml-path/GML 不存在/端口非数字），onboard_graph_cli graph 段 upsert、datasources 保留、与 --add/--remove-datasource 组合单次 save、全程无 questionary；不带 --backend 时交互向导与数据源旗标路径逐字零回归。FRD §5 实现方裁决：--backend + --remove-datasource 允许（先配图后端再删数据源；仓库无 CHANGES.md，记入 cli.md 与 progress.md）。新增 tests/test_onboard_noninteractive.py 26 例覆盖 FRD §7 全 7 类场景（炸雷桩断言 questionary 零调用）；全量 552 passed/18 skipped、ruff check/format 全绿、CI 绿。升版 0.8.0（uv.lock 仅版本 1 行、registry 保持 PyPI 基准；本机 UV_DEFAULT_INDEX 指向阿里云镜像会把 lock registry 整体改写 1066 行，已按 AGENTS.md 纪律回滚规避）+ K2 版本清单（install/packaging/specs/roadmap）同步 + cli.md 契约。已发版：tag v0.8.0 @ 238720e + GitHub Release 四资产（skills.zip 22 条目含 schema 零 govio/assets；下载回验哈希与本地构建一致；start.sh 重跑三资产哈希逐一相同）；PyPI 0.8.0 待 owner 手工 uv publish。",
+        "files": [
+          "src/govio/cli/main.py",
+          "src/govio/cli/onboard.py",
+          "tests/test_onboard_noninteractive.py",
+          "docs/specs/cli.md",
+          "docs/specs/README.md",
+          "docs/roadmap.md",
+          "docs/install.md",
+          "docs/release.md",
+          "pyproject.toml",
+          "uv.lock",
+          "packaging/pi/package.json",
+          "packaging/pi/README.md",
+          "packaging/deepseek/package.json",
+          "packaging/deepseek/README.md",
+          "docs/tasks/X33-onboard-noninteractive/"
+        ],
+        "completedAt": "2026-11-26",
+        "ownFiles": [
+          "src/govio/cli/main.py",
+          "src/govio/cli/onboard.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/README.md",
+          "pyproject.toml",
+          "uv.lock",
+          "packaging/pi/package.json",
+          "packaging/deepseek/package.json",
+          "docs/install.md",
+          "docs/tasks/X33-onboard-noninteractive/"
+        ],
+        "deliverables": [
+          "src/govio/cli/main.py：p_onboard 新增 --backend {ladybug|falkordb|networkx} / --db-path / --host / --port / --graph / --gml-path 旗标与路由（FRD §3.2 优先级：--backend 给出走非交互，未给出逐字保持现状）",
+          "src/govio/cli/onboard.py：新增 onboard_graph_cli(...) 非交互图后端配置——graph 段按 FRD §3.3 生成并 upsert、保留 datasources、单次 save 落盘、全程无 questionary 确认（FRD §4）",
+          "--backend 与 --add-datasource/--remove-datasource 组合：同进程先后完成、单次 save 落盘，复用 add_datasource()/remove_datasource() 既有加密与解析逻辑（FRD §6）",
+          "错误处理统一 print(错误: ...) 到 stderr + sys.exit(1)（FRD §5 错误表；--backend 与 --remove-datasource 组合的取舍由实现方裁决并记入 progress.md）",
+          "tests/ 新增 onboard 非交互用例覆盖 FRD §7 的 7 类场景（缺省/自定义/幂等/组合/错误路径/向后兼容/--help）",
+          "docs/specs/cli.md 同步新旗标与路由契约；升版 pyproject.toml + docs/specs/README.md + uv.lock（uv lock 并提交）"
+        ],
+        "acceptance": [
+          "govio-cli onboard --backend ladybug 非交互生成 ~/.govio/config.yaml（graph.backend=ladybug、db_path 取默认 ~/.govio/ontology.lbdb），不弹 questionary",
+          "--backend ladybug --db-path <p> 自定义路径生效；重复执行幂等且已有 datasources 不丢",
+          "--backend ladybug --add-datasource mydb --url ... --password ... 一次完成图+数据源，密码加密落盘、URL 脱敏",
+          "不带 --backend 时仍走交互向导（零回归）；--help 列出新旗标",
+          "govio 仓库门禁绿（ruff check + ruff format --check + pytest）；升版发布新 govio 版本号（供 govio-map X34 提升 MIN_GOVIO_CLI_VERSION）"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round7.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A1",
+        "dir": "docs/tasks/A1-architecture-guardrails",
+        "title": "架构安全网：import-linter 依赖规则 + ADR + skills↔CLI 契约测试",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "pyproject.toml",
+          ".github/workflows/ci.yml",
+          "docs/adr/",
+          "tests/test_skill_cli_contract.py",
+          "docs/tasks/A1-architecture-guardrails/"
+        ],
+        "deliverables": [
+          "import-linter 进 CI 门禁：tools→core 单向、core/graph/metadata ↛ cli、observe_data.core ↛ tools（把 AGENTS.md 约定变机器强制）",
+          "ADR 模板 + 首批 3 篇：CSV 协议→导出格式、Ladybug copy-on-write 代际、查询面 exec 移除",
+          "skills↔CLI JSON 输出契约 contract test（success/error 字段形状、stdout/stderr 双路、退出码），防技能解析面无回归保障"
+        ],
+        "summary": "架构安全网三护栏落地：import-linter 五组合约进 CI 第四门禁（5 kept/0 broken）、docs/adr/ 模板+ADR-001~003 成稿、tests/test_skill_cli_contract.py 25 例形状契约 golden 测试（sql build/caliber、observe 信封族、query 摘要行+JSONL，全部离线可跑）；反向验证两处改坏即红、还原全绿；四门禁全绿（ruff check / ruff format --check / pytest 665 passed 18 skipped / lint-imports）；uv.lock+uv.lock.pypi 双源纪律收尾。src/govio 零改动。",
+        "files": [
+          "docs/adr/TEMPLATE.md",
+          "docs/adr/ADR-001-csv-protocol-as-export-format.md",
+          "docs/adr/ADR-002-ladybug-copy-on-write-generations.md",
+          "docs/adr/ADR-003-query-pure-cypher.md",
+          ".github/workflows/ci.yml",
+          "pyproject.toml",
+          "tests/test_skill_cli_contract.py",
+          "tests/golden/inputs/query_build_basic.json",
+          "tests/golden/sql_build_basic.sql",
+          "tests/golden/sql_caliber_results.schema.json",
+          "tests/golden/observe_envelope.schema.json",
+          "tests/golden/query_summary_line.pattern",
+          "tests/golden/query_result_record.schema.json",
+          "docs/tasks/A1-architecture-guardrails/FRD.md",
+          "docs/tasks/A1-architecture-guardrails/design.md",
+          "docs/tasks/A1-architecture-guardrails/progress.md",
+          "docs/tasks/A1-architecture-guardrails/status.json",
+          "uv.lock",
+          "uv.lock.pypi"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A2",
+        "dir": "docs/tasks/A2-remove-networkx-backend",
+        "title": "图库后端裁剪：去除 networkx，仅保留 FalkorDB + Ladybug",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "src/govio/graph/",
+          "src/govio/core/",
+          "src/govio/cli/",
+          "src/govio/metadata/caliber.py",
+          "src/govio/__init__.py",
+          "tests/",
+          "skills/",
+          "docs/specs/",
+          "docs/tasks/A2-remove-networkx-backend/"
+        ],
+        "deliverables": [
+          "删 graph/networkx_graph.py、graph/networkx_loader.py、skills/govio-query/reference-networkx.md；GraphFactory/AssetsGenerator/caliber/query/onboard/config/graph_ops 各减一分支",
+          "exec() 查询面消失（cmd_networkx），query 退出码契约同步；data-model.md「Graph Output」GML 小节废弃",
+          "15+ 测试文件（含 tests/regression/）迁移 Ladybug 嵌入式后端；breaking 清单（onboard --gml-path、query Python 模式、NetworkXGraph 导出、graph.networkx 配置段）进 release notes；存量 networkx 配置实现上不做迁移/引导（自然报错，用户重置由 owner 线下引导，D2）",
+          "文档同步：graph.md / config.md / cli.md / data-model.md / AGENTS.md 树 / specs README"
+        ],
+        "summary": "networkx 图后端裁剪完成：删除 networkx_graph/networkx_loader 与 cmd_networkx（src/ 唯一 exec 点），FalkorDB+Ladybug 双后端化；16 个测试文件迁 Ladybug（15 个 networkx 专属用例随行为删除）；specs/AGENTS/skills 同步；A2+A7 breaking 九项落 release notes 草稿；四门禁全绿（659 passed/18 skipped，lint-imports 5 kept）",
+        "files": [
+          "src/govio/graph/networkx_graph.py",
+          "src/govio/graph/networkx_loader.py",
+          "src/govio/graph/__init__.py",
+          "src/govio/__init__.py",
+          "src/govio/core/graph_factory.py",
+          "src/govio/core/assets_generator.py",
+          "src/govio/cli/query.py",
+          "src/govio/cli/main.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/config.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/metadata/caliber.py",
+          "src/govio/metadata/import_report.py",
+          "skills/govio-query/reference-networkx.md",
+          "skills/govio-query/SKILL.md",
+          "skills/govio/SKILL.md",
+          "docs/specs/graph.md",
+          "docs/specs/config.md",
+          "docs/specs/cli.md",
+          "docs/specs/data-model.md",
+          "docs/specs/core.md",
+          "docs/specs/metadata.md",
+          "AGENTS.md",
+          "tests/test_graph_factory.py",
+          "tests/test_lazy_imports.py",
+          "tests/test_config_manager.py",
+          "tests/test_assets_generator.py",
+          "tests/test_import_report.py",
+          "tests/test_exit_codes.py",
+          "tests/test_meta_idempotent.py",
+          "tests/test_caliber_cli.py",
+          "tests/test_caliber_compare.py",
+          "tests/test_caliber_dimension_compare.py",
+          "tests/test_skill_cli_contract.py",
+          "tests/test_onboard.py",
+          "tests/test_onboard_noninteractive.py",
+          "tests/regression/conftest.py",
+          "tests/regression/test_query_cli.py",
+          "tests/regression/README.md",
+          "docs/tasks/A2-remove-networkx-backend/FRD.md",
+          "docs/tasks/A2-remove-networkx-backend/design.md",
+          "docs/tasks/A2-remove-networkx-backend/release-notes-0.9.0-draft.md",
+          "docs/tasks/A2-remove-networkx-backend/progress.md",
+          "docs/tasks/A2-remove-networkx-backend/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A3",
+        "dir": "docs/tasks/A3-graphmodel-single-source",
+        "title": "graphmodel.py 单一 schema 源（元模型）",
+        "status": "done",
+        "dependsOn": [
+          "A1"
+        ],
+        "batch": 2,
+        "ownFiles": [
+          "src/govio/graphmodel.py",
+          "src/govio/metadata/node_id.py",
+          "src/govio/cli/meta/",
+          "src/govio/graph/",
+          "src/govio/metadata/import_report.py",
+          "tests/",
+          "docs/tasks/A3-graphmodel-single-source/"
+        ],
+        "deliverables": [
+          "节点/边类型、属性、业务键、CSV 表头、必填校验单点声明；生成 CSV 序列化/反序列化 + 导入校验规则（duplicate/missing/orphan）+ data-model.md",
+          "write_node_csv / import_report / loader 表头容错改由元模型驱动（行为不变，golden 测试锁定）",
+          "AGENTS.md 目录注释生成为可选项（待决策点 3：同步规则改生成产物路线）"
+        ],
+        "summary": "graphmodel.py 元模型单点声明（6 节点 9 边/表头/必填/A.3 diff_key）落地，CSV 解析器收编两个 loader 表头容错，import_report 校验数据驱动，write_node_csv/NODE_PREFIXES 同源；CSV golden 迁移前后逐字节一致，data-model.md 生成物入仓 + CI --check 防漂移，四门禁全绿（682 passed）",
+        "files": [
+          "src/govio/graphmodel.py",
+          "src/govio/metadata/node_id.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/merge.py",
+          "src/govio/graph/ladybug_loader.py",
+          "src/govio/graph/falkordb_loader.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/golden/graphmodel/",
+          ".github/workflows/ci.yml",
+          "docs/specs/metadata.md",
+          "docs/tasks/A3-graphmodel-single-source/FRD.md",
+          "docs/tasks/A3-graphmodel-single-source/design.md",
+          "docs/tasks/A3-graphmodel-single-source/progress.md"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A4",
+        "dir": "docs/tasks/A4-metadata-repository",
+        "title": "MetadataRepository + ChangeSet（仓储化）",
+        "status": "done",
+        "dependsOn": [
+          "A3"
+        ],
+        "batch": 3,
+        "ownFiles": [
+          "src/govio/metadata/repository.py",
+          "src/govio/cli/meta/",
+          "src/govio/metadata/import_report.py",
+          "tests/",
+          "docs/tasks/A4-metadata-repository/"
+        ],
+        "deliverables": [
+          "嵌入式仓储（已拍板 D3：~/.govio/ 下，SQLite 或 DuckDB 载体择一）：apply(ChangeSet) / snapshot() / diff() / export_csv()；CSV 降级为导出格式（falkordb-bulk-loader 互操作保留）",
+          "ChangeSet 一等公民（added/updated/skipped/deleted），收编 merge.py 业务键分类，merge.py 退役",
+          "import-report 改从仓储读，changes 口径与 CLI 输出契约不变（run-manifest 溯源已移出至 backlog B6）"
+        ],
+        "summary": "MetadataRepository+ChangeSet 仓储化完成：SQLite 仓储（apply/snapshot/diff/export_csv）承载元数据状态，CSV 降为导出格式；strangler fig 四步提交（影子落地→import-report 改读仓储→loader 消费 ChangeSet→merge.py 删除），import-delta.json 退役；694 passed/18 skipped，四门禁全绿，golden/报告口径/CLI 契约/幂等逐项验证",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/__init__.py",
+          "src/govio/cli/meta/merge.py",
+          "tests/conftest.py",
+          "tests/test_repository.py",
+          "tests/test_import_report.py",
+          "tests/test_graphmodel.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A4-metadata-repository/FRD.md",
+          "docs/tasks/A4-metadata-repository/design.md",
+          "docs/tasks/A4-metadata-repository/progress.md"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A5",
+        "dir": "docs/tasks/A5-ingest-waves-lifecycle",
+        "title": "摄取波次 DAG 与分类增量（deleted 诚实 diff）",
+        "status": "done",
+        "dependsOn": [
+          "A4"
+        ],
+        "batch": 3,
+        "ownFiles": [
+          "src/govio/metadata/repository.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/cli/meta/",
+          "tests/",
+          "docs/tasks/A5-ingest-waves-lifecycle/"
+        ],
+        "deliverables": [
+          "Wave 1–4 依赖强制（引用完整性升为仓储层约束，替代文档纪律）；Wave 1 原子批次（部分应用不产生孤儿列）",
+          "分类 diff 键与删除语义：源侧事实（表/列/标准）随快照 diff 产生 deleted 分类；治理决策（贯标/关系/指标）永不自动删；已拍板 D5：deleted 仅进口径报告（import-report changes 增 deleted 计数），图中幽灵留待 rebuild 清理；级联影响报告/图侧墓碑建模移出至 backlog B6"
+        ],
+        "summary": "Wave 1–4 依赖强制升为仓储内核校验（apply 整批校验先行+失败回滚=原子性，违规报缺哪个前置 Wave 的什么实体）；分类键语义补强（Standard 容忍 pivot 动态列漂移）；删除语义二分——源侧事实范围内快照 diff 产生 deleted、治理决策永不自动删，deleted 仅进 import-report changes 四键口径（D5 方案 A），图中幽灵留 --mode rebuild 清理。709 passed / 18 skipped，四门禁全绿。",
+        "files": [
+          "src/govio/metadata/repository.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_repository.py",
+          "tests/test_meta_idempotent.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "docs/tasks/A5-ingest-waves-lifecycle/FRD.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/design.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/progress.md",
+          "docs/tasks/A5-ingest-waves-lifecycle/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A6",
+        "dir": "docs/tasks/A6-sql-dedup",
+        "title": "B′ 三处重复收敛（表达式归一 / 约束 / type 词汇单点）",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "ownFiles": [
+          "src/govio/core/sql_builder.py",
+          "src/govio/metadata/caliber.py",
+          "src/govio/cli/sql.py",
+          "tests/",
+          "docs/tasks/A6-sql-dedup/"
+        ],
+        "deliverables": [
+          "表达式归一单点：caliber._canonical_expr 与 sql_builder._resolve_formula 的重复逻辑合一为共享 helper，两处调用（type_parser 收敛同性质）",
+          "约束单点：report_ym 强制过滤规则从 sql_builder._check_report_ym_required 硬编码提为共享常量（两处推断变一处）",
+          "type 词汇归一：MetricInfo.type（\"原子\"/\"派生\"）与 metric_schema.json（\"atomic\"/\"derived\"）在 parse 层统一",
+          "golden SQL 逐字节锁定 + 现有 caliber 用例全绿（纯去重，零行为变更）；零新契约面"
+        ],
+        "summary": "B′ 三处重复收敛完成：表达式归一单点（exprnorm）、约束单点（metric_rules 声明，sql build 与 MetricInfo.time_column 同源）、type 词汇 parse 层双向映射；golden SQL 逐字节锁定全程绿，test_caliber_* 断言零改动全绿。偏差：src/ 净行数 +91（目标文件口径 −37）——两函数实测无逐字重复代码可删，去重收益为单点化。整合者裁定：caliber time_scope 接线违反全局约束③（非 breaking 任务输出须逐字节不变），已按回落方案 A 移除（caliber 恢复原输出）；caliber 与 report_ym 声明的语义对齐属行为变更，留待 owner 决定是否作为未来 breaking 修复。",
+        "files": [
+          "src/govio/exprnorm.py",
+          "src/govio/metric_rules.py",
+          "src/govio/core/sql_builder.py",
+          "src/govio/metadata/caliber.py",
+          "tests/test_sql_builder_golden.py",
+          "tests/test_sql_builder.py",
+          "tests/test_caliber_compare.py",
+          "tests/test_caliber_dimension_compare.py",
+          "docs/tasks/A6-sql-dedup/FRD.md",
+          "docs/tasks/A6-sql-dedup/design.md",
+          "docs/tasks/A6-sql-dedup/progress.md",
+          "docs/tasks/A6-sql-dedup/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "A7",
+        "dir": "docs/tasks/A7-recommend-draft-fix",
+        "title": "行为纠正：meta recommend 不直写定稿边（只产初稿文件）",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 2,
+        "ownFiles": [
+          "src/govio/metadata/recommend_entry.py",
+          "src/govio/cli/std_recommend.py",
+          "tests/",
+          "docs/tasks/A7-recommend-draft-fix/"
+        ],
+        "deliverables": [
+          "删除危险行为：k-NN 推荐命中不再直写定稿边 COMPLIES_WITH.csv，只产初稿文件（recommendations_<schema>.csv，人审后经既有 COMPLIES_WITH 导入链路定稿）",
+          "初稿→审定→定稿语义落地仅此一半；meta review/candidates/审计机制移出至 backlog（人审流程今天由人工编辑 JSON + meta rel/compliance 导入已成立）",
+          "specs 同步（metadata.md recommend_entry、cli.md meta recommend 行为变更说明）"
+        ],
+        "summary": "meta recommend 停止直写定稿边 COMPLIES_WITH.csv：data_standard_recommend 每 schema 落推荐初稿 recommendations_<schema>.csv（前两列 :START_ID(Col)/:END_ID(Standard) 与 COMPLIES_WITH 同构、由 node_id.make_id 按 meta meta 同口径业务键确定性生成，其余 11 列为推荐器输出原形状含得分与 Top-N 候选），删 csv_dir 参数与旧 merge 直写块；std_recommend 结尾提示语改为初稿位置+定稿指引（人审→COMPLIES_WITH.csv→meta graph，零新命令）；--apply-directly 经全仓检索确认代码中从未存在，按 D 拍板不引入不保留；业务键缺失行剔除并打印条数。新增 6 用例（tests/test_recommend_draft.py）覆盖初稿形状/行口径/空初稿/提示语/陈旧文件不误报，全量 640 passed/18 skipped、ruff check+format 全绿；metadata.md/cli.md/skills-govio-meta 流程链路同步。breaking 随 0.9.0 发版（D1）。",
+        "files": [
+          "src/govio/metadata/recommend_entry.py",
+          "src/govio/cli/std_recommend.py",
+          "tests/test_recommend_draft.py",
+          "docs/specs/metadata.md",
+          "docs/specs/cli.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/A7-recommend-draft-fix/FRD.md",
+          "docs/tasks/A7-recommend-draft-fix/design.md",
+          "docs/tasks/A7-recommend-draft-fix/progress.md",
+          "docs/tasks/A7-recommend-draft-fix/status.json"
+        ],
+        "completedAt": "2026-12-09"
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round8.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "N1",
+        "issue": "#30",
+        "issueUrl": "https://github.com/chenxinma/govio/issues/30",
+        "dir": "docs/tasks/N1-import-schema-all-sources",
+        "title": "meta import-schema 支持全部已配置数据源类型（按数据源名读配置、解密回填连接信息一步导入元数据）",
+        "status": "done",
+        "branch": "feat/issue-30-import-schema-all-sources",
+        "pr": 34,
+        "merged": "f1ccf0b",
+        "completedAt": "2026-12-15",
+        "summary": "import-schema 全数据源落地（PR #34，merge f1ccf0b；初版 PR #32 合并后按 owner 要求撤销，按评审意见修复后重新提交，压合为单提交 67e7b41）：根级 dburl.py scheme 归一单点（observe_data/core/database.py 复用，import-linter 5 kept/0 broken）+ cmd_import_schema 按 scheme 分发 duckdb/mysql/postgres/trino + 进程内 decrypt_value/reconstruct_url 回填。评审修复 7 项：CodeQL 凭据路径告警（steps.py 连接串/展示名分离、错误消息不带含密异常文本）、mask_password 双层脱敏（userinfo 正则 + 原样/quote/unquote 三形态）、异常链 from None、分发白名单预检、宽泛 except 收窄、duckdb 裸路径专门报错、FRD --mode 取值改正（--mode clear 不清图尖角记 progress.md 并留 issue 草案）；GitGuardian 测试假密码改运行期生成。验证：单测（含评审 5 项缺测补齐）、wslc 三库端到端 3 passed（mysql:8/postgres:17/trino:483，一步式 vs 两步式 CSV 等价）、合并后主干全量 824 passed/21 skipped、门禁三连 + lint-imports 全绿，CI 含 CodeQL/GitGuardian 全绿。",
+        "files": [
+          "src/govio/dburl.py",
+          "src/govio/crypto.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/common.py",
+          "src/govio/cli/meta/constants.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/observe_data/core/database.py",
+          "tests/test_import_schema_dispatch.py",
+          "tests/test_real_import_schema.py",
+          "tests/test_crypto.py",
+          "tests/test_meta_cli_sources.py",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "docs/specs/README.md",
+          "AGENTS.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/N1-import-schema-all-sources/"
+        ],
+        "frd": "docs/tasks/N1-import-schema-all-sources/FRD.md",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "扩展 meta import-schema --datasource <name> 到全部 onboard 已配置且受支持的数据源类型（duckdb/mysql/postgres/trino）：按 URL scheme 分发 source 类型，解密 config 中的 encrypted_password 进程内回填连接 URL，复用现有 step_meta_export → _update_graph → assets → 校验报告管线一步完成；不可用类型给可读引导",
+        "background": "现状 commands.py:218-235 非 duckdb:// 直接拒绝（❌ import-schema 仅支持 DuckDB 数据源）。根因不是能力缺失（meta meta --source duckdb|mysql|postgres|trino 与各 loader 齐备），而是 import-schema 未做 scheme→source 分发、未处理 onboard.py:121-131 落盘的脱敏 URL + encrypted_password（observe_data/config.py 的 decrypt_value + reconstruct_url 已有该逻辑，meta 侧未接）。下游影响：govio-map GUI 一键导元数据透传此限制（server/onboarding.ts:589-594 errorKind=unsupported）",
+        "deliverables": [
+          "scheme → source 分发：duckdb:// / mysql(+pymysql):// / postgresql|postgres(+psycopg):// / trino(+http|https):// 映射到 meta meta 已有 --source 取值与 loader；映射规则单点化到根级共享模块 src/govio/dburl.py（owner 决策 5-A），observe_data/core/database.py:31-55 改为复用，避免两处漂移",
+          "进程内密码回填：读 config.datasources[name] 后用 crypto.decrypt_value 解密 encrypted_password 并 reconstruct_url 回填；密码只在进程内存存在，任何输出不得打印回填后 URL",
+          "复用现有管线：分发后进 step_meta_export → _update_graph → assets → 校验报告，一步式语义与 CSV 幂等行为与现状一致；trino 的 schema 约定保留（URL 路径为 catalog、schema 由 --schemas 指定，见 common.py:105-121）",
+          "不可用类型可读引导：config 中 oracle/hive 等报错列出「已配置类型 vs 支持类型」并提示回退两步式 meta meta，不抛堆栈、退出码非 0",
+          "文档同步：docs/specs/cli.md（import-schema 小节与「Exception: reads config.datasources to resolve the DuckDB file path」表述）、docs/specs/metadata.md、skills/govio-meta/SKILL.md 的「仅 DuckDB」措辞与命令速查"
+        ],
+        "acceptance": [
+          "已配置 mysql/postgres/trino 数据源 import-schema --datasource <名> 一步完成 CSV 导出 + 图库更新 + assets + 校验报告，与手工两步式 meta meta + meta graph 结果等价",
+          "DuckDB 现有行为零回归（路径、报错、--schemas 校验、可导入 schema 列表提示）",
+          "ps/argv/stdout/stderr/日志不出现明文密码；连接失败报错中 URL 已脱敏",
+          "脱敏 URL、缺 encrypted_password、密码解密失败（密钥不匹配）各有可读报错",
+          "不支持 scheme/数据源类型返回可读引导（含支持清单）、退出码非 0",
+          "新增用例：scheme 分发表（含 postgresql+psycopg、trino+https 归一）、密码回填、错误分支、凭据泄漏断言；tests/test_meta_idempotent.py 与 test_import_report.py 零回归",
+          "wslc 真实库端到端（mysql:8/postgres:17/trino:483，integration 标记 + GOVIO_REAL_DB=1）：与手工两步式 meta meta + meta graph 等价",
+          "--mode/--wait/--fail-fast/--report/--assets-dir 等既有旗标行为不变"
+        ],
+        "nonGoals": [
+          "不新增数据源类型（oracle/hive 等仍走 meta meta 手工路径）",
+          "不改 meta meta 参数形态与 --db 语义（旗标逐字节兼容是 A4 FRD 硬约束）",
+          "不动 onboard 配置存储格式（url 脱敏 + encrypted_password 结构不变）",
+          "不改 govio-map GUI（下游本 issue 合入后另行移除 errorKind=unsupported 分支）"
+        ],
+        "risks": [
+          "凭据纪律是核心约束：回填必须进程内完成，任何「把解密后 URL 打出来排查」的实现算不合格",
+          "scheme 归一逻辑两处各写会漂移，抽共享函数供 observe 与 meta 复用（或明确以 observe 侧为准、meta 侧 import）"
+        ],
+        "ownFiles": [
+          "src/govio/cli/meta/",
+          "src/govio/observe_data/config.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/crypto.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/N1-import-schema-all-sources/"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round9.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "N2",
+        "issue": "#31",
+        "issueUrl": "https://github.com/chenxinma/govio/issues/31",
+        "dir": "docs/tasks/N2-explore-profiling",
+        "title": "observe explore 增强：画像驱动逆向（唯一性/精确 FD/NULL 率/distinct/max_group_ratio）",
+        "status": "done",
+        "branch": "feat/issue-31-explore-profiling",
+        "pr": 35,
+        "merged": "c67679a",
+        "completedAt": "2026-12-15",
+        "summary": "observe profile 画像驱动逆向落地（PR #35，merge c67679a；初版 PR #33 合并后按 owner 要求撤销，按评审意见修复后重新提交）：新增 observe profile 子命令 + DataFrameProfiler（src/govio/observe_data/core/profiler.py，explorer.py 零触碰）：7 类证据（唯一性/精确 FD/NULL 率/distinct+enum/类型长度/扇出 max_group_size+distinct_group_count/row_count），explore:<kind>=<value> token + confidence（全量 1.0/截断 0.5 + truncated 如实标注），GOVIO_OBSERVE_PROFILE_MAX_ROWS 默认 1000 只读截断。评审修复 2 中 5 低 1 信息：MAX_GROUPS 截断×非最小决定子缓存互污真确性 bug（宁缺勿假：截断决定子不报、真子集全量重算）、非有限浮点产非法 JSON（allow_nan=False 自检）、token 契约文档化（结构化字段权威）、NULL 被决定列语义锚定、全 NULL 列 inferred_type=null、float 不输出 precision_scale、FD groupby 剪枝、fk_fanout.max_group_ratio 改名 max_group_share；补齐评审 8 项缺测。验证：explore 零回归、合并后主干全量 824 passed/21 skipped、门禁三连全绿、CI 全绿。",
+        "files": [
+          "src/govio/observe_data/core/profiler.py",
+          "src/govio/cli/observe.py",
+          "tests/test_observe_profile.py",
+          "docs/specs/observe-data.md",
+          "docs/specs/cli.md",
+          "AGENTS.md",
+          "skills/govio-observe/SKILL.md",
+          "docs/tasks/N2-explore-profiling/"
+        ],
+        "frd": "docs/tasks/N2-explore-profiling/FRD.md",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "新增 observe profile 子命令（owner 决策 8-A，observe explore 现有输出不动）承载画像驱动逆向，照 Shape --from-data 的做法从实际数据产出证据：唯一性（候选键）、精确 FD（3NF 检查实判）、NULL 率（可空性）、distinct 集合（值域/码值）、扇出证据（max_group_size/distinct_group_count）、类型/长度推断、量级（row_count）",
+        "background": "govio-model 逆向流水线用 observe explore 做证据回填，现有能力（值重叠率、列名相似度）不够：FK 基数无据只能 unknown（RV-001）、FD 无处自动获得导致 3NF 检查降级 unknown（N3-014）、候选键/可空性/值域缺数据侧证据（N3-001）。来源 govio-model 规格 2026-12-12-govio-model-spec.md D8/§12.5/R7 与 2026-12-12-govio-model-governance-research.md §3.1",
+        "deliverables": [
+          "画像能力（explorer 侧新增 profile 实现，observe profile 子命令承载）：列/列组唯一性、精确函数依赖推断（非启发式，Shape --from-data 语义 + max_group_ratio=0.5 支持度阈值）、NULL 率、distinct 集合、扇出证据、类型/长度推断、row_count",
+          "证据输出：explore:<kind>=<value> token + confidence（1.0 全量精确 / 0.5 截断样本 + truncated 标注），对齐 govio-model spec metadata 键可直接回填",
+          "行数上限 GOVIO_OBSERVE_PROFILE_MAX_ROWS 默认 1000（超限截断如实标注），查询只读经 sql_guard 口径",
+          "现有 FK 推断（值重叠率、列名相似度）保留，新能力叠加",
+          "文档同步 docs/specs/observe-data.md（observe profile 能力与输出契约）+ AGENTS.md CLI 速查"
+        ],
+        "acceptance": [
+          "explore 能从实际数据产出上表 7 类证据并以 evidence/confidence 形式输出，不给结论性判定",
+          "FD 为精确推断（可复算验证），不做名称相似度类模糊推断；既有 FK 推断零回归",
+          "画像查询遵守 sql_guard 的行数/超时限制思路，大表不拖垮源库（上限口径实现前定）",
+          "新增用例覆盖：唯一性/FD/NULL 率/distinct/max_group_ratio 各至少正反两例 + 既有 explore 用例零回归"
+        ],
+        "openQuestions": [
+          "已裁决（owner 2026-12-14）：max_group_ratio 语义 = Shape 原义 FD 支持度阈值（默认 0.5），扇出证据另立 max_group_size/distinct_group_count",
+          "已裁决：输出载体 = 新增 observe profile 子命令，explore 现有输出不动",
+          "已裁决：性能上限 = GOVIO_OBSERVE_PROFILE_MAX_ROWS 默认 1000，超限截断置 truncated + confidence=0.5"
+        ],
+        "references": [
+          "Shape --from-data（Python，不引依赖，只对照能力清单与语义）",
+          "govio-model 验收判据 A3（逆向链路 FK 基数 unknown → 本增强后可带证据）"
+        ],
+        "ownFiles": [
+          "src/govio/observe_data/core/explorer.py",
+          "src/govio/observe_data/tools/",
+          "src/govio/cli/observe.py",
+          "tests/",
+          "docs/specs/observe-data.md",
+          "docs/tasks/N2-explore-profiling/"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round9.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "P1",
+        "dir": "docs/tasks/P1-credential-single-source",
+        "title": "凭据单点化 + 运行期密码去字符串化（SQLAlchemy URL 对象建连）",
+        "status": "done",
+        "branch": "feat/p1-credential-single-source",
+        "pr": 39,
+        "merged": "c332809",
+        "completedAt": "2026-12-23",
+        "summary": "凭据单点化与运行期密码去字符串化落地（PR #39，merge c332809）：crypto.py 收敛 extract_and_encrypt / resolve_credential 双单点（返回 SQLAlchemy URL 对象，make_url 函数内导入保 import-linter 契约），observe 链（DataSourceConfig.sqlalchemy_url → create_engine(URL 对象)）与 import-schema 链（db: str | URL）全程无明文密码 URL 字符串；删除 reconstruct_url/_attach_password/load_config/Config 四处冗余或有害实现；onboard --password 改独立加密存储，修复特殊字符密码不编码拼 URL 真 bug；config.yaml 存储格式不变、meta meta --db 逐字节兼容。owner 评审处置（53eb7ff）：userinfo 校验恢复（无用户名 URL + --password 拒绝）、str 链报错文案对齐 main、明文返回 percent-decoded 形态钉住。门禁 880 passed、wslc 真实库 21 用例父代理独立复跑、reviewer OK with notes 全处置；cli.md ownFiles 越界经父代理授权（Documentation Sync Rule 裁决，PR 描述已标明）。遗留：_URL_USERINFO_RE 空用户名失配为 main 存量（加固方向已记录）。",
+        "files": [
+          "src/govio/crypto.py",
+          "src/govio/observe_data/config.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/config.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/common.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_crypto.py",
+          "tests/test_mcp_config.py",
+          "tests/test_observe_multi_db.py",
+          "tests/test_import_schema_dispatch.py",
+          "tests/test_onboard.py",
+          "tests/test_onboard_noninteractive.py",
+          "tests/test_config_manager.py",
+          "tests/test_meta_cli_sources.py",
+          "tests/test_real_import_schema.py",
+          "docs/specs/config.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/metadata.md",
+          "docs/specs/cli.md",
+          "AGENTS.md",
+          "docs/tasks/P1-credential-single-source/progress.md",
+          "docs/tasks/P1-credential-single-source/status.json"
+        ],
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "把「URL→脱敏+加密」与「解密→回填建连」两类凭据逻辑各收敛为 crypto.py 单点函数；observe 执行链与 import-schema 链改用 URL 对象建连，明文密码不再进入任何 URL 字符串；删除 reconstruct_url/_attach_password/load_config/Config 四处冗余或有害实现",
+        "background": "现状四处重复/缺陷：①cli/config.py::_migrate_passwords 与 cli/onboard.py::_encrypt_url_password 是同一「URL→(脱敏,加密)」逻辑的两份实现；②observe_data/config.py::resolved_url 与 cli/meta/commands.py::_resolve_connection_url 是同一「解密+回填」的两份实现，且前者缺 encrypted_password 时静默返回含 *** 的 URL，create_engine 以难解方式失败（后者有可读报错，边界处理不一致）；③onboard.py::_attach_password 把 --password 字符串拼接进 URL 后再被正则拆出（先拼再拆绕路），且不做 percent-encoding——密码含 @ : / # % 或非 ASCII 时直接产出坏 URL（真 bug）；④observe_data/core/database.py::_ensure 用 resolved_url 的明文密码字符串 create_engine，密码可能进解析异常/驱动报错消息，目前靠 mask_password 在下游逐点打码补救。对照：meta 链路终点已是好的形态（_build_metadata_loader 用 make_url 拆出 host/user/password，MysqlLoader 走 pymysql.connect(password=...) 独立参数），问题在中间 reconstruct→re-parse 的拼拆往返",
+        "deliverables": [
+          "crypto.py 新增凭据单点函数：extract_and_encrypt(url) -> dict（脱敏 url + encrypted_password，供 ConfigManager 迁移与 onboard 写入共用）；resolve_credential(ds_name, url, encrypted_password) -> (sqlalchemy.URL 对象, 明文密码|None)（吸收 _resolve_connection_url 全部边界处理：URL 已带明文密码直用、脱敏 URL 缺 encrypted_password 可读报错、解密失败可读报错；make_url 函数内导入）",
+          "observe_data/config.py：DataSourceConfig.resolved_url（正则字符串回填）替换为 sqlalchemy_url 属性返回 URL 对象（兼容 tests 中 DataSourceConfig(url=\"mysql://u:p@h/db\") 明文 URL 直构的既有用法）；删除 load_config/Config（owner 决策 2），tests/test_mcp_config.py 同步改造",
+          "observe_data/core/database.py：_ensure 改为 create_engine(URL 对象, connect_args=...)；_resolve_sqlalchemy_target 的 scheme 改写从字符串拼接改为 URL 对象操作（url.set(drivername=...)），mysql→mysql+pymysql / postgres→postgresql+psycopg / trino+http(s)→trino://+http_scheme 语义不变；duckdb 分支不动；mask_password 保留作驱动报错兜底",
+          "cli/onboard.py：删除 _attach_password；--password 独立密码路径改为「校验 URL 不含密码（parse_password_from_url）→ encrypt_value 独立存储」，不再拼接 URL，修复特殊字符密码 bug；_encrypt_url_password 改调 crypto.extract_and_encrypt",
+          "cli/config.py：_migrate_passwords 改调 crypto.extract_and_encrypt（迁移语义与备份行为不变）",
+          "cli/meta/commands.py + steps.py + common.py：_resolve_connection_url 改调 crypto.resolve_credential；step_meta_export/_build_metadata_loader 的 db 参数放宽为 str | URL（import-schema 链路传 URL 对象消除拼→拆往返；meta meta --db 用户字符串形态不变）；_build_metadata_loader 的脱敏报错改用 URL 对象字段，行为等价",
+          "删除 crypto.reconstruct_url（回填方向被 URL.set(password=...) 取代后零调用；提取方向 parse_password_from_url 保留——用户输入就是字符串）；tests/test_crypto.py 往返用例同步改造",
+          "文档同步：docs/specs/config.md（凭据单点函数与解析规则）、docs/specs/observe-data.md（database.py URL 对象化、config.py 清理）、docs/specs/metadata.md（import-schema 回填实现描述）、AGENTS.md File Organization（crypto.py/observe_data/config.py 模块注释）"
+        ],
+        "acceptance": [
+          "observe 执行链（execute_sql/get_engine）与 import-schema 链全程无明文密码 URL 字符串进入 create_engine；str(engine.url) 与 URL 解析异常消息自动脱敏（***）",
+          "含特殊字符密码（@ : / # % 及非 ASCII）经 onboard --password → 落盘 → observe load / import-schema 建连往返无损（新增用例，覆盖 _attach_password 编码 bug 修复）",
+          "DataSourceConfig 明文 URL 直构形态零回归（tests/test_observe_multi_db.py 等既有用例不改语义）",
+          "三个可读报错分支保留且有单测：脱敏 URL 缺 encrypted_password、解密失败（密钥不匹配）、URL 已带明文密码直用",
+          "reconstruct_url/_attach_password/load_config/Config 零调用并删除；_encrypt_url_password 与 _migrate_passwords 收敛到 extract_and_encrypt 单点",
+          "config.yaml 存储格式不变：既有配置文件（脱敏 URL + encrypted_password）无需迁移即可用",
+          "import-linter 契约不破坏（crypto.py 的 sqlalchemy 函数内导入）；门禁三连（ruff check / ruff format --check / pytest）+ 全量测试绿；wslc 真实库（mysql/postgres/trino）import-schema 与 observe load 端到端零回归"
+        ],
+        "nonGoals": [
+          "不改 config.yaml 存储格式（url 脱敏 + encrypted_password 结构不变，owner 决策 4）",
+          "不改 meta meta --db 参数形态与旗标语义（逐字节兼容，A4 FRD 硬约束）",
+          "不做连接测试功能（P2 承接）",
+          "不动 metadata loaders 的独立参数签名（MysqlLoader/PostgresLoader/TrinoLoader 已按 host/user/password 传参，保持）",
+          "不引入外部密钥管理（Fernet + ~/.govio/.key 机制不变）"
+        ],
+        "risks": [
+          "凭据纪律是硬约束：重构过程不得出现「拼回明文 URL 打印排查」的实现；一切报错文本仍经 mask_password 兜底（驱动层异常不受 URL 对象打码保护）",
+          "URL 对象 set(password=...) 与正则回填对历史边缘形态（用户手工配置里残留 *** 但无密文、URL 无 userinfo 段）语义有差异，需边界用例锁定",
+          "cli/meta 链路 db 参数类型放宽（str | URL）波及 steps.py/common.py 多处签名，需保持 meta meta 两步式行为逐字节不变"
+        ],
+        "ownFiles": [
+          "src/govio/crypto.py",
+          "src/govio/observe_data/config.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/config.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/meta/",
+          "tests/",
+          "docs/specs/config.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/metadata.md",
+          "AGENTS.md",
+          "docs/tasks/P1-credential-single-source/"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round10.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "P2",
+        "dir": "docs/tasks/P2-connection-test",
+        "title": "连接测试标准化：dbtest.test_connection + DatabaseManager.ping + onboard --test-datasource（只测不落盘）",
+        "status": "done",
+        "branch": "feat/p2-connection-test",
+        "pr": 40,
+        "merged": "01a7aa8",
+        "completedAt": "2026-12-23",
+        "summary": "连接测试标准化落地（PR #40，merge 01a7aa8；基于 P1 分支串行，merge commit a1dfaaf 同步 P1 评审处置）：基座层 dbtest.py——test_connection(url, password, connect_args, timeout=10) 四源可测、永不抛出、方言超时尽力注入（trino 单请求口径 ×3 如实写明）、报错分类「连不上/探测失败」、一行脱敏消息；DatabaseManager.ping 薄封装（resolve_credential 复用）；onboard --test-datasource 只测不落盘（旗标互斥矩阵、config.yaml 逐字节零写入、--password 同 P1 userinfo 校验）；交互流添加即测（失败重试/仍要保存默认否/放弃不落盘）。owner 评审处置（2c6ee8a + 父代理 c50e83e/4be435c）：PR diff 内 8 处假密码字面量运行期化、engine 即弃兜底、CodeQL clear-text-logging 误报（default setup 不支持内联抑制，owner dismiss 转绿）、GitGuardian 旧 incident owner dashboard ignored。门禁 945 passed、真实库 15+4 用例父代理独立复跑、reviewer OK with notes 全处置。遗留：dbtest↔database.py 函数级循环边（消边建议：别名表与 _resolve_sqlalchemy_target 下沉 dburl.py，后续轮次立项）；Windows duckdb 锁文案不在 errors.py 兼容表；超时用例依赖 10.255.255.1 不可达假设。",
+        "files": [
+          "src/govio/dbtest.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/main.py",
+          "tests/test_dbtest.py",
+          "tests/test_onboard_noninteractive.py",
+          "tests/test_onboard.py",
+          "tests/test_real_dbtest.py",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/README.md",
+          "AGENTS.md",
+          "skills/govio/SKILL.md",
+          "skills/govio-meta/SKILL.md",
+          "skills/govio-observe/SKILL.md",
+          "docs/tasks/P2-connection-test/progress.md",
+          "docs/tasks/P2-connection-test/status.json"
+        ],
+        "dependsOn": [
+          "P1"
+        ],
+        "batch": 2,
+        "goal": "提供配置前验证数据库连通性的标准功能：test_connection(url, password, connect_args) 以 URL 对象建连实测 SELECT 1 返回结构化结果；onboard --test-datasource 非交互只测不落盘；交互流添加数据源后即测；DatabaseManager.ping 供已落盘数据源程序化测试",
+        "background": "现状 onboard（交互与 --add-datasource 非交互）保存前不验证连接可用性，配错 host/端口/密码要到 observe load 或 import-schema 时才暴露，报错位置远离配置位置；round9 N1 与本轮 P1 已把凭据解析收敛单点（resolve_credential 返回 URL 对象），测试函数可直接复用该基座",
+        "deliverables": [
+          "新增 src/govio/dbtest.py（基座层，与 dburl.py 同层）：test_connection(url, password=None, connect_args=None, timeout=10) -> ConnectionTestResult(ok: bool, message: str)；SQLAlchemy 源 create_engine(URL 对象).connect() + SELECT 1（mysql/postgres/trino 通吃）；duckdb:// 单独路径（文件/目录存在性 + read_only 打开 + SELECT 1）；按方言尽力注入连接超时（mysql/pg connect_timeout、trino http timeout，尽力失败回退无超时并如实标注）；异常经 mask_password 收敛为一行可读消息，不抛堆栈、不含明文密码",
+          "DatabaseManager.ping(datasource) 薄封装：复用 resolve_credential + test_connection，测已落盘数据源（observe 侧程序化入口，本轮不加 CLI 子命令）",
+          "onboard 非交互：--test-datasource 布尔开关（配 --url，可选 --password/--connect-args），只测试不落盘——成功 ✅ 退出 0，失败 ❌ + 脱敏原因退出非零；旗标校验：与 --add-datasource/--remove-datasource/--backend 及图后端专属旗标互斥、--url 必填；cli/main.py 装配与 dispatch",
+          "onboard 交互流（prompt_datasource_config）：添加数据源后自动测试一次连接，失败展示脱敏错误并询问是否仍要保存（默认否，可重试）；成功一行 ✅ 不打扰",
+          "文档同步：docs/specs/cli.md（--test-datasource 旗标与交互测试行为）、docs/specs/observe-data.md（dbtest 模块与 ping）、docs/specs/README.md + AGENTS.md File Organization（dbtest.py 模块清单）、skills 中 onboard 用法相关 SKILL.md"
+        ],
+        "acceptance": [
+          "--test-datasource 可用 URL 退出 0；密码错误/主机不可达/端口错误退出非零且一行可读脱敏报错；全程 config.yaml 零写入（既有配置逐字节不变）",
+          "duckdb/mysql/postgres/trino 四源类型均可测（wslc 真实库 integration 用例 + 本地 duckdb 单元用例）",
+          "测试输出、异常消息、进程内中间态均不含明文密码（用例断言）",
+          "超时生效：不可达主机在设定超时内返回，不长时间挂起",
+          "交互流测试失败可重试或放弃，放弃不落盘；--help 列出新旗标",
+          "新增用例：旗标组合校验矩阵、test_connection 各源类型分支（含 duckdb 路径不存在/被锁）、ping 复用、报错脱敏断言；门禁三连 + 全量 pytest 绿"
+        ],
+        "nonGoals": [
+          "不加 observe ping/test 独立 CLI 子命令（DatabaseManager.ping 为程序化入口，后续有需求再立项命令面）",
+          "--test-datasource 不支持按已落盘数据源名测试（owner 决策 1：只测不落盘；已落盘测试走 ping）",
+          "不测图后端连通性（falkordb/ladybug 不在本任务范围，仅 SQL 数据源）",
+          "不做连接池/复用优化（每次测试独立建连即弃）"
+        ],
+        "risks": [
+          "--password 走 argv 存在 ps 可见性：与现状 --add-datasource --password 一致，不新增泄漏面；文档提示优先交互流输入",
+          "方言超时注入差异大（trino http timeout 与 mysql connect_timeout 机制不同），尽力而为口径需在 dbtest.py 模块注释与 spec 中如实写明",
+          "SELECT 1 对权限受限账号可能失败（有连接权但无 SELECT 权），报错消息需能区分「连不上」与「连上但探测语句失败」"
+        ],
+        "ownFiles": [
+          "src/govio/dbtest.py",
+          "src/govio/observe_data/core/database.py",
+          "src/govio/cli/onboard.py",
+          "src/govio/cli/main.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/observe-data.md",
+          "docs/specs/README.md",
+          "AGENTS.md",
+          "skills/",
+          "docs/tasks/P2-connection-test/"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round10.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "Q1",
+        "dir": "docs/tasks/Q1-meta-rel-strict",
+        "title": "meta rel 表引用严格校验：全限定名唯一后缀自动补全 + 0 有效关系非零退出 + SKILL/spec 前置条件",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 1,
+        "goal": "消除 meta rel 的假成功（无效表引用全部跳过后仍退出 0 并打印 ✓ 已导出 0 个关系），让表引用错误可自愈或明确报错，并把全限定名前置条件写进技能文档",
+        "background": "会话取证（2026-12-26）：用户给的两段式文件 D:/Work/gov-io/govio/data/chocolate_relationships.json 引用 chocolate.fact_sales，而 PhysicalTable.csv/图里是 chocolate.chocolate.fact_sales。govio-cli meta rel 对 3 条关系全部 logger.warning「表 'chocolate.fact_sales' 不存在于 PhysicalTable 数据中，跳过」，仍打印「✓ RELATES_TO 已导出: 0 个关系」，退出 0 → agent 不放心先 cp 备份再 cat RELATES_TO.csv 确认有没有被清空，再换同目录的 chocolate_relationships.normalized.json 重跑（+2 步）。SKILL.md 只写「需 PhysicalTable.csv 与 Col.csv 已存在」，未写表引用必须 <datasource>.<schema>.<table>（该约束只藏在 govio-cli meta schema relationship 输出里，需一次额外调用才看得到）。另：data/chocolate_relationships.json 已于 2026-12-26 对齐为三段式（验证 3 条关系、产出 CSV 与 data/meta/RELATES_TO.csv 逐字节一致），chocolate.zip 内同名条目同步替换——chocolate_metrics.json 亦已于 2026-12-26 对齐为三段式（保留 formula 字段）并同步替换 chocolate.zip 内条目（.normalized 版缺 formula 字段、已冗余）。另 2026-12-26 对两份 schema 做探针核对：与实际数据/文档/CLI 输出（meta schema 输出逐字节一致）总体符合，但有 4 处「文档写了、schema 没强约束」需一并收口：① 全限定名仅写在 description 无 pattern——两段式 chocolate.fact_sales schema 校验 PASS（正是本次问题被 schema 放过的原因）；② docs/semantic-layer.md 写「derived 指标不可声明 source_tables」但 metric_schema 无约束（derived 带 source_tables PASS）；③ atomic 指标 source_tables: [] 空数组可通过（allOf 仅要求存在该键、缺 minItems: 1）；④ effective_from 的 format: date 不生效（metric.py 调 jsonschema.validate 未传 format_checker，draft-07 下 format 仅注解，not-a-date PASS）。",
+        "deliverables": [
+          "src/govio/metadata/relationship.py：_validate_table_exists 未命中时给出全限定名指引；按 PhysicalTable.full_table_name 做后缀唯一匹配（输入缺 catalog 段时 schema.table / 裸 table 唯一命中一行）→ 自动补全并 logger.info 显式记录映射（如 chocolate.fact_sales -> chocolate.chocolate.fact_sales）；0 或多候选 → 不猜，报错并列出候选 full_table_name",
+          "schema 收紧（2026-12-26 探针补录）：src/govio/metadata/relationship_schema.json 的 table_ref.PhysicalTable 与 metric_schema.json 的 source_table.full_table_name 增 pattern \"^[^.]+\\.[^.]+\\.[^.]+$\"（与 description 的全限定 <datasource_name>.<schema>.<table> 一致，未写目录/多段位拦截）；metric_schema.json 增 derived 指标 not:{required:[\"source_tables\"]}（对齐 docs/semantic-layer.md 约束规则）与 atomic source_tables minItems:1；metric.py/_validate_schema（及 relationship.py 同款）传 jsonschema.FormatChecker() 使 effective_from 的 format:date 生效",
+          "src/govio/cli/meta/steps.py + commands.py：load_relationships 返回空结果时不再打印 ✓——输出 ❌ + 跳过原因摘要（含首个未匹配表名与候选），非零退出（cmd_rel 侧 sys.exit(1)）；N>0 时才打印既有「✓ RELATES_TO 已导出: N 个关系 来自[...]」文案",
+          "0 个有效关系时不写不动既有 RELATES_TO.csv（owner 决策 2-零关系口径：文件不存在不创建、已存在逐字节不变；纠正现有实现 0 关系即落表头=静默抹除的缺陷）",
+          "文档同步（Documentation Sync Rule）：skills/govio-meta/SKILL.md（meta rel 前置条件：表引用全限定 <datasource>.<schema>.<table>、--output 需指向含 PhysicalTable.csv/Col.csv 的既有 CSV 目录、0 关系即失败）、docs/specs/cli.md（meta rel 失败语义与退出码）、docs/specs/metadata.md（relationship.py 补全/校验行为 + Metric/Relationship Schema 小节补 pattern/derived 禁 source_tables/atomic minItems/format 校验口径）；docs/semantic-layer.md 约束规则标注哪些已由 schema 强制；docs/install.md 示例（chocolate_relationships.json）补一句全限定名要求",
+          "测试：tests/test_relationship.py（唯一后缀补全、歧义多候选报错、0 候选报错）；tests/test_meta_rel_graph_compat.py（0 关系退出码/不覆盖 CSV 口径与新行为对齐）；schema 负向用例（两段式表名被拒、derived 带 source_tables 被拒、atomic source_tables 空数组被拒、effective_from 非日期被拒）；既有夹具同步（tests/test_graphmodel_golden.py 的两段式 dm.orders/dm.customers → 三段式；tests/test_relationship.py 裸表名 nonexistent 用例按新口径改写）",
+          "端到端复跑：govio-cli meta rel --file D:/Work/gov-io/govio/data/chocolate_relationships.json --output <tmp 拷贝 data/meta> 导出 3 条边且与 govio-map/data/meta/RELATES_TO.csv 逐字节一致；再造一份两段式临时 JSON 验证自动补全生效"
+        ],
+        "acceptance": [
+          "两段式输入（chocolate.fact_sales 等）在唯一后缀匹配时自动补全为三段式并成功导出 3 条边（新增用例），日志含补全映射说明",
+          "无法匹配的表引用：错误信息含输入名与候选列表，退出码非 0，不打印 ✓",
+          "0 个有效关系时退出码非 0，既有 RELATES_TO.csv 逐字节不变（新增用例）；成功路径文案与现有一致",
+          "歧义输入（同一表名跨数据源/多候选）不自动补全而是报错列候选（新增用例）",
+          "tests/test_relationship.py、tests/test_meta_rel_graph_compat.py 既有断言零回归或按新口径显式同步；ruff check / ruff format --check / pytest tests/ 全绿",
+          "SKILL.md / docs/specs/cli.md / docs/specs/metadata.md 同步；真实数据端到端复跑通过",
+          "schema 收紧四项均有负向用例锁定：两段式 PhysicalTable/full_table_name 校验失败并提示全限定名、derived 声明 source_tables 失败、atomic source_tables=[] 失败、effective_from 非法日期失败；既有 5 份样例数据文件（chocolate_relationships(.normalized)、chocolate_metrics(.normalized)、metrics_sales_compass）全部 PASS 新 schema"
+        ],
+        "nonGoals": [
+          "不改 relationship/metric JSON schema 的根结构与 version（仍为 1.0、表引用/列名仍为字符串）；仅按本轮探针补 pattern 与条件约束（见 deliverables schema 收紧条目）",
+          "不改 RELATES_TO.csv 表头格式与 node_id 算法",
+          "指标文件已对齐（2026-12-26）；本任务不改 metadata/metric.py 的指标校验/补全逻辑（后续如同款自动补全可另立项）",
+          "不改 meta graph --mode update 的 MERGE（只 upsert 不删旧键）语义",
+          "不做批量目录扫描/自动发现关系文件"
+        ],
+        "risks": [
+          "自动补全会把「有意导入两段式旧键」的历史用法改成三段式 → 仅唯一后缀匹配时补全并显式日志；歧义必须报错",
+          "0 关系退出非 0 可能影响既有脚本调用方（grep 全仓 meta rel 使用点：docs/install.md、scripts、tests）→ 需在 specs/cli.md 明示退出码契约",
+          "tests/test_meta_rel_graph_compat.py 现有 test_rel_export_empty_result_keeps_endpoint_header 依赖「空结果也写 CSV」，与本任务「0 关系不覆盖 CSV」口径冲突，实施前需 owner 裁决（decisions 1）"
+        ],
+        "ownFiles": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/metadata/relationship_schema.json",
+          "src/govio/metadata/metric_schema.json",
+          "src/govio/metadata/metric.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/commands.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "docs/semantic-layer.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "src/govio/metadata/__init__.py",
+          "data/metrics_sales_compass.json",
+          "docs/tasks/Q1-meta-rel-strict/"
+        ],
+        "pr": 41,
+        "merged": "f776a9d",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #41，merge f776a9d；随 PR #45 落 main 7f86f1b）meta rel 消假成功：表引用先唯一后缀补全（两段式/裸表名，仅内存，日志记映射 + 改写文件提示），0 命中/多候选不猜并给候选与全限定名指引；0 条有效关系不再写盘（既有 RELATES_TO.csv 逐字节不变、不存在则不创建），step_rel_export 返回 False、cmd_rel 退出码 1，成功文案逐字节不变。两份 JSON Schema 收紧四项（PhysicalTable/full_table_name 全限定名 pattern、derived 禁 source_tables、atomic source_tables minItems 1、FormatChecker 使 effective_from format:date 生效），5 份样例数据走真实加载路径逐份 PASS（metrics_sales_compass 8 处改 sales_compass.dws.*，opp_forecast_amt 按裁决补合成来源表）。文档五处同步（SKILL/specs cli/metadata/semantic-layer/install），golden 夹具 dm.orders→billing.dm.orders 后重捕获（diff 仅 node_id 与 full_table_name）。门禁：ruff check/format --check 全绿、lint-imports 5 kept 0 broken、pytest 966 passed/37 skipped（基线 945/37，+21）；真实 CLI e2e 3 条边与 govio-map/data/meta/RELATES_TO.csv 逐字节一致、两段式补全导出同字节、全不匹配退出 1 且 CSV md5 不变。 round11 Q1 评审处置（9 项，父代理裁决）：❌ 文案改成因中性「关系文件校验失败（存在无法解析的表引用，或没有有效关系）」，cli.md 退出码表两行各写准输出并删自我引用；补两例「N 条有效 + 1 条表名错 → 整份失败、CSV 逐字节不变、退 1」；表引用无法解析的 warning 去掉误导性「跳过」；metric_schema 两个 allOf.if 补 required type（缺 type 不再假阳性要求在 source_tables）+ 用例；补全汇总告警附最多 3 条映射示例（逐条仍走 logger.info，CLI 默认不输出）；文档补录 metric 不做后缀补全、effective_from 空串非法（写 null）、含点表名 4 段以上限制；govio.metadata 导出 RelationshipValidationError。不修：metric 报错包装（nonGoals）、case-only 不匹配文案（存量口径）。门禁 969 passed/37 skipped，真实 CLI 复跑 bad 文件 rc=1 且 CSV md5 不变、三段式与 govio-map/data/meta/RELATES_TO.csv 逐字节一致。",
+        "files": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/metadata/relationship_schema.json",
+          "src/govio/metadata/metric_schema.json",
+          "src/govio/metadata/metric.py",
+          "src/govio/cli/meta/steps.py",
+          "src/govio/cli/meta/commands.py",
+          "tests/test_relationship.py",
+          "tests/test_metric_loader.py",
+          "tests/test_sample_data_schema.py",
+          "tests/test_meta_rel_graph_compat.py",
+          "tests/test_graphmodel_golden.py",
+          "tests/test_meta_export_ids.py",
+          "tests/golden/graphmodel/steps/",
+          "tests/golden/graphmodel/make_csv/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "docs/semantic-layer.md",
+          "docs/install.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/Q1-meta-rel-strict/progress.md",
+          "docs/tasks/Q1-meta-rel-strict/status.json",
+          "src/govio/metadata/__init__.py",
+          "tests/test_lazy_imports.py"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round11.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "Q2",
+        "dir": "docs/tasks/Q2-graph-report-honest",
+        "title": "meta graph 导入报告口径诚实化（changes 不误导）+ --only 边表增量 + graph_state 实测计数",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 2,
+        "goal": "让 import-report.json 的 changes 能真实反映写入/差异（不再出现「added 0/skipped 3 但边其实已写入」或「报告写 added:3 但图里根本没有该边类型」），并给「只刷某张表（如只更新 RELATES_TO 边）」提供轻量入口，避免为 3 条边重导 13 表/116 列/6 指标",
+        "background": "会话取证（2026-12-26）：govio-map/data/meta 是 4 数据源/13 表/116 列/6 指标的共享 CSV 目录，而图里当时只有 chocolate 4 表（被更早的 import-schema 重建过）；旧 import-report.json 写着 mode=rebuild 且 RELATES_TO added:3，但图里 RELATES_TO 边类型根本不存在（Binder exception: Table RELATES_TO does not exist）→ agent 花 4 次查询对账；随后 meta graph --output ./data/meta --mode update 为 3 条边重导全量并重生成 assets，import_counts/changes 显示 added 0 / skipped 3（实际边已写入），agent 又补 2 次查询才敢确认，最后还再查一次 Datasource 计数解释矛盾。报告依据 MetadataRepository.peek_changes/take_changes 的「本仓储会话增量」，与图内实际状态无关联。",
+        "deliverables": [
+          "src/govio/metadata/import_report.py：changes 口径拆分/改名并补文档——区分 applied（本次写入行数，按图后端模式给出）与 skipped/unchanged，避免「added 0 却写了」；report_version 递增并保持向后兼容读取（旧字段保留或显式 deprecate）",
+          "src/govio/cli/meta/graph_ops.py：写图完成后（update/rebuild）追加 graph_state 段——对图后端做轻量计数查询（各节点/边类型计数），后端不可查（backend=none/查询失败）置 null 并记原因；使报告可与图实际状态直接对账",
+          "cli/meta/parser.py + commands.py + graph_ops.py：新增 meta graph --only <Entity,...>（如 --only RELATES_TO），仅导入指定 CSV 实体（含其端点完整性校验：边端点 node_id 必须能在现有图/CSV 找到，缺失即报错），不触及其他节点/边；默认（不带 --only）行为逐字节不变",
+          "文档同步：docs/specs/cli.md（--only 参数、report changes/graph_state 字段口径与退出码）、docs/specs/graph.md（增量更新与校验报告口径）",
+          "测试：tests/test_import_report.py（changes 新口径 + graph_state 有/无后端）；tests/test_meta_rel_graph_compat.py 或新增 graph --only 用例（duckdb/ladybug 夹具：只刷 RELATES_TO 其他计数不变；端点缺失报错）；重跑幂等 skipped 计数"
+        ],
+        "acceptance": [
+          "update 写入新边后 import-report.json 的计数不再自相矛盾（新增/更新计数与实际图变化一致，用例锁定：首次写入可见 added>0，重跑幂等 skipped）",
+          "meta graph --output <dir> --only RELATES_TO 只动 RELATES_TO 边，其余实体计数不变；边端点缺失时明确报错且图不变（用例）",
+          "不带 --only 的既有行为零回归（import-report/graph_ops 既有测试全绿）",
+          "报告含 graph_state：backend=ladybug/falkordb 时非空计数、backend=none 时为 null 且不报错（用例）",
+          "docs/specs/cli.md、docs/specs/graph.md 同步；ruff check / ruff format --check / pytest tests/ 全绿"
+        ],
+        "nonGoals": [
+          "不改 update 的 MERGE「只 upsert 不删旧键」语义（命名口径变更仍需 rebuild，沿 BUGFIX-meta-naming-duplicate 结论）",
+          "不新增图后端；不改 FalkorDB bulk 路径的实体清单（COMPLIES_WITH 缺口归 backlog B7）",
+          "不改 CSV 表头/格式与 assets 生成内容",
+          "不做「只更新但不写报告」的静默模式"
+        ],
+        "risks": [
+          "--only 的依赖闭包：只导入边时节点可能尚未进图，需明确「边端点须已存在」或允许 --only 自动带上依赖节点表（design.md 定案）",
+          "report_version/changes 字段名变更会影响外部读取方（grep 全仓 import-report 消费点：govio-map 看板/文档、tests），需向后兼容或同步改",
+          "graph_state 计数查询要避免锁冲突（写图后持锁查询）与大图性能开销，必要时复用已有连接或加超时"
+        ],
+        "ownFiles": [
+          "src/govio/cli/meta/graph_ops.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/metadata/import_report.py",
+          "src/govio/metadata/repository.py",
+          "src/govio/graph/",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/Q2-graph-report-honest/"
+        ],
+        "pr": 42,
+        "merged": "24b880a",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #42，merge 24b880a；随 PR #45 落 main 7f86f1b）import-report.json 口径诚实化（report_version=2）：保留 changes（仓储视角本会话增量，文档明确 skipped ≠ 未写入图），新增 applied（本次真正交给图 loader 的行数，按实体 + totals + mode；--only 只含所选实体；backend=none 时 null + applied_reason）与 graph_state（写图后实测类型计数 + available/reason/queried_at；Ladybug 在 switch_generation 后锁内用新代路径两语句聚合，FalkorDB 导入后逐类型计数；任何失败降级为 available=false + reason，不抛、不改退出码、不影响报告落盘），summary 补 applied_totals。新增 meta graph --only（逗号分隔/可重复累加，取值限定 graphmodel 实体标签；未知实体列可用清单退 1；与 rebuild/clear 互斥退 1；端点缺失先校验现图（backend=none 回退 output CSV，批 ≤500）→ 硬报错 + 图零改动退 1；--only 跳过 assets 并提示）。仓储侧 peek_changes/take_changes 增加实体过滤，--only 只订阅所选实体、未选中实体增量留给下一次完整报告。round11 Q2 评审 8 项已逐条处置：P1（必修）applied 取数源从仓储 snapshot 改为本轮交给 loader 的 --output 目录（新增 read_applied_frames，import_counts/checks 取数源不变）；P2-2 falkordb_node_ids 改「属性 :ID(<Label>) → 回退 id(n)」两段探测（两条都失败为空集 → 端点门退 1）；P2-3 only_entities 收窄补 discriminating 用例（未选中 Col.csv 追加真新行，图计数不增）；P2-4 负例加代文件清单前后不变断言；P2-5 import-schema 桩记录全部 kwargs 并断言 graph_state 逐字透传；P2-6 补录 metadata.md/skills SKILL.md（父代理授权 Q2 内改 Q1 ownFiles）；minor-7/8 补 cli.md queried_at 与「端点须已在现图」口径。门禁：ruff check/format --check 全绿、lint-imports 5 kept、pytest 991 passed/37 skipped（基线 984/37，+7）。真实 CLI e2e：dirA 全量 → dirB 只放 RELATES_TO.csv → applied 只含 dirB 读到的 RELATES_TO 3 行而 import_counts 仍报仓储 4/17/1；原 --only RELATES_TO 正向 applied 收窄 + graph_state 全量 + assets md5 不变；端点缺失退 1 且 gen 文件清单/CURRENT/报告 md5 全不变（门早于 materialize_new_gen）。",
+        "files": [
+          "src/govio/metadata/import_report.py",
+          "src/govio/metadata/repository.py",
+          "src/govio/graph/graph_state.py",
+          "src/govio/graph/ladybug_loader.py",
+          "src/govio/graph/falkordb_loader.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/graph_ops.py",
+          "tests/test_import_report.py",
+          "tests/test_meta_graph_only.py",
+          "tests/test_import_schema_dispatch.py",
+          "tests/test_graph_state.py",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/tasks/Q2-graph-report-honest/progress.md",
+          "docs/tasks/Q2-graph-report-honest/status.json"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round11.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "Q3",
+        "dir": "docs/tasks/Q3-query-error-concise",
+        "title": "govio-cli query 错误输出可读化：非法 Cypher 归一为单行原因 + 保留字别名/不存在标签提示",
+        "status": "done",
+        "dependsOn": [],
+        "batch": 3,
+        "goal": "非法 Cypher（保留字别名、不存在的节点 label/边类型、语法错误）时给出一行可读错误与可操作提示，不向 stdout 甩整段 Python traceback 与 100+ token 期待列表",
+        "background": "会话取证（2026-12-26）：agent 3 次查询失败——① RETURN ... AS desc 撞 Ladybug 保留字（Parser exception: mismatched input 'desc' expecting {ADD, ALTER, ...}），② MATCH (m:Metric) 节点 label 不存在，③ RELATES_TO 边类型不存在（Binder exception: Table RELATES_TO does not exist）；claude/govio-cli 因 ValueError「按当前契约向上传播」抛出整段 traceback（cli/query.py:150 附近与 cmd_falkordb/cmd_ladybug 的 except ValueError: raise）。agent 用 tail -30/head -5 截断输出后仍要再猜一轮；而 .pi/APPEND_SYSTEM.md 明令禁止管道截断 govio-cli 输出，形成两难。",
+        "deliverables": [
+          "src/govio/cli/query.py：ValueError（图层包装的非法 Cypher）不再裸露 traceback——归一为单行 `❌ 查询失败: <原因>`（含出错 offset/片段，如 offset 222 附近），并保持退出码契约（现有「非法 Cypher 传播 ValueError」口径若需改为退出 1，在 docs/specs/cli.md 显式更新并同步 tests）",
+          "错误分类提示（纯字符串匹配，不引入新依赖）：保留字别名碰撞（mismatched input '<word>' → 提示该词为 Ladybug/Ladybug 语法保留字，建议改别名或用反引号）、不存在的节点 label / 关系类型（Table X does not exist / Binder exception → 提示查 .agents/skills/govio/assets/schema.md 或运行 govio-cli meta schema 校验属性名）",
+          "异常消息清洗单点：从 ladybug/ladybug traceback 中抽取最终 ValueError 行与首行原因，丢弃 Traceback (most recent call last) 栈帧（放 src/govio/graph/ 或 cli/query.py 内私有函数）",
+          "文档同步：docs/specs/cli.md（query 错误文案与退出码契约）",
+          "测试：tests/test_query_output.py 或新增用例覆盖上述三类错误：输出行数 ≤3、不含 Traceback、含提示关键字、退出码与既有契约一致"
+        ],
+        "acceptance": [
+          "三类典型错误（AS desc 保留字、MATCH (x:NoSuchLabel)、MATCH ()-[r:NO_SUCH_EDGE]->()）输出均 ≤3 行、无 Python 栈帧、含可操作提示，退出码与 specs/cli.md 一致（用例锁定）",
+          "合法查询输出形状逐字节不变（既有 tests/test_query_output.py 零回归）",
+          "不做 Cypher 自动改写/修复（仅提示）；falkordb 后端同样走归一化清洗",
+          "ruff check / ruff format --check / pytest tests/ 全绿；docs/specs/cli.md 同步"
+        ],
+        "nonGoals": [
+          "不做 Cypher 语法校验器/自动修复",
+          "不改查询结果输出 JSON 形状与 .govio/output-*.json 落盘格式",
+          "不引入新的图库解析依赖"
+        ],
+        "risks": [
+          "现有契约「非法 Cypher 由图层包装为 ValueError 向上传播」被显式测试或其他调用方（govio-map server/graph-query.ts 依赖 stderr/stdout 判断失败）依赖 → 改动前 grep 消费点，必要时保留 stderr 原文 + 退出码语义",
+          "ladybug 错误文案随版本变化，提示匹配规则需宽容（关键字匹配 + 兜底单行输出），避免升级后提示失效"
+        ],
+        "ownFiles": [
+          "src/govio/cli/query.py",
+          "src/govio/graph/",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "skills/govio-query/SKILL.md",
+          "docs/tasks/Q3-query-error-concise/"
+        ],
+        "pr": 43,
+        "merged": "e56a1c8",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #43，merge e56a1c8；随 PR #45 落 main 7f86f1b）govio-cli query 非法 Cypher 归一化：新增清洗单点 govio/graph/error_text.py（describe_cypher_error → <原因, 提示>）。第 2 个提交（评审处置）补齐：① 提示探针句按后端方言分支（backend=ladybug 用 label(n)/label(r)，FalkorDB 用 labels(n)/type(r)，backend=None 不给 Cypher，本机实测 Ladybug 的 type(r) 报 Catalog exception）；② 新增 Binder exception: Cannot find property 分类（属性名拼错 + schema.md 属性清单 + MATCH (n:<Label>) RETURN * LIMIT 1，Ladybug 0.19 实测可用）；③ 修正 ~~~ 指示符行漏过滤；④ 过滤整行引号包裹的 Cypher 回显（回显在错误之前也不进原因）；⑤ 位置补回支持 (line: L, offset: N)/仅 offset/仅 line 三态；⑥ mismatched input 的非标识符 token 降级通用提示；⑦ query() 显式重抛 GovioLockError/GovioLockFatal（预存缺口：通用兜底此前吞成退出码 1），cli.main 恢复 5/6。原有契约不变：stderr ≤2 行（❌ 查询失败: <原因> + 可选   提示: <提示>）、stdout 空、退出码 1、GOVIO_DEBUG=1 回显完整栈帧、完整异常恒 logger.exception 入 ~/.govio/logs/query_*.log；合法查询输出形状、.govio/output-*.json 落盘格式零变化。",
+        "files": [
+          "src/govio/graph/error_text.py",
+          "src/govio/cli/query.py",
+          "tests/test_query_error_text.py",
+          "tests/regression/test_query_cli.py",
+          "tests/test_exit_codes.py",
+          "tests/regression/README.md",
+          "docs/specs/cli.md",
+          "docs/specs/graph.md",
+          "skills/govio-query/SKILL.md",
+          "docs/tasks/Q3-query-error-concise/progress.md",
+          "docs/tasks/Q3-query-error-concise/status.json"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round11.tasks",
+        "phase": null
+      }
+    },
+    {
+      "task": {
+        "id": "Q4",
+        "dir": "docs/tasks/Q4-meta-rel-datasource",
+        "title": "meta rel --datasource：数据源作用域内两段式表名的确定性解析",
+        "status": "done",
+        "dependsOn": [
+          "Q3"
+        ],
+        "batch": 4,
+        "goal": "给 meta rel 增加 --datasource <name>，使 schema.table / 裸 table 在指定数据源作用域内被确定性解析（取代全局后缀猜测），跨源矛盾与数据源不存在均硬报错",
+        "background": "Q1 起 meta rel 对两段式表名做全局唯一后缀补全：同一 schema.table 在多数据源共存目录（如 govio-map 的 4 数据源）会多候选报错，且隐式补全对用户不可预期；给显式数据源作用域即可消歧。owner 2026-12-27 接受并立为 Q4。",
+        "deliverables": [
+          "RelationshipLoader 新增 keyword-only datasource；解析顺序 a) 精确命中则校验首段数据源、不一致报错 b) 未命中先试 <datasource>.<引用> 精确命中 c) 仅该源内后缀唯一匹配，0/多候选报错（候选只列该源内表）",
+          "step_rel_export(datasource=None) + cmd_rel/paser 装配 --datasource；数据源不在 Datasource.csv → ❌ 数据源不存在（列出可用）退 1；--output 缺 Datasource.csv → fail-closed 退 1（不静默降级为全局解析）",
+          "不带 --datasource 的行为（全局唯一后缀补全 / 0-关系不动 CSV + 退 1 / 成功文案）逐字节不变",
+          "文档同步：docs/specs/cli.md（参数表/解析顺序/错误分支/退出码）、docs/specs/metadata.md（构造签名 + 作用域解析小节）、skills/govio-meta/SKILL.md、docs/install.md 可选用法"
+        ],
+        "acceptance": [
+          "--datasource chocolate + 两段式 3 条 → 导出 3 条，产物与三段式版本及 govio-map/data/meta/RELATES_TO.csv 逐字节一致",
+          "多数据源 fixture：不带旗标多候选退 1；--datasource 分别选中各自数据源的表",
+          "三段式与作用域矛盾 / 数据源不存在 / 缺 Datasource.csv → 均不写 CSV 且退 1，文案可区分",
+          "不带 --datasource 的 Q1 用例零回归；门禁三连全绿"
+        ],
+        "nonGoals": [
+          "不做跨数据源自动推断（不给作用域就仍按 Q1 口径报多候选，不猜）",
+          "不改 RELATES_TO.csv 格式、node_id 算法与 meta graph 行为",
+          "不对指标（metric）链路做同款作用域解析（后续如需另立项）"
+        ],
+        "risks": [
+          "--output 缺 Datasource.csv 时选 fail-closed，会拒绝「历史手工 CSV 目录 + --datasource」组合；如确有需要应显式先跑 meta meta",
+          "作用域补全沿用 Q1 汇总告警，同一表引用多次出现会在示例里重复（文案未新增）"
+        ],
+        "ownFiles": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "docs/tasks/Q4-meta-rel-datasource/"
+        ],
+        "pr": 44,
+        "merged": "ea325de",
+        "landedMain": "7f86f1b（PR #45 将 Q2–Q4 落 main；Q1 由 PR #41 直接合入 main）",
+        "completedAt": "2026-12-27",
+        "summary": "（PR #44，merge ea325de；随 PR #45 落 main 7f86f1b）meta rel 新增 --datasource <name>：两段式表名（schema.table / 裸 table）在指定数据源作用域内确定性解析，取代 Q1 的全局后缀猜测。解析顺序：a) 全限定名精确命中 → 第一段（数据源）与 --datasource 不一致则报错（表 X 属于数据源 A，与 --datasource B 不一致）；b) 未精确命中时先试 <datasource>.<引用> 精确命中（schema.table 与裸 table 都靠这一步，映射走 logger.info）；c) 仍不命中 → 仅在该数据源作用域内做后缀唯一匹配，0/多候选报错（候选只列该数据源内的表）。不带 --datasource 时走原全局路径，行为与文案逐字节不变（Q1 零回归）。--datasource X 必须存在于 --output 目录 Datasource.csv 的 datasource_name（缺帧 fail-closed 报错），否则 stderr ❌ 数据源 'X' 不存在（可用: …）+ 退 1，不写 CSV。成功文案与 0 关系口径不变。",
+        "files": [
+          "src/govio/metadata/relationship.py",
+          "src/govio/cli/meta/parser.py",
+          "src/govio/cli/meta/commands.py",
+          "src/govio/cli/meta/steps.py",
+          "tests/test_relationship.py",
+          "tests/test_meta_rel_datasource.py",
+          "docs/specs/cli.md",
+          "docs/specs/metadata.md",
+          "skills/govio-meta/SKILL.md",
+          "docs/install.md",
+          "docs/tasks/Q4-meta-rel-datasource/progress.md",
+          "docs/tasks/Q4-meta-rel-datasource/status.json"
+        ]
+      },
+      "archived": {
+        "at": "2027-01-01T10:20:30+08:00",
+        "by": "main-session",
+        "batch": 1,
+        "container": "round11.tasks",
+        "phase": null
+      }
+    }
+  ]
+}
