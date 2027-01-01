@@ -13,7 +13,7 @@ import pandas as pd
 
 from .database import TDSLoader
 from .datasource import DatasourceLoader, build_owns_edges, filter_frames
-from .metric import MetricLoader
+from .metric import MetricLoader, _remap_metric_edges
 from .node_id import assign_node_ids, write_node_csv
 from .relationship import load_relationships
 from .standard import StandardLoader
@@ -44,24 +44,21 @@ def make_csv(
     df_columns = df_columns.reset_index(drop=True)
     df_datasources = df_datasources.reset_index(drop=True)
     df_stds = df_stds.reset_index(drop=True)
-    assign_node_ids(df_tables, "PhysicalTable", "full_table_name")
-    assign_node_ids(df_columns, "Col", "column")
-    assign_node_ids(df_datasources, "Datasource", "datasource_name")
-    assign_node_ids(df_stds, "Standard", "standard_id")
+    node_specs = (
+        ("PhysicalTable", "full_table_name", df_tables),
+        ("Col", "column", df_columns),
+        ("Datasource", "datasource_name", df_datasources),
+        ("Standard", "standard_id", df_stds),
+    )
+    for node_type, key_col, df in node_specs:
+        assign_node_ids(df, node_type, key_col)
 
     files = []
 
-    write_node_csv(df_tables, output / "PhysicalTable.csv", "PhysicalTable")
-    files.append("-n " + str(output / "PhysicalTable.csv"))
-
-    write_node_csv(df_columns, output / "Col.csv", "Col")
-    files.append("-n " + str(output / "Col.csv"))
-
-    write_node_csv(df_datasources, output / "Datasource.csv", "Datasource")
-    files.append("-n " + str(output / "Datasource.csv"))
-
-    write_node_csv(df_stds, output / "Standard.csv", "Standard")
-    files.append("-n " + str(output / "Standard.csv"))
+    for node_type, _key_col, df in node_specs:
+        csv_path = output / f"{node_type}.csv"
+        write_node_csv(df, csv_path, node_type)
+        files.append("-n " + str(csv_path))
 
     df_has_column = pd.merge(
         df_tables[["full_table_name", "node_id"]].rename(
@@ -128,60 +125,16 @@ def make_csv(
             table_idx_to_id = df_tables["node_id"].tolist()
             col_idx_to_id = df_columns["node_id"].tolist()
 
-            uses_table = metric_loader.uses_table_edges.copy()
-            if not uses_table.empty:
-                uses_table[":START_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in uses_table[":START_ID(Metric)"]
-                ]
-                uses_table[":END_ID(PhysicalTable)"] = [
-                    table_idx_to_id[i] for i in uses_table[":END_ID(PhysicalTable)"]
-                ]
-                uses_table.to_csv(output / "USES_TABLE.csv", index=False)
-                files.append("-r " + str(output / "USES_TABLE.csv"))
-
-            refers_col = metric_loader.refers_column_edges.copy()
-            if not refers_col.empty:
-                refers_col[":START_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in refers_col[":START_ID(Metric)"]
-                ]
-                refers_col[":END_ID(Col)"] = [
-                    col_idx_to_id[i] for i in refers_col[":END_ID(Col)"]
-                ]
-                refers_col.to_csv(output / "REFERS_COLUMN.csv", index=False)
-                files.append("-r " + str(output / "REFERS_COLUMN.csv"))
-
-            derived_from = metric_loader.derived_from_edges.copy()
-            if not derived_from.empty:
-                derived_from[":START_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in derived_from[":START_ID(Metric)"]
-                ]
-                derived_from[":END_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in derived_from[":END_ID(Metric)"]
-                ]
-                derived_from.to_csv(output / "DERIVED_FROM.csv", index=False)
-                files.append("-r " + str(output / "DERIVED_FROM.csv"))
-
-            dim_used = metric_loader.dimension_used_edges.copy()
-            if not dim_used.empty:
-                dim_used[":START_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in dim_used[":START_ID(Metric)"]
-                ]
-                dim_used[":END_ID(Dimension)"] = [
-                    dim_idx_to_id[i] for i in dim_used[":END_ID(Dimension)"]
-                ]
-                dim_used.to_csv(output / "DIMENSION_USED.csv", index=False)
-                files.append("-r " + str(output / "DIMENSION_USED.csv"))
-
-            supersedes = metric_loader.supersedes_edges.copy()
-            if not supersedes.empty:
-                supersedes[":START_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in supersedes[":START_ID(Metric)"]
-                ]
-                supersedes[":END_ID(Metric)"] = [
-                    metric_idx_to_id[i] for i in supersedes[":END_ID(Metric)"]
-                ]
-                supersedes.to_csv(output / "SUPERSEDES.csv", index=False)
-                files.append("-r " + str(output / "SUPERSEDES.csv"))
+            edge_frames = _remap_metric_edges(
+                metric_loader,
+                table_idx_to_id,
+                col_idx_to_id,
+                metric_idx_to_id,
+                dim_idx_to_id,
+            )
+            for edge_type, edge in edge_frames.items():
+                edge.to_csv(output / f"{edge_type}.csv", index=False)
+                files.append("-r " + str(output / f"{edge_type}.csv"))
 
             print(
                 f"成功生成指标数据：{len(df_metrics)} 个指标, "

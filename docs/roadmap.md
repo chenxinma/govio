@@ -140,7 +140,7 @@
 
 - [ ] `datacompy` 迁移 1.x（`PandasCompare` + `build_report_data`），迁移后解除 `<1.0` 上限
 - [ ] `ruff` 升级到 0.16/0.17 并全仓重排（0.16+ 会把文件发现范围从 108 扩到 213，需评估新增覆盖面）
-- [ ] CI 扩展：三支打包脚本实跑与产物结构/注入版本校验、`packaging/pi` 的 TS 语法校验、`packaging/deepseek` 的 `npx tsc -p .`、干净检出下 `govio-skills.zip` 条目数断言（防 21/22 条目类回归）
+- [x] CI 扩展（backlog B3）：独立 distribution job 实跑三支打包脚本并校验产物内容、默认/覆盖版本与重复构建一致，pi TS 语法检查、DeepSeek strict 编译与入库 lib 一致；干净分发输入下 `govio-skills.zip` 的 21 条目及确切名称由正反用例锁定（不替代宿主安装/卸载实测）
 
 ---
 

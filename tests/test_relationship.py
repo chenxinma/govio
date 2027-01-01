@@ -187,6 +187,57 @@ def test_composite_key_relationship(sample_tables, sample_columns):
         assert df.iloc[0]["target_columns"] == "col_a,col_b"
 
 
+def test_validate_table_and_columns_normalizes_both_endpoints_in_place(
+    sample_tables, sample_columns, valid_json_data, tmp_path
+):
+    """端点合并 characterization：两列列表就地归一，端点 ID 使用原表行索引。"""
+    path = _write_rel_file(tmp_path, {"version": "1.0", "relationships": []})
+    loader = RelationshipLoader(path, sample_tables, sample_columns)
+    rel = valid_json_data["relationships"][0]
+    rel["source"]["Cols"] = ["COL1", "COL2"]
+    rel["target"]["Cols"] = ["COL_A", "COL_B"]
+
+    assert loader.validate_table_and_columns(rel, 0) is True
+    assert rel["source"] == {
+        "PhysicalTable": "db.schema.table1",
+        "Cols": ["col1", "col2"],
+        "ID": 0,
+    }
+    assert rel["target"] == {
+        "PhysicalTable": "db.schema.table2",
+        "Cols": ["col_a", "col_b"],
+        "ID": 1,
+    }
+
+
+@pytest.mark.parametrize("invalid_role", ["source", "target"])
+def test_validate_table_and_columns_failure_keeps_earlier_endpoint_changes(
+    invalid_role, sample_tables, sample_columns, valid_json_data, tmp_path
+):
+    """失败 characterization：source 先于 target 处理，失败端不写 ID，先前修改不回滚。"""
+    path = _write_rel_file(tmp_path, {"version": "1.0", "relationships": []})
+    loader = RelationshipLoader(path, sample_tables, sample_columns)
+    rel = valid_json_data["relationships"][0]
+    original_target = {
+        "PhysicalTable": "db.schema.table2",
+        "Cols": ["COL_A"],
+    }
+    rel["source"]["Cols"] = ["COL1"]
+    rel["target"]["Cols"] = ["COL_A"]
+    rel[invalid_role]["Cols"] = ["missing"]
+
+    assert loader.validate_table_and_columns(rel, 0) is False
+    assert "ID" not in rel[invalid_role]
+    if invalid_role == "source":
+        assert rel["target"] == original_target
+    else:
+        assert rel["source"] == {
+            "PhysicalTable": "db.schema.table1",
+            "Cols": ["col1"],
+            "ID": 0,
+        }
+
+
 # ---------------------------------------------------------------------------
 # 表引用唯一后缀补全（owner 2026-12-26 裁决：两段式 / 裸表名唯一命中即补全）
 # ---------------------------------------------------------------------------

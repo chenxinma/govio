@@ -197,6 +197,84 @@ def test_trino_loader_multiple_schemas(monkeypatch):
     assert len(df_cols) == 3
 
 
+def test_trino_loader_frame_contract_with_datasource(monkeypatch):
+    """Trino 表/列帧保持列序、dtype、索引和 datasource 全限定。"""
+    tables = {"s": ["t"]}
+    columns = {
+        "s.t": [
+            ("id", "bigint", "", None),
+            ("amount", "decimal(10,2)", "", "金额"),
+        ]
+    }
+    loader = make_loader(
+        monkeypatch, tables, columns, schemas=["s"], datasource_name="ds"
+    )
+
+    table_df = loader.load_tables()
+    column_df = loader.load_columns()
+
+    assert list(table_df.index) == [0]
+    assert table_df.dtypes.astype(str).tolist() == ["object"] * 6
+    assert list(column_df.index) == [0, 1]
+    assert column_df.dtypes.astype(str).to_dict() == {
+        "column": "object",
+        "column_name": "object",
+        "name": "object",
+        "full_table_name": "object",
+        "data_entity_type": "object",
+        "dtype": "object",
+        "size": "int64",
+        "precision": "int64",
+        "scale": "int64",
+        "order_no": "int64",
+        "data_type": "object",
+    }
+    assert column_df.to_dict("records") == [
+        {
+            "column": "ds.s.t.id",
+            "column_name": "id",
+            "name": "id",
+            "full_table_name": "ds.s.t",
+            "data_entity_type": "TRINO_COLUMN",
+            "dtype": "bigint",
+            "size": 0,
+            "precision": 0,
+            "scale": 0,
+            "order_no": 1,
+            "data_type": "bigint",
+        },
+        {
+            "column": "ds.s.t.amount",
+            "column_name": "amount",
+            "name": "金额",
+            "full_table_name": "ds.s.t",
+            "data_entity_type": "TRINO_COLUMN",
+            "dtype": "decimal(10,2)",
+            "size": 0,
+            "precision": 10,
+            "scale": 2,
+            "order_no": 2,
+            "data_type": "decimal(10,2)",
+        },
+    ]
+
+    empty = make_loader(monkeypatch, tables, columns, schemas=[], datasource_name="ds")
+    assert empty.load_tables().dtypes.astype(str).tolist() == ["object"] * 6
+    assert empty.load_columns().dtypes.astype(str).tolist() == [
+        "float64",
+        "float64",
+        "float64",
+        "float64",
+        "object",
+        "float64",
+        "float64",
+        "float64",
+        "float64",
+        "float64",
+        "float64",
+    ]
+
+
 def test_trino_loader_uses_quoted_identifiers():
     """_qualify 生成双引号限定符并转义内部双引号。"""
     assert TrinoLoader._qualify("cat", "sch") == '"cat"."sch"'

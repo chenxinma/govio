@@ -26,6 +26,23 @@ Govio (Governance + IO) is a data governance knowledge graph platform. It extrac
 | Configuration | [config.md](config.md) | Config file format, datasource definitions, meta config |
 | Packaging | [install.md](../install.md) | 分发打包（`packaging/` 包源 + `scripts/` 打包脚本）：skills zip（`package_skills.py`）、pi 扩展（`scripts/package_pi_extension.py`）、DeepSeek Harness 插件（`scripts/package_harness_plugin.py`）；排除规则与版本注入由 `scripts/_packaging_common.py` 统一实现，三支脚本复用；仅 `skills/govio/assets/` 是派生数据（`.gitignore` 忽略 + 打包排除），`skills/govio-observe/assets/` 属 skill 自带资源（`.gitignore` 例外放行、随包分发） |
 
+## CI 与分发构建验收
+
+常规 `lint`（ruff check/format、import-linter、data-model --check）与双平台 `test` 门禁保持不变；
+独立 `distribution` job 增加以下构建防线，不改 govio-cli 或壳层运行行为：
+
+- 在 Git 已跟踪的分发输入中实跑 `package_skills.py`、`scripts/package_pi_extension.py`、
+  `scripts/package_harness_plugin.py`，核对产物结构、源文件逐字节一致、默认/覆盖版本注入与重复构建一致。
+  `tests/test_distribution_ci.py` 同时锁定通用 skills zip 的现有 **21 条目与确切名称**（保留
+  `govio-observe` 自带资源、排除 `govio/assets`），并以临时删失资源的反向用例验证门禁会红。
+- pi：`node --experimental-strip-types --check packaging/pi/extensions/govio-tools.ts`，只校验 TypeScript
+  语法，不加载宿主；Node.js 22 在 CI 提供该能力，pi 包不新增开发依赖。
+- DeepSeek：在 `packaging/deepseek` 执行 `npm install --ignore-scripts --no-audit --no-fund` 与
+  `npx --no-install tsc -p .`，strict 编译通过且生成的 `lib/` 与入仓产物一致；安装生成物不入仓。
+
+这些门禁不覆盖 pi 宿主安装/升级后的 assets 存续、DSH 安装/卸载或 npm 发布，相关待实测边界仍见
+`docs/install.md` 与 `docs/tasks/T1-distribution-design/design.md` §8。
+
 ## Skills
 
 Govio ships with AI assistant skills under `skills/`:

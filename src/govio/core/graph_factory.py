@@ -42,8 +42,8 @@ class GraphFactory:
 
             return FalkorDBGraph(
                 graph=falkordb_config["graph"],
-                host=falkordb_config.get("host", "localhost"),
-                port=falkordb_config.get("port", 6379),
+                host=falkordb_config["host"],
+                port=falkordb_config["port"],
             )
 
         if backend == "ladybug":

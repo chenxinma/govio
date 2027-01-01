@@ -405,6 +405,28 @@ class TestTestDatasource:
         assert "URL 格式无效" in err
         assert "Traceback" not in err
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "mysql+pymysql://u:p@h/db",
+            "mysql+pymysql://h:3306/db",
+            "mysql+pymysql://u@:bad:port/db",
+        ],
+    )
+    def test_password_preflight_error_matches_add_datasource(self, cm, capsys, url):
+        """密码预检 characterization：两个非交互入口的脱敏错误文案完全一致。"""
+        from govio.cli.onboard import _apply_add_datasource
+
+        with pytest.raises(ValueError) as exc_info:
+            _apply_add_datasource({}, "ds", url, password="x")
+        expected = str(exc_info.value)
+
+        with pytest.raises(SystemExit) as exit_info:
+            _run_test_cli(url=url, password="x")
+        assert exit_info.value.code == 1
+        assert capsys.readouterr().err.strip() == f"错误: {expected}"
+        assert not cm.exists()
+
     def test_password_forwarded_to_test_connection(self, cm, monkeypatch):
         calls = _stub_connection(monkeypatch, ConnectionTestResult(True, "ok"))
         _run_test_cli(url="mysql+pymysql://u@h/db", password="pw")

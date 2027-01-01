@@ -9,7 +9,7 @@ data_entity_type 使用 ``POSTGRES_TABLE`` / ``POSTGRES_COLUMN``。
 import pandas as pd
 import psycopg
 
-from .database import MetadataLoader
+from .database import COLUMN_OUTPUT_COLUMNS, TABLE_OUTPUT_COLUMNS, MetadataLoader
 from .datasource import qualify
 from .type_parser import parse_type_attributes
 
@@ -45,29 +45,9 @@ WHERE c.table_schema = ANY(%s)
 ORDER BY c.table_schema, c.table_name, c.ordinal_position
 """
 
-# 输出 DataFrame 列结构与 TrinoLoader / DuckDBLoader 保持一致
-_TABLE_OUTPUT_COLUMNS = [
-    "full_table_name",
-    "schema",
-    "table_name",
-    "name",
-    "data_entity_type",
-    "database_name",
-]
-
-_COLUMN_OUTPUT_COLUMNS = [
-    "column",
-    "column_name",
-    "name",
-    "full_table_name",
-    "data_entity_type",
-    "dtype",
-    "size",
-    "precision",
-    "scale",
-    "order_no",
-    "data_type",
-]
+# 保留原私有列表形态，列名来自共享元数据契约
+_TABLE_OUTPUT_COLUMNS = list(TABLE_OUTPUT_COLUMNS)
+_COLUMN_OUTPUT_COLUMNS = list(COLUMN_OUTPUT_COLUMNS)
 
 
 class PostgresLoader(MetadataLoader):

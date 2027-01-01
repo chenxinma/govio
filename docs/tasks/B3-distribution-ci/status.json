@@ -1,0 +1,82 @@
+{
+  "task": "B3",
+  "status": "done",
+  "summary": "B3 分发 CI 与 21 条目打包契约已实现，并依次整合固定精简提交 e44ae19 与最终 fc602c6；PR #47 首轮 Windows CI 暴露 cp1252 stdout 下打包子进程编码问题，已由测试提交 cac2d91 修复并加入真实双测试回归；修复后全量 1064 passed / 47 skipped，生产输出、打包行为与 zip 契约不变。仅记 done，未置 accepted、未归档；远端复跑以同一 PR 新 checks 为准。",
+  "initialCompletedAt": "2027-01-01T11:49:19+08:00",
+  "completedAt": "2027-01-01T14:18:39+08:00",
+  "branch": "chenxinma/govio-next-task",
+  "implementationCommit": "4805c861f8aceac88339e6fc888f15c7d44c7370",
+  "initialRecordCommit": "201cdf84c0977665eaa5148fcbe6c702d9808876",
+  "firstSlimCommit": "e44ae19797bc9f5505c02269d6975425172d7229",
+  "firstIntegrationCommit": "3938f41c23a6fee7ca61fd448537b47d3b478ba1",
+  "integratedSlimCommit": "fc602c63fb72f84e4797294c8a12a53a4b9c98e8",
+  "integrationCommit": "9a95f361f24e28b90843701f28235310a75d88b6",
+  "windowsCiFixCommit": "cac2d91e20ed3c15c9053f8b6a67f8e7b6cb4346",
+  "baseline": {
+    "baseCommit": "04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705",
+    "preB3Pytest": "1039 passed, 47 skipped",
+    "b3OnlyPytest": "1043 passed, 47 skipped",
+    "firstJointMergeCommit": "3938f41c23a6fee7ca61fd448537b47d3b478ba1",
+    "firstJointPytest": "1052 passed, 47 skipped",
+    "preFinalIntegrationHead": "e6f5ff7532c178726f6369e74e7c14aaab5b6c11",
+    "preFinalIntegrationPytest": "1052 passed, 47 skipped",
+    "finalIntegrationHead": "9a95f361f24e28b90843701f28235310a75d88b6",
+    "finalIntegrationTree": "49152d4145343212c03876cb50228476b15898ab",
+    "finalJointPytest": "1063 passed, 47 skipped, 11 warnings"
+  },
+  "verificationBaseline": {
+    "head": "9a95f361f24e28b90843701f28235310a75d88b6",
+    "tree": "49152d4145343212c03876cb50228476b15898ab",
+    "inputs": {
+      "b3Implementation": "4805c861f8aceac88339e6fc888f15c7d44c7370",
+      "firstSlim": "e44ae19797bc9f5505c02269d6975425172d7229",
+      "finalSlim": "fc602c63fb72f84e4797294c8a12a53a4b9c98e8"
+    },
+    "previousIntegrationHead": "e6f5ff7532c178726f6369e74e7c14aaab5b6c11",
+    "previousJointPytest": "1052 passed, 47 skipped",
+    "finalJointPytest": "1063 passed, 47 skipped, 11 warnings",
+    "scope": "B3 + 两轮行为不变精简",
+    "verifiedAt": "2027-01-01T13:23:41+08:00"
+  },
+  "windowsCiFix": {
+    "previousHead": "25dbe004a202918a8c1bce06de833197a3dab993",
+    "fixCommit": "cac2d91e20ed3c15c9053f8b6a67f8e7b6cb4346",
+    "failedJob": "https://github.com/chenxinma/govio/actions/runs/53095367318/job/164416036084",
+    "rootCause": "GitHub Windows runner stdout cp1252; package_skills.py prints U+2713; parent subprocess encoding did not set child stdio encoding",
+    "baselineReproduction": "at 25dbe004, PYTHONIOENCODING=cp1252 PYTHONUTF8=0: the two real packaging tests fail with UnicodeEncodeError on U+2713",
+    "fix": "test subprocess env sets PYTHONIOENCODING=utf-8 and PYTHONUTF8=1; new regression reproduces the cp1252 error and reruns the two real nodes",
+    "productionBehavior": "package output text, packaging behavior and zip positive/negative contracts unchanged; no exception swallowing",
+    "verifiedAt": "2027-01-01T14:18:39+08:00"
+  },
+  "evidence": {
+    "pytest": "1064 passed, 47 skipped, 11 warnings after cp1252 fix; 47 skips unchanged (real DB/FalkorDB/sample data conditions)",
+    "cleanCheckout": "Windows clean checkout at 9a95f361: distribution 4 passed, full pytest 1063 passed / 47 skipped, four gates and wheel/sdist build passed, final status clean",
+    "b3AndExistingPackagingTests": "21 passed, including one new cp1252 regression",
+    "windowsCp1252Regression": "forced cp1252 packaging suite 21 passed; original two nodes 2 passed after fix; direct package_skills.py under forced cp1252 still raises the original UnicodeEncodeError",
+    "firstSlimCharacterizationTests": "9 passed",
+    "secondSlimCharacterizationTests": "11 passed",
+    "affectedRegression": "first-round affected set 162 passed / 1 skipped; second-round affected set 175 passed",
+    "ruffCheck": "passed",
+    "ruffFormat": "148 files already formatted",
+    "importLinter": "5 kept, 0 broken; 73 files, 151 dependencies",
+    "dataModel": "no drift",
+    "build": "govio-0.9.4 wheel and sdist built; both installed in isolated environments with locked runtime dependencies and CLI help/import smoke passed",
+    "typeScript": "Node v22.24.0: pi valid/invalid exit 0/1; DeepSeek strict valid/invalid exit 0/2, generated lib content matches tracked build",
+    "workflow": "PyYAML jobs lint/test/distribution; actionlint v1.7.7 passed; PyPI lock check passed",
+    "treeVerification": "merge-tree e6f5ff7 + fc602c6 exactly equals 9a95f361 tree; all fc602c6 changed paths and B3 implementation/spec/test/CI paths preserved",
+    "pyright": "tests/test_distribution_ci.py: 0 errors; full src retains 145 errors / 13 warnings, same per-file counts as fc602c6 and 2 fewer than 04ac8bc, not reported as passing",
+    "linux": "optional WSL clean-checkout validation not completed: PyPI dependency download/extraction timed out; no Linux pass claimed; AGENTS.md has no local Linux gate",
+    "remoteCI": "PR #47 initial Windows job 164416036084 failed on the two cp1252 packaging tests; other initial ruff/Ubuntu/distribution/CodeQL/GitGuardian checks passed; fix cac2d91 local gates pass, same-PR rerun state reported in the PR and delivery message",
+    "actionlint": "v1.7.7 passed"
+  },
+  "files": [
+    ".github/workflows/ci.yml",
+    "tests/test_distribution_ci.py",
+    "docs/specs/README.md",
+    "docs/roadmap.md",
+    "docs/tasks/B3-distribution-ci/FRD.md",
+    "docs/tasks/B3-distribution-ci/progress.md",
+    "docs/tasks/B3-distribution-ci/status.json",
+    "docs/task-plan.json"
+  ]
+}

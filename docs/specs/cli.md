@@ -143,6 +143,7 @@ _coerce_scalar(value) -> Any                         # str -> bool/int/float/val
 prompt_connect_args(existing=None) -> dict           # Interactive key=value input
 parse_cli_connect_args(pairs) -> dict                # Parse CLI key=value pairs (raises ValueError)
 _encrypt_url_password(url) -> dict                   # {url: masked, encrypted_password?}（委托 crypto.extract_and_encrypt 单点）
+_validate_password_url(url) -> None                    # 独立 --password 的 URL 预检（内嵌密码 / username / 格式）
 _apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (no save; --password 校验 URL 不含密码后独立加密存储，不拼接 URL)
 _apply_remove_datasource(config, name) -> None           # Mutate config dict (no save)
 add_datasource(name, url, connect_args=None, password=None, overwrite=False, config_manager=None) -> dict
@@ -155,6 +156,8 @@ onboard_datasource_cli(add_name=None, remove_name=None, url=None, password=None,
 onboard_test_datasource_cli(url=None, password=None, connect_args=None, backend=None, db_path=None, host=None, port=None, graph_name=None, add_name=None, remove_name=None, overwrite=False) -> None  # 只测不落盘：旗标矩阵互斥校验 → test_connection → ✅ 退出 0 / ❌ 退出 1
 onboard() -> None                                    # Interactive wizard entry
 ```
+
+添加数据源与 `--test-datasource` 的独立密码 URL 预检共用 `_validate_password_url`：拒绝内嵌密码、缺失 username 或不合法 URL 的规则与脱敏文案一致。添加入口仍抛 `ValueError`，测试入口仍转换为 stderr 报错与退出码 1。
 
 ---
 
@@ -394,6 +397,8 @@ step_compliance_export(output, kundb, workspace_uuid) -> None
 step_rel_export(output, relationship_file, repo=None, datasource=None) -> bool
 step_metric_export(output, metric_file) -> bool
 ```
+
+`step_metric_export` 的五类指标边 ID 重映射委托 `metadata.metric._remap_metric_edges`；非空边、固定顺序、DataFrame 与异常契约不变，老路径 `export.make_csv` 共用该实现。
 
 `step_meta_export` 的 `db_path`（`str | URL`）随链路变化：`meta meta` 链传用户 `--db` 字符串（duckdb 为文件路径，mysql / postgres / trino 为连接 URL，形态逐字节不变）；`meta import-schema` 链传 `crypto.resolve_credential` 回填后的 `sqlalchemy.URL` 对象（明文密码随 URL 对象、str/repr 自动打码，不进 URL 字符串；口径与 docs/specs/metadata.md「URL scheme 归一与 source 分发」一致）。`db_path` 是**连接目标**（mysql 等含明文密码），只进加载器，不进任何用户可见消息；`db_display` 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识（凭据纪律，PR #32 评审风险 1 的处置）。
 
@@ -718,6 +723,8 @@ Supports `bar` and `line` chart types. Includes Chinese font fallback chain.
 ### `load -o` Output
 
 When `-o/--output` is specified, writes DataFrame content as JSON (records orientation, UTF-8, indented) to the specified file path.
+
+`observe()` 的 load 分发直接使用 argparse 已解析的 `args.output`（未指定时仍为 `None`）；`-o` 的文件格式、返回字段与退出码契约不变。
 
 ### 退出码契约（observe 全部子命令）
 

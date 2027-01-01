@@ -1,6 +1,7 @@
 """测试 RelationExplorer 大小写不敏感的关系探查"""
 
 import pandas as pd
+import pytest
 
 from govio.observe_data.core.explorer import RelationExplorer
 
@@ -123,6 +124,17 @@ class TestRelationExplorerCaseInsensitive:
         relations = explorer.infer_foreign_keys(df1, "users1", df2, "users2")
 
         assert len(relations) == 0
+
+    @pytest.mark.parametrize(("source_values", "target_values"), [([], [1]), ([1], [])])
+    def test_empty_value_sets_do_not_infer_foreign_keys(
+        self, source_values, target_values
+    ):
+        """任一侧无非空取值时不推断关系，也不计算除零比率。"""
+        explorer = RelationExplorer()
+        df1 = pd.DataFrame({"user_id": source_values})
+        df2 = pd.DataFrame({"user_id": target_values})
+
+        assert explorer.infer_foreign_keys(df1, "users1", df2, "users2") == []
 
     def test_column_similarity_included_in_explore(self):
         """测试 explore() 输出包含 column_similarities"""

@@ -54,6 +54,8 @@ load_columns() -> pd.DataFrame   # SQL query with data type conversion
 
 Oracle type conversion (`_convert_data_type`): NVARCHAR2/VARCHAR2 -> VARCHAR, NUMBER -> DECIMAL/BIGINT/INTEGER, fallback to lowercase.
 
+`database.py` 的 `TABLE_OUTPUT_COLUMNS` / `COLUMN_OUTPUT_COLUMNS` 是 MySQL、PostgreSQL、Trino 共用的列名契约。方言 SQL、注释回退、ordinal 规则与空帧 dtype 仍由各 loader 独立保持；Trino 无列时保留原有空帧 dtype（普通列 `float64`、`data_entity_type` 为 `object`），不因共享列名而改变。
+
 ---
 
 ## DuckDBLoader
@@ -371,7 +373,9 @@ Result columns: `source`, `target`, `relationship_type`, `description`, `source_
 - `relationships` 非空但 0 条有效关系（表引用/列全部不匹配），此时 `reasons` 含首个未匹配表名与候选
 
 `validate_table_and_columns` 用**补全后的全限定名**做列校验与 `ID` 解析；拒绝原因（表/列/结构）
-统一累计到 `loader._rejections`（同一原因只记一次），供 CLI 打印摘要。
+统一累计到 `loader._rejections`（同一原因只记一次），供 CLI 打印摘要。`source` / `target`
+的列归一化与 ID 解析由内部 `_validate_endpoint_columns` 共用，仍按 source 后 target 的顺序执行；
+失败不回滚先前端点的内存修改，失败端点不写 ID，既有告警与拒绝原因不变。
 
 ### Convenience Function
 
@@ -518,6 +522,8 @@ Validates:
 | `derived_from_edges` | Edge DataFrame | `:START_ID(Metric)`, `:END_ID(Metric)` |
 | `dimension_used_edges` | Edge DataFrame | `:START_ID(Metric)`, `:END_ID(Dimension)`, `usage_type` |
 | `supersedes_edges` | Edge DataFrame | `:START_ID(Metric)`, `:END_ID(Metric)`, `change_description` |
+
+内部 `_remap_metric_edges` 将五类边的临时行索引端点转换为确定性节点 ID：返回新 DataFrame、不修改输入，按 `USES_TABLE`、`REFERS_COLUMN`、`DERIVED_FROM`、`DIMENSION_USED`、`SUPERSEDES` 的固定顺序返回非空边。`cli/meta/steps.py::step_metric_export` 与 `export.make_csv` 共用该实现，异常仍由各自既有边界处理。
 
 ### Convenience Function
 
@@ -716,7 +722,7 @@ make_csv(output, db, workspace_uuid, datasource_file,
          relationship_file=None, metric_file=None) -> None
 ```
 
-`make_csv` 产出 `PhysicalTable.csv`、`Col.csv`、`HAS_COLUMN.csv`、`Datasource.csv`、`OWNS.csv`，可选追加 `RELATES_TO.csv` 与指标相关 CSV；TDS 抽取范围来自 `datasource_file` 各条目 `filter.schemas` 的并集。节点 CSV 经 `assign_node_ids` / `write_node_csv` 写入确定性 node_id，与 `govio-cli meta` 分步导出（`cli/meta/steps.py` 的 `step_*_export`）共用同一套 CSV 契约；结束时打印 `falkordb-bulk-insert` 复现命令。
+`make_csv` 产出 `PhysicalTable.csv`、`Col.csv`、`HAS_COLUMN.csv`、`Datasource.csv`、`OWNS.csv`，可选追加 `RELATES_TO.csv` 与指标相关 CSV；TDS 抽取范围来自 `datasource_file` 各条目 `filter.schemas` 的并集。四个节点先全部赋确定性 node_id，再按 PhysicalTable、Col、Datasource、Standard 的原顺序写盘并记录命令；指标边使用共享 `_remap_metric_edges`，错误仍按老路径警告并继续。结束时打印 `falkordb-bulk-insert` 复现命令。
 
 ---
 
