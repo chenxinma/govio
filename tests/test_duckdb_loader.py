@@ -87,6 +87,41 @@ def test_duckdb_loader_column_comments(sample_duckdb):
     assert id_row["name"] == "用户ID"
 
 
+def test_duckdb_loader_frame_contract_with_datasource(sample_duckdb):
+    """DuckDB 表/列帧保持列序、dtype、索引和 datasource 全限定。"""
+    loader = DuckDBLoader(sample_duckdb, ["test_schema"], "ds")
+
+    table_df = loader.load_tables()
+    column_df = loader.load_columns()
+
+    assert list(table_df.index) == [0, 1]
+    assert table_df.dtypes.astype(str).tolist() == ["object"] * 6
+    assert list(column_df.index) == [0, 1, 2, 3]
+    assert column_df.dtypes.astype(str).to_dict() == {
+        "column": "object",
+        "column_name": "object",
+        "name": "object",
+        "full_table_name": "object",
+        "data_entity_type": "object",
+        "dtype": "object",
+        "size": "int32",
+        "precision": "int32",
+        "scale": "int32",
+        "order_no": "int32",
+        "data_type": "object",
+    }
+    assert set(table_df["full_table_name"]) == {
+        "ds.test_schema.users",
+        "ds.test_schema.orders",
+    }
+    assert set(column_df["column"]) == {
+        "ds.test_schema.users.id",
+        "ds.test_schema.users.name",
+        "ds.test_schema.orders.order_id",
+        "ds.test_schema.orders.amount",
+    }
+
+
 def test_duckdb_loader_list_schemas(sample_duckdb):
     """list_schemas 返回用户 schema 及表数量，排除 DuckDB 内部 schema。"""
     schemas = dict(DuckDBLoader(sample_duckdb, []).list_schemas())

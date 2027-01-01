@@ -6,6 +6,28 @@ from sqlalchemy import create_engine
 
 from .datasource import qualify, resolve_datasource
 
+TABLE_OUTPUT_COLUMNS: tuple[str, ...] = (
+    "full_table_name",
+    "schema",
+    "table_name",
+    "name",
+    "data_entity_type",
+    "database_name",
+)
+COLUMN_OUTPUT_COLUMNS: tuple[str, ...] = (
+    "column",
+    "column_name",
+    "name",
+    "full_table_name",
+    "data_entity_type",
+    "dtype",
+    "size",
+    "precision",
+    "scale",
+    "order_no",
+    "data_type",
+)
+
 
 class MetadataLoader(ABC):
     """Abstract base class for metadata loaders.

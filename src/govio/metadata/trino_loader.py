@@ -1,7 +1,7 @@
 import pandas as pd
 from trino import dbapi
 
-from .database import MetadataLoader
+from .database import COLUMN_OUTPUT_COLUMNS, TABLE_OUTPUT_COLUMNS, MetadataLoader
 from .datasource import qualify
 from .type_parser import parse_type_string
 
@@ -85,30 +85,12 @@ class TrinoLoader(MetadataLoader):
                         "database_name": self.catalog,
                     }
                 )
-        return pd.DataFrame(
-            records,
-            columns=[
-                "full_table_name",
-                "schema",
-                "table_name",
-                "name",
-                "data_entity_type",
-                "database_name",
-            ],
-        )
+        return pd.DataFrame(records, columns=TABLE_OUTPUT_COLUMNS)
 
     def load_columns(self) -> pd.DataFrame:
         """SHOW COLUMNS FROM catalog.schema.table 逐表读取列与注释。"""
         tables = self.load_tables()
-        col: list = []
-        column_name: list[str] = []
-        name: list[str] = []
-        full_table_name: list[str] = []
-        dtype: list[str] = []
-        size: list[int] = []
-        precision: list[int] = []
-        scale: list[int] = []
-        order_no: list[int] = []
+        records: list[dict] = []
         for schema, table_name in zip(
             tables["schema"].tolist(), tables["table_name"].tolist(), strict=False
         ):
@@ -128,27 +110,26 @@ class TrinoLoader(MetadataLoader):
                 if self.datasource_name:
                     col_id = qualify(self.datasource_name, col_id)
                     ftn_id = qualify(self.datasource_name, ftn_id)
-                col.append(col_id)
-                column_name.append(cname)
-                name.append(disp)
-                full_table_name.append(ftn_id)
-                dtype.append(ctype)
-                size.append(_size)
-                precision.append(_prec)
-                scale.append(_scale)
-                order_no.append(i)
-        return pd.DataFrame(
-            {
-                "column": col,
-                "column_name": column_name,
-                "name": name,
-                "full_table_name": full_table_name,
-                "data_entity_type": "TRINO_COLUMN",
-                "dtype": dtype,
-                "size": size,
-                "precision": precision,
-                "scale": scale,
-                "order_no": order_no,
-                "data_type": dtype,
-            }
-        )
+                records.append(
+                    {
+                        "column": col_id,
+                        "column_name": cname,
+                        "name": disp,
+                        "full_table_name": ftn_id,
+                        "data_entity_type": "TRINO_COLUMN",
+                        "dtype": ctype,
+                        "size": _size,
+                        "precision": _prec,
+                        "scale": _scale,
+                        "order_no": i,
+                        "data_type": ctype,
+                    }
+                )
+        if not records:
+            return pd.DataFrame(
+                {
+                    **{column: [] for column in COLUMN_OUTPUT_COLUMNS},
+                    "data_entity_type": "TRINO_COLUMN",
+                }
+            )
+        return pd.DataFrame(records, columns=COLUMN_OUTPUT_COLUMNS)

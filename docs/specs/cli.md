@@ -398,6 +398,8 @@ step_rel_export(output, relationship_file, repo=None, datasource=None) -> bool
 step_metric_export(output, metric_file) -> bool
 ```
 
+`step_metric_export` 的五类指标边 ID 重映射委托 `metadata.metric._remap_metric_edges`；非空边、固定顺序、DataFrame 与异常契约不变，老路径 `export.make_csv` 共用该实现。
+
 `step_meta_export` 的 `db_path`（`str | URL`）随链路变化：`meta meta` 链传用户 `--db` 字符串（duckdb 为文件路径，mysql / postgres / trino 为连接 URL，形态逐字节不变）；`meta import-schema` 链传 `crypto.resolve_credential` 回填后的 `sqlalchemy.URL` 对象（明文密码随 URL 对象、str/repr 自动打码，不进 URL 字符串；口径与 docs/specs/metadata.md「URL scheme 归一与 source 分发」一致）。`db_path` 是**连接目标**（mysql 等含明文密码），只进加载器，不进任何用户可见消息；`db_display` 是**脱敏展示名**（不含密码），是消息里唯一允许出现的目标标识（凭据纪律，PR #32 评审风险 1 的处置）。
 
 加载器构造由 `_build_metadata_loader` 完成（`src/govio/cli/meta/common.py`）：
