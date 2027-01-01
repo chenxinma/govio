@@ -69,13 +69,49 @@
   `govio-0.9.4-py3-none-any.whl` 与 `govio-0.9.4.tar.gz`；wheel METADATA 版本为 0.9.4。
 - 构建产物位于忽略目录，不作为源码提交；构建后恢复并核对 `uv.lock` 无差异。
 
+### 实现提交后的真实干净检出（提交 `4805c861f8aceac88339e6fc888f15c7d44c7370`）
+
+从该提交用 `git clone --no-hardlinks --no-checkout` 建立临时独立 clone，checkout 后无 `.venv`、无
+`packaging/pi/skills`，初始 `git status --porcelain` 为空。按本机双源策略在临时 clone 内离线生成
+镜像源 lock 并以 `uv sync --group dev --locked --offline` 安装 **83 个包**，随后 `git checkout -- uv.lock`
+恢复提交的 PyPI lock，保证待验收源码与提交完全一致；没有把临时 lock 写入任务提交。
+
+临时 clone 内实测：
+
+- `uv run --no-sync python -m pytest tests/test_distribution_ci.py -q`：**4 passed**。
+- pi `node --experimental-strip-types --check`：exit 0。
+- DeepSeek `npm install --ignore-scripts --no-audit --no-fund` 与 `npx --no-install tsc -p .`：均 exit 0；
+  `git diff --exit-code -- packaging/deepseek/lib` 为 0，工作区状态未出现修改。
+- 全量 `uv run --no-sync python -m pytest tests/ -q`：**1043 passed, 47 skipped**。
+- ruff check 通过、format --check 为 147 files、lint-imports **5 kept, 0 broken**、data-model 无漂移。
+- `env -u UV_DEFAULT_INDEX uv build --out-dir dist`：成功生成 0.9.4 wheel 与 sdist。
+- 最终 `git status --porcelain` 为空，输出 `FINAL_CLEAN_CHECKOUT_STATUS=clean` /
+  `CLEAN_CHECKOUT_VALIDATION=passed`。
+
+### 环境诊断与处置
+
+- 本机 `UV_DEFAULT_INDEX` 为阿里镜像时，裸 `uv lock --check --offline` 报 lock 需要更新；
+  `env -u UV_DEFAULT_INDEX uv lock --check --offline`（与 CI PyPI 环境一致）exit 0，证明不是本次
+  pyproject/lock 改动。首次直接联网的 PyPI `uv sync --locked` 下载超过 900 秒，已停止本任务自己的
+  进程并删除临时目录，未触碰另一 worker 的进程；最终用上述离线缓存完成干净环境验收。
+- 一次使用 Windows 全局 `core.autocrlf=true` 的 clone 中，tsc 写出 LF 而使两个 lib 文件被 status
+  标为修改，尽管内容比较和 `git diff --exit-code` 已一致。最终 clone 在 checkout 前设置
+  `core.autocrlf=false`，与新增 Ubuntu distribution job 的 LF 检出一致，全部通过后工作区干净。
+  未改壳层源码或放宽任何断言。
+
 ## 实现过程说明
 
 首轮新增负向用例在构造期望内容时先读取已临时删除的资源，得到 FileNotFoundError；调整为先检查 zip
 实际条目集合、集合不符即断言失败，再读取期望内容。测试意图未放宽。Git 调用改为 `shutil.which`
 解析绝对路径，消除 ruff S607。
 
-## 待完成
+## 本地分支与交付边界
 
-从本地实现提交导出真实干净检出，执行新增 distribution 门禁与必要规格检查；成功后补齐提交信息与
-最终状态。远端 CI 按任务要求不触发，宿主安装/升级、DSH 安装/卸载与发布不属于本次验收。
+- 独立 worktree：`D:/Work/orca/workspaces/govio/govio-next-task`。
+- 分支：`chenxinma/govio-next-task`；创建时基点与本地 main 均为 `04ac8bc15d4d30dbc361d4bbadbe0fd7f7327705`。
+- 实现提交：`4805c861f8aceac88339e6fc888f15c7d44c7370`（`test(ci): 扩展分发产物与壳层构建验收（B3）`）。
+- 本提交仅补最终验收记录与 `status.json=done`；最终 HEAD 以交付汇报为准。
+- 未 push、未建 PR、未合并、未升版、未发布、未改 `docs/task-plan.json`；没有重复归档历史任务。
+- 远端 CI 按任务要求未触发，actionlint 本机不可用；workflow 已通过 PyYAML 解析、命令逐项实跑与
+  setup-node v7 tag 只读核对。pi 宿主安装/升级、DSH 安装/卸载与 npm 发布仍属既有待实测事项，
+  不记为本次已验证；B3 的构建与契约范围已完成。

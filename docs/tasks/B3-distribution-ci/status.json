@@ -1,7 +1,8 @@
 {
   "task": "B3",
-  "status": "partial",
-  "summary": "B3 独立 distribution CI 与 4 项打包契约回归已实现，全量 1043 passed / 47 skipped，lint/format/import-linter/data-model、TypeScript 正反构建及 Python 包构建通过；等待实现提交后的干净检出验收与最终记账。",
+  "status": "done",
+  "summary": "B3 独立 distribution CI 与 4 项打包契约回归完成：三支打包脚本实跑、产物内容/默认与覆盖版本/重复构建一致、skills zip 21 条目正反门禁、pi TS 语法与 DeepSeek strict 编译均验收；实现提交 4805c86 的真实干净 clone 全量 1043 passed / 47 skipped，构建与规格门禁通过且最终工作区干净。",
+  "completedAt": "2027-01-01T11:49:19+08:00",
   "files": [
     ".github/workflows/ci.yml",
     "tests/test_distribution_ci.py",
