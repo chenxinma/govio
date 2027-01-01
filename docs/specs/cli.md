@@ -143,6 +143,7 @@ _coerce_scalar(value) -> Any                         # str -> bool/int/float/val
 prompt_connect_args(existing=None) -> dict           # Interactive key=value input
 parse_cli_connect_args(pairs) -> dict                # Parse CLI key=value pairs (raises ValueError)
 _encrypt_url_password(url) -> dict                   # {url: masked, encrypted_password?}（委托 crypto.extract_and_encrypt 单点）
+_validate_password_url(url) -> None                    # 独立 --password 的 URL 预检（内嵌密码 / username / 格式）
 _apply_add_datasource(config, name, url, ...) -> dict    # Mutate config dict (no save; --password 校验 URL 不含密码后独立加密存储，不拼接 URL)
 _apply_remove_datasource(config, name) -> None           # Mutate config dict (no save)
 add_datasource(name, url, connect_args=None, password=None, overwrite=False, config_manager=None) -> dict
@@ -155,6 +156,8 @@ onboard_datasource_cli(add_name=None, remove_name=None, url=None, password=None,
 onboard_test_datasource_cli(url=None, password=None, connect_args=None, backend=None, db_path=None, host=None, port=None, graph_name=None, add_name=None, remove_name=None, overwrite=False) -> None  # 只测不落盘：旗标矩阵互斥校验 → test_connection → ✅ 退出 0 / ❌ 退出 1
 onboard() -> None                                    # Interactive wizard entry
 ```
+
+添加数据源与 `--test-datasource` 的独立密码 URL 预检共用 `_validate_password_url`：拒绝内嵌密码、缺失 username 或不合法 URL 的规则与脱敏文案一致。添加入口仍抛 `ValueError`，测试入口仍转换为 stderr 报错与退出码 1。
 
 ---
 
@@ -718,6 +721,8 @@ Supports `bar` and `line` chart types. Includes Chinese font fallback chain.
 ### `load -o` Output
 
 When `-o/--output` is specified, writes DataFrame content as JSON (records orientation, UTF-8, indented) to the specified file path.
+
+`observe()` 的 load 分发直接使用 argparse 已解析的 `args.output`（未指定时仍为 `None`）；`-o` 的文件格式、返回字段与退出码契约不变。
 
 ### 退出码契约（observe 全部子命令）
 

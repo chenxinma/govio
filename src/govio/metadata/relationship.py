@@ -396,6 +396,30 @@ class RelationshipLoader:
             self.df_tables["full_table_name"] == full_table_name
         ].index[0]
 
+    def _validate_endpoint_columns(
+        self, rel: dict[str, Any], role: str, table_name: str, index: int
+    ) -> bool:
+        """就地归一一个关系端点的列，并解析所属表行 ID。"""
+        endpoint = rel[role]
+        normalized_cols = []
+        full_table_names = set()
+        for col in endpoint["Cols"]:
+            valid, actual_col, full_table_name = self._validate_column_exists(
+                table_name, col, f"关系 {index} {role}"
+            )
+            if not valid:
+                return False
+            normalized_cols.append(actual_col)
+            if full_table_name is not None:
+                full_table_names.add(full_table_name)
+        endpoint["Cols"] = normalized_cols
+        if len(full_table_names) > 1:
+            logger.warning(f"{role} 表 {table_name}, 元数据定义出现重复")
+            return False
+        id_table = full_table_names.pop() if full_table_names else table_name
+        endpoint["ID"] = self._get_table_id(id_table)
+        return True
+
     def validate_table_and_columns(self, rel: dict[str, Any], index: int) -> bool:
         """
         验证关系中的表和列是否存在
@@ -423,43 +447,9 @@ class RelationshipLoader:
         rel["source"]["PhysicalTable"] = source_table
         rel["target"]["PhysicalTable"] = target_table
 
-        normalized_source_cols = []
-        full_table_names = set()
-        for col in rel["source"]["Cols"]:
-            valid, actual_col, full_table_name = self._validate_column_exists(
-                source_table, col, f"关系 {index} source"
-            )
-            if not valid:
-                return False
-            normalized_source_cols.append(actual_col)
-            if full_table_name is not None:
-                full_table_names.add(full_table_name)
-        rel["source"]["Cols"] = normalized_source_cols
-        if len(full_table_names) > 1:
-            logger.warning(f"source 表 {source_table}, 元数据定义出现重复")
+        if not self._validate_endpoint_columns(rel, "source", source_table, index):
             return False
-        source_id_table = full_table_names.pop() if full_table_names else source_table
-        rel["source"]["ID"] = self._get_table_id(source_id_table)
-
-        normalized_target_cols = []
-        full_table_names = set()
-        for col in rel["target"]["Cols"]:
-            valid, actual_col, full_table_name = self._validate_column_exists(
-                target_table, col, f"关系 {index} target"
-            )
-            if not valid:
-                return False
-            normalized_target_cols.append(actual_col)
-            if full_table_name is not None:
-                full_table_names.add(full_table_name)
-        rel["target"]["Cols"] = normalized_target_cols
-        if len(full_table_names) > 1:
-            logger.warning(f"target 表 {target_table}, 元数据定义出现重复")
-            return False
-        target_id_table = full_table_names.pop() if full_table_names else target_table
-        rel["target"]["ID"] = self._get_table_id(target_id_table)
-
-        return True
+        return self._validate_endpoint_columns(rel, "target", target_table, index)
 
     def _convert_to_edge_row(self, rel: dict[str, Any]) -> dict[str, Any]:
         """

@@ -169,16 +169,14 @@ def build_metric_sql(
 
     if len(all_metrics) == 1:
         m = all_metrics[0]
-        cte_name = _get_cte_name(m, atomic_metrics, tables if atomic_metrics else {})
+        cte_name = _get_cte_name(m)
         final_select.append(f"  {m['code']} AS metric_value")
         final_select.append(f"  '{m['name']}' AS metric_name")
         from_cte = cte_name
     else:
         union_parts = []
         for m in all_metrics:
-            cte_name = _get_cte_name(
-                m, atomic_metrics, tables if atomic_metrics else {}
-            )
+            cte_name = _get_cte_name(m)
             dim_select = ", ".join(dimensions) if dimensions else "NULL AS dim_key"
             union_parts.append(
                 f"SELECT {dim_select}, {m['code']} AS metric_value, '{m['name']}' AS metric_name FROM {cte_name}"
@@ -243,11 +241,7 @@ def _find_source_cte(
     return f"atomic_{table.split('.')[-1]}"
 
 
-def _get_cte_name(
-    metric: dict,
-    atomic_metrics: list[dict],
-    tables: dict[str, list[dict]],
-) -> str:
+def _get_cte_name(metric: dict) -> str:
     """获取指标对应的 CTE 名称"""
     if parse_metric_type(metric["type"]) == METRIC_TYPE_ATOMIC:
         table = metric.get("source_table", "")

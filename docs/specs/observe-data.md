@@ -284,6 +284,8 @@ explore(dataframes: dict[str, pd.DataFrame]) -> dict
 # Returns: {'foreign_keys': [...], 'column_similarities': [...]}
 ```
 
+`infer_foreign_keys` 先确认两侧都有非空值才计算 overlap 比率；任一侧为空（含全 NULL）直接返回无关系，阈值与 confidence 口径不变。
+
 ---
 
 ## DataFrameProfiler
@@ -377,7 +379,7 @@ profile_tables(dfs) -> dict    # {df_name: 表画像}
 | `MAX_ENUM_VALUES` | 20 | `enum_values` 输出的最大基数 |
 | `DEFAULT_MAX_ROWS` | 1000 | 画像扫描行数上限（`GOVIO_OBSERVE_PROFILE_MAX_ROWS` 可配） |
 
-行数 > 上限：只扫前 N 行，表级 `truncated: true`；全部证据 `confidence = 0.5`（样本证据 ≠ 精确），候选键 / FD / 扇出条目另带 `truncated: true`；`row_count` / `scanned_rows` 如实标注，全量精确判定需显式调高上限。0 行扫描不产出推断类证据（三个证据数组为空）。confidence 契约：全量精确成立 1.0，截断样本 0.5。
+行数 > 上限：只扫前 N 行，表级 `truncated: true`；全部证据 `confidence = 0.5`（样本证据 ≠ 精确），候选键 / FD / 扇出条目另带 `truncated: true`；`row_count` / `scanned_rows` 如实标注，全量精确判定需显式调高上限。正常扫描与 0 行扫描共用同一返回字段结构；0 行时三个推断数组为空且不调用推断逻辑。confidence 契约：全量精确成立 1.0，截断样本 0.5。
 
 ---
 
